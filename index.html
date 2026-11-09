@@ -8365,7 +8365,7 @@ async function obNext(){
   savePendingOnboarding();
   setLoginVerifying(true,'obNextBtn','Création de votre compte…');
   try{
-    const {data,error}=await supabaseClient.auth.signUp({email,password,options:{data:{full_name:name,ambassador_code:desiredCode},emailRedirectTo:getPublicSiteOrigin()}});
+    const {data,error}=await supabaseClient.auth.signUp({email,password,options:{data:{full_name:name},emailRedirectTo:getPublicSiteOrigin()}});
     if(error){toast(supabaseErrorFr(error,'Impossible de créer votre compte.'));return;}
     if(data?.user && Array.isArray(data.user.identities) && data.user.identities.length===0){
       toast('Cette adresse e-mail est déjà associée à un compte. Connectez-vous ou utilisez la récupération du mot de passe.');
