@@ -8,7 +8,8 @@ const acorn = require('acorn'), walk = require('acorn-walk');
 
 const [SRC, OUT, ...rest] = process.argv.slice(2);
 const sep = rest.indexOf('--');
-const covStore = rest.slice(0, sep), covApp = rest.slice(sep + 1);
+const sep2 = rest.indexOf('--', sep + 1);
+const covStore = rest.slice(0, sep), covApp = rest.slice(sep + 1, sep2 < 0 ? undefined : sep2), covAdminFiles = sep2 < 0 ? [] : rest.slice(sep2 + 1);
 const html = fs.readFileSync(SRC, 'utf8');
 const lines = html.split('\n');
 const lineStart = []; { let o = 0; for (const l of lines) { lineStart.push(o); o += l.length + 1; } }
@@ -105,7 +106,7 @@ function covered(files) {
 // textes d'origine (avant remplacement base64) pour l'appariement avec la coverage
 const origSources = new Map();
 for (const m of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) { const ln = lineOf(m.index); const b = BLOCKS.find(x => x[0] === ln || x[0] === ln + 1); if (b) origSources.set(b[0], m[2]); }
-const covS = covered(covStore), covA = covered(covApp);
+const covS = covered(covStore), covA = covered(covApp), covAd = covered(covAdminFiles);
 // Fonctions de la vitrine forcées dans le niveau commun (déclenchées par des gestionnaires
 // d'événements du formulaire de commande, des avis ou par Realtime, difficiles à couvrir en test).
 const FORCE_VITRINE = new Set(['availablePaymentMethods','ckField','ckNext','ckPrev','ckPhoneInput','ckTableInput','closePrivacyPolicy',
@@ -156,14 +157,32 @@ while (changed) {
 // Les modules et IIFE restent entiers : une unité module est indivisible
 for (const b of blocks) if (b.isModule) for (const u of b.units) u.tier = b.home;
 
+// ---------- 4b. Niveau partagé (application + administration) ----------
+// L'administration ne charge pas le gestionnaire : seules les unités du gestionnaire dont elle a
+// besoin (connexion, module ambassadeurs, fonctions exécutées dans les parcours admin) passent
+// dans « partage », chargé par l'application ET par l'administration.
+const PARTAGE_BLOCS = new Set(['04-connexion', '15-ambassadeurs']);
+for (const u of units) if (u.tier === 'gestionnaire' && !u.block.isModule && (PARTAGE_BLOCS.has(u.block.name) || isCov0(u, covAd))) u.tier = 'partage';
+{ let ch = true; while (ch) { ch = false;
+  for (const u of units) {
+    if (u.tier !== 'partage' && u.tier !== 'admin') continue;
+    const visit = (name, deferred) => { for (const d of decl.get(name) || []) {
+      if (d === u || d.block.isModule || d.tier !== 'gestionnaire') continue;
+      if (!d.fnName || !deferred || isCov0(d, covAd)) { d.tier = 'partage'; ch = true; } } };
+    u.refsNow.forEach(n => visit(n, false)); u.refsLater.forEach(n => visit(n, true));
+  }
+  for (const [n, ds] of decl) if (ds.length > 1 && ds.every(d => d.fnName)) { const ts = new Set(ds.map(d => d.tier));
+    if (ts.size > 1 && !ts.has('commun') && [...ts].some(t => t !== 'partage')) { for (const d of ds) if (d.tier !== 'partage') { d.tier = 'partage'; ch = true; } } }
+} }
+
 // ---------- 5. Écriture des fichiers JS ----------
 const manifest = []; // {bloc, niveau, url, module}
 for (const b of blocks) {
-  for (const tier of ['commun', 'gestionnaire', 'admin']) {
+  for (const tier of ['commun', 'partage', 'gestionnaire', 'admin']) {
     const us = b.units.filter(u => u.tier === tier); if (!us.length) continue;
     let text = us.map(u => u.text).join('');
     if (tier !== 'commun' || us.length !== b.units.length) text = `/* TerangaResto — ${b.name} (niveau ${tier}). Extrait de index.html (a816971), ordre d'origine conservé. */\n` + text;
-    const rel = `assets/js/${tier}/${b.name}${tier === 'commun' ? '' : '.' + tier}.js`.replace(/\.gestionnaire\.js$/, '.js').replace(/\.admin\.js$/, '.js');
+    const rel = `assets/js/${tier}/${b.name}${tier === 'commun' ? '' : '.' + tier}.js`.replace(/\.(gestionnaire|admin|partage)\.js$/, '.js');
     const url = write(rel, text);
     manifest.push({ bloc: b.name, niveau: tier, url, module: !!b.isModule, bytes: Buffer.byteLength(text) });
   }
@@ -187,26 +206,30 @@ function stubsFor(loadedTiers) {
   }
   return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, [...v].sort()]));
 }
-const stubs = { vitrine: stubsFor(['commun']), application: stubsFor(['commun', 'gestionnaire']) };
+const stubs = { vitrine: stubsFor(['commun']), application: stubsFor(['commun', 'partage', 'gestionnaire']), admin: stubsFor(['commun', 'partage', 'admin']) };
 
 // ---------- 7. CSS ----------
 const styleBlocks = [...body.matchAll(/<style([^>]*)>([\s\S]*?)<\/style>/g)].map(m => ({ ln: L.length && body.slice(0, m.index).split('\n').length, attrs: m[1], css: m[2], id: (m[1].match(/id="([^"]+)"/) || [])[1] }));
 const inJsString = s => scripts.some(sc => sc.ln < s.ln && s.ln < sc.ln + sc.text.split('\n').length);
 const realStyles = styleBlocks.filter(s => !inJsString(s));
-const ADMIN_CSS = new Set(['tr-admin-console-styles', 'tr-admin-system-health-styles', 'ta-ambassador-admin-corrections']);
+// niveau CSS par ligne d'origine (portée vérifiée des sélecteurs) ; le reste est commun
+const CSS_TIER = { 1236: 'admin', 14250: 'gestionnaire', 14882: 'partage', 14980: 'admin', 16212: 'partage', 16298: 'partage', 16443: 'admin', 16505: 'admin' };
 const head = realStyles.filter(s => s.ln < 500), bodyS = realStyles.filter(s => s.ln > 500);
 const cssJoin = arr => arr.map(s => `/* <style${s.attrs}> (ligne ${s.ln} d'origine) */\n${s.css}\n`).join('');
 const cssFiles = { entete: write('assets/css/commun-entete.css', cssJoin(head)) };
 // corps : on conserve l'ordre exact en alternant commun / admin
-const groups = []; for (const s of bodyS) { const t = ADMIN_CSS.has(s.id) ? 'admin' : 'commun'; if (!groups.length || groups[groups.length - 1].t !== t) groups.push({ t, items: [] }); groups[groups.length - 1].items.push(s); }
-let ci = 0, ai = 0; const cssBody = groups.map(g => ({ t: g.t, url: write(`assets/css/${g.t === 'admin' ? 'admin' : 'commun-corps'}-${g.t === 'admin' ? ++ai : ++ci}.css`, cssJoin(g.items)) }));
+const groups = []; for (const s of bodyS) { const t = CSS_TIER[s.ln] || 'commun'; if (!groups.length || groups[groups.length - 1].t !== t) groups.push({ t, items: [] }); groups[groups.length - 1].items.push(s); }
+const cssCount = {}; const cssBody = groups.map(g => { cssCount[g.t] = (cssCount[g.t] || 0) + 1; return { t: g.t, url: write(`assets/css/${g.t === 'commun' ? 'commun-corps' : g.t}-${cssCount[g.t]}.css`, cssJoin(g.items)) }; });
 
+// ---------- 7b. Mode démonstration (prévisualisation uniquement) ----------
+const DEMO_SRC = process.env.DEMO_SRC || '/home/claude/treganga-restoo/assets/js/demo/simulation.js';
+const demoUrl = fs.existsSync(DEMO_SRC) ? write('assets/js/demo/simulation.js', fs.readFileSync(DEMO_SRC)) : null;
 // ---------- 8. Chargeur ----------
 const chargeur = `/* TerangaResto — chargeur des ressources (généré, ne pas modifier à la main : voir docs/ARCHITECTURE.md).
    Choisit, à partir de l'adresse uniquement, les niveaux de code à charger :
    - vitrine   : domaine personnalisé, sous-domaine de restaurant, ?resto=  -> commun
-   - admin     : ?admin=1 (sans ?resto=, hors domaine personnalisé)         -> commun + gestionnaire + admin
-   - application : tout le reste (accueil, tarifs, connexion, gestionnaire) -> commun + gestionnaire
+   - admin     : ?admin=1 (sans ?resto=, hors domaine personnalisé)         -> commun + partage + admin
+   - application : tout le reste (accueil, tarifs, connexion, gestionnaire) -> commun + partage + gestionnaire
    Même ordre de priorité que restoreSession(). Les fonctions d'un niveau non chargé
    sont remplacées par des bouchons qui chargent ce niveau à la demande (filet de sécurité). */
 (function(){
@@ -228,8 +251,22 @@ const chargeur = `/* TerangaResto — chargeur des ressources (généré, ne pas
     }catch(e){}
     return 'application';
   }
+  // Mode démonstration : uniquement sur une prévisualisation Vercel de ce projet, jamais sur
+  // terangaresto.com, un sous-domaine, un domaine personnalisé, l'alias de production ou git-main.
+  var DEMO_URL=${JSON.stringify(demoUrl)};
+  (function(){
+    try{
+      var h=String(location.hostname||'').toLowerCase();
+      var hoteDemo=h==='localhost'||h==='127.0.0.1'||(/^treganga-restoo-[a-z0-9-]+-jawliner-senegal\.vercel\.app$/.test(h)&&h!=='treganga-restoo-jawliner-senegal.vercel.app'&&h.indexOf('treganga-restoo-git-main-')!==0);
+      var d=new URLSearchParams(location.search).get('demo');
+      if(!hoteDemo){ sessionStorage.removeItem('tr_demo'); return; }
+      if(d==='off'||d==='reset'){ sessionStorage.removeItem('tr_demo'); ['tr_demo_db_v1','sb-nkbvzfdnhsyyjrwwtjfc-auth-token','tg_returning_user'].forEach(function(k){try{localStorage.removeItem(k);}catch(e){}}); if(d==='reset'){} }
+      else if(d==='vitrine'||d==='gestionnaire'||d==='admin'){ if(sessionStorage.getItem('tr_demo')!==d){ try{localStorage.removeItem('sb-nkbvzfdnhsyyjrwwtjfc-auth-token');}catch(e){} } sessionStorage.setItem('tr_demo',d); }
+      if(DEMO_URL&&sessionStorage.getItem('tr_demo')) document.write('<script src="'+DEMO_URL+'"><\/script>');
+    }catch(e){}
+  })();
   var ctx=contexte();
-  var niveaux={vitrine:['commun'],application:['commun','gestionnaire'],admin:['commun','gestionnaire','admin']}[ctx];
+  var niveaux={vitrine:['commun'],application:['commun','partage','gestionnaire'],admin:['commun','partage','admin']}[ctx];
   var charges={}; niveaux.forEach(function(n){charges[n]=true;});
   var TR=window.__TR_RESSOURCES={contexte:ctx,niveaux:niveaux.slice(),chargementsDiffere:[]};
   function attr(s){return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;');}
@@ -243,7 +280,7 @@ const chargeur = `/* TerangaResto — chargeur des ressources (généré, ne pas
   // Chargement à la demande, synchrone, pour que l'appel d'origine se poursuive normalement.
   function charger(niveau,raison){
     if(charges[niveau]) return;
-    var avant=niveau==='admin'&&!charges.gestionnaire?['gestionnaire','admin']:[niveau];
+    var avant=niveau==='partage'?['partage']:['partage',niveau];
     avant.forEach(function(nv){
       if(charges[nv]) return; charges[nv]=true; TR.niveaux.push(nv);
       TR.chargementsDiffere.push({niveau:nv,raison:raison,t:Date.now()});
@@ -258,8 +295,7 @@ const chargeur = `/* TerangaResto — chargeur des ressources (généré, ne pas
     });
   }
   TR.charger=charger;
-  var liste=M.stubs[ctx==='vitrine'?'vitrine':'application']||{};
-  if(ctx==='admin') liste={};
+  var liste=M.stubs[ctx]||{};
   Object.keys(liste).forEach(function(niveau){
     liste[niveau].forEach(function(nom){
       var bouchon=function(){
@@ -289,7 +325,7 @@ for (let i = 1; i <= L.length; i++) {
   if (styleLines.has(i)) {
     const s = styleLines.get(i);
     if (s.ln < 500) { if (!wroteHeadCss) { out.push(`<link rel="stylesheet" href="${cssFiles.entete}">`); out.push(`<script src="${chargeurUrl}"></script>`); wroteHeadCss = true; } }
-    else { const g = bodyStyleGroupOf(s); if (g !== lastStyleGroup && i === s.ln) { lastStyleGroup = g; out.push(cssBody[g].t === 'admin' ? `<script>__TR_RESSOURCES.ecrireCss(${g})</script>` : `<link rel="stylesheet" href="${cssBody[g].url}">`); } }
+    else { const g = bodyStyleGroupOf(s); if (g !== lastStyleGroup && i === s.ln) { lastStyleGroup = g; out.push(cssBody[g].t !== 'commun' ? `<script>__TR_RESSOURCES.ecrireCss(${g})</script>` : `<link rel="stylesheet" href="${cssBody[g].url}">`); } }
     continue;
   }
   if (scriptLines.has(i)) { if (!wroteScripts) { out.push('<script>__TR_RESSOURCES.ecrireScripts()</script>'); wroteScripts = true; } continue; }

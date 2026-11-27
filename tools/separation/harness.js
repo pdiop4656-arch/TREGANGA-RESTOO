@@ -42,12 +42,17 @@ if (SCEN==='unpublished'){ restaurant.is_published=false; }
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: SCEN.includes('mobile')?{width:390,height:844}:{width:1366,height:900} });
   const log = {errors:[], console:[], requests:[], scenario:SCEN};
+  if (SCEN.startsWith('demo-') && !fs.existsSync(path.join(ROOT,'assets/js/chargeur.js'))){
+    const mode = SCEN.replace(/^demo-/,'').replace(/-mobile$/,'');
+    const sim = fs.readFileSync('/home/claude/treganga-restoo/assets/js/demo/simulation.js','utf8');
+    await ctx.addInitScript({content:`try{sessionStorage.setItem('tr_demo','${mode}')}catch(e){};`+sim});
+  }
   if (SCEN.startsWith('dashboard')) await ctx.addInitScript(([jwt,user])=>{ try{
       localStorage.setItem('sb-nkbvzfdnhsyyjrwwtjfc-auth-token', JSON.stringify({access_token:jwt,token_type:'bearer',expires_in:86400,expires_at:Math.floor(Date.now()/1000)+86400,refresh_token:'r',user}));
       localStorage.setItem('tg_returning_user','1'); }catch(e){} }, [jwt,user]);
   await ctx.route('**/*', async route => {
     const req = route.request(), url = req.url(), u = new URL(url);
-    if (u.hostname.endsWith('terangaresto.com') || u.hostname==='shop.example.sn'){
+    if (u.hostname.endsWith('terangaresto.com') || u.hostname==='shop.example.sn' || u.hostname.endsWith('.vercel.app')){
       let p = decodeURIComponent(u.pathname); if (p==='/' ) p='/index.html';
       const f = path.join(ROOT, p);
       if (fs.existsSync(f) && fs.statSync(f).isFile()){
@@ -93,36 +98,40 @@ if (SCEN==='unpublished'){ restaurant.is_published=false; }
   const page = await ctx.newPage();
   page.on('pageerror', e => log.errors.push(String(e.message||e).slice(0,300)));
   page.on('console', m => { if (m.type()==='error') log.console.push(m.text().slice(0,200)); });
+  if (process.env.CPU){ const c=await ctx.newCDPSession(page); await c.send('Emulation.setCPUThrottlingRate',{rate:Number(process.env.CPU)}); }
   if (COV) await page.coverage.startJSCoverage({resetOnNavigation:false, reportAnonymousFunctions:true});
-  const host = {storefront:'https://demo.terangaresto.com/', 'storefront-mobile':'https://demo.terangaresto.com/', resto:'https://www.terangaresto.com/?resto=demo', custom:'https://shop.example.sn/', landing:'https://www.terangaresto.com/', 'landing-mobile':'https://www.terangaresto.com/', admin:'https://www.terangaresto.com/?admin=1', notfound:'https://www.terangaresto.com/?resto=inconnu', expired:'https://demo.terangaresto.com/', fallback:'https://demo.terangaresto.com/', 'fallback-admin':'https://www.terangaresto.com/', navigation:'https://demo.terangaresto.com/', unpublished:'https://demo.terangaresto.com/', dashboard:'https://www.terangaresto.com/', 'dashboard-mobile':'https://www.terangaresto.com/', 'dashboard-page':'https://www.terangaresto.com/?page=commandes'}[SCEN];
+  const host = {storefront:'https://demo.terangaresto.com/', 'storefront-mobile':'https://demo.terangaresto.com/', resto:'https://www.terangaresto.com/?resto=demo', custom:'https://shop.example.sn/', landing:'https://www.terangaresto.com/', 'landing-mobile':'https://www.terangaresto.com/', admin:'https://www.terangaresto.com/?admin=1', notfound:'https://www.terangaresto.com/?resto=inconnu', 'demo-vitrine':'https://treganga-restoo-abc123xyz-jawliner-senegal.vercel.app/?demo=vitrine&resto=chez-fatou-demo', 'demo-vitrine-mobile':'https://treganga-restoo-abc123xyz-jawliner-senegal.vercel.app/?demo=vitrine&resto=chez-fatou-demo', 'demo-gestionnaire':'https://treganga-restoo-abc123xyz-jawliner-senegal.vercel.app/?demo=gestionnaire', 'demo-gestionnaire-mobile':'https://treganga-restoo-abc123xyz-jawliner-senegal.vercel.app/?demo=gestionnaire', 'demo-admin':'https://treganga-restoo-abc123xyz-jawliner-senegal.vercel.app/?demo=admin&admin=1', 'garde-production':'https://www.terangaresto.com/?demo=gestionnaire', 'garde-alias-production':'https://treganga-restoo-jawliner-senegal.vercel.app/?demo=admin&admin=1', expired:'https://demo.terangaresto.com/', fallback:'https://demo.terangaresto.com/', 'fallback-admin':'https://www.terangaresto.com/', navigation:'https://demo.terangaresto.com/', unpublished:'https://demo.terangaresto.com/', dashboard:'https://www.terangaresto.com/', 'dashboard-mobile':'https://www.terangaresto.com/', 'dashboard-page':'https://www.terangaresto.com/?page=commandes'}[SCEN];
   const t0 = Date.now();
   await page.goto(host, {waitUntil:'load', timeout:60000});
   log.loadMs = Date.now()-t0;
+  if (process.env.CPU){ await page.waitForFunction(()=>{ const s=document.getElementById('sfProductSections'); const d=document.getElementById('dashContent'); const f=document.getElementById('featuresGrid'); return (typeof state!=='undefined') && ((state.view==='storefront'&&s&&s.children.length)||(state.view==='dashboard'&&d&&d.children.length)||(state.view==='landing'&&f&&f.children.length)); },null,{timeout:60000}).catch(()=>{}); log.readyMs=Date.now()-t0; log.nav=await page.evaluate(()=>{const n=performance.getEntriesByType('navigation')[0];return {dcl:Math.round(n.domContentLoadedEventEnd),load:Math.round(n.loadEventEnd)};}); }
   await page.waitForTimeout(2500);
   const ev = (fn, ...a) => page.evaluate(fn, ...a).catch(e=>log.errors.push('EVAL '+String(e.message).slice(0,200)));
   log.steps = [];
   const step = async (name, fn) => { const before=log.errors.length; await fn().catch(e=>log.errors.push('STEP '+name+': '+String(e.message).slice(0,200))); await page.waitForTimeout(500); log.steps.push({name, view: await page.evaluate(()=>typeof state!=='undefined'?state.view+'/'+(state.dashSection||''):'?').catch(()=>'?'), newErrors: log.errors.length-before}); };
-  if (SCEN==='fallback'){ await step('render', async()=>{}); await step('openLogin', ()=>ev(()=>openLogin())); await step('signupTab', ()=>ev(()=>setLoginTab('signup'))); await step('closeLogin', ()=>ev(()=>closeLogin())); await step('faq', ()=>ev(()=>{ setView('landing'); toggleFaq(1); })); }
+  if (SCEN==='demo-admin'){ await step('render', async()=>{}); const secs=await page.evaluate(()=>typeof TR_ADMIN_SECTIONS!=='undefined'?TR_ADMIN_SECTIONS.map(x=>x.id):[]).catch(()=>[]); for (const s of secs){ await step('admin:'+s, ()=>ev(s=>trAdminOpenSection(s), s)); await page.waitForTimeout(400); } await step('detail', ()=>ev(()=>{ trAdminOpenSection('restaurants'); })); await page.waitForTimeout(600); await step('fiche', ()=>ev(()=>{ const b=document.querySelector('#trAdminContent [onclick*="trAdminOpenDetail"]'); if(b) b.click(); })); await page.waitForTimeout(600); await step('refresh', ()=>ev(async()=>{ await trAdminRefresh(); })); }
+  else if (SCEN.startsWith('garde-')){ await step('render', async()=>{}); }
+  else if (SCEN==='fallback'){ await step('render', async()=>{}); await step('openLogin', ()=>ev(()=>openLogin())); await step('signupTab', ()=>ev(()=>setLoginTab('signup'))); await step('closeLogin', ()=>ev(()=>closeLogin())); await step('faq', ()=>ev(()=>{ setView('landing'); toggleFaq(1); })); }
   else if (SCEN==='fallback-admin'){ await step('render', async()=>{}); await step('admin', ()=>ev(async()=>{ await initializeAdminConsole(); })); await page.waitForTimeout(1000); }
   else if (SCEN==='navigation'){ await step('render', async()=>{}); await step('reload', async()=>{ await page.reload({waitUntil:'load'}); await page.waitForTimeout(1500); }); await step('goto-resto', async()=>{ await page.goto('https://www.terangaresto.com/?resto=demo',{waitUntil:'load'}); await page.waitForTimeout(1500); }); await step('back', async()=>{ await page.goBack({waitUntil:'load'}); await page.waitForTimeout(1500); }); await step('forward', async()=>{ await page.goForward({waitUntil:'load'}); await page.waitForTimeout(1500); }); }
-  else if (SCEN==='notfound'||SCEN==='expired'||SCEN==='unpublished'){ await step('render', async()=>{}); } else if (SCEN.startsWith('storefront')||SCEN==='resto'||SCEN==='custom'){
+  else if (SCEN==='notfound'||SCEN==='expired'||SCEN==='unpublished'){ await step('render', async()=>{}); } else if (SCEN.startsWith('storefront')||SCEN==='resto'||SCEN==='custom'||SCEN.startsWith('demo-vitrine')){
     await step('render', async()=>{});
-    await step('openProduct', ()=>ev(()=>{ const c=document.querySelector('#view-storefront [onclick*="openProductModal"]'); if(c) c.click(); else openProductModal(PRODUCTS[0]?.id||'p0'); }));
+    await step('openProduct', ()=>ev(()=>{ const c=document.querySelector('#view-storefront [onclick*="openProductModal"]'); if(c) c.click(); else openProductModal(PRODUCTS[0]?.id); }));
     await step('variant', ()=>ev(()=>{ try{setModalVariant(0);}catch(e){} }));
     await step('addToCart', ()=>ev(()=>addToCartFromModal()));
-    await step('quickAdd', ()=>ev(()=>quickAddToCart('p1')));
+    await step('quickAdd', ()=>ev(()=>quickAddToCart(PRODUCTS[1].id)));
     await step('openCart', ()=>ev(()=>{ const b=document.querySelector('[onclick*="openCart"]'); if(b) b.click(); else if(typeof openCart==='function') openCart(); }));
     await step('search', ()=>ev(()=>{ if(typeof tgSearchProducts==='function') tgSearchProducts('Produit'); }));
     await step('category', ()=>ev(()=>{ if(typeof setActiveCategory==='function') setActiveCategory('desserts'); }));
     await step('trackModal', ()=>ev(()=>{ if(typeof openTrackOrderModal==='function') openTrackOrderModal(); }));
     await step('closeTrack', ()=>ev(()=>{ if(typeof closeTrackOrderModal==='function') closeTrackOrderModal(); }));
 
-    await step('qty', ()=>ev(()=>{ openProductModal('p1'); setModalQty(2); setModalPhotoIndex(0); addToCartFromModal(); }));
+    await step('qty', ()=>ev(()=>{ openProductModal(PRODUCTS[1].id); setModalQty(2); setModalPhotoIndex(0); addToCartFromModal(); }));
     await step('lineQty', ()=>ev(()=>{ openCart(); const k=state.cart[0]&&state.cart[0].key; changeLineQty(k,1); changeLineQty(k,-1); }));
-    await step('removeLine', ()=>ev(()=>{ const k=state.cart[state.cart.length-1].key; removeLine(k); quickAddToCart('p2'); }));
+    await step('removeLine', ()=>ev(()=>{ const k=state.cart[state.cart.length-1].key; removeLine(k); quickAddToCart(PRODUCTS[2].id); }));
     await step('closeCart', ()=>ev(()=>{ if(typeof closeCart==='function') closeCart(); }));
     for (const ot of ['delivery','dine_in','pickup']){
-      await step('checkout-'+ot, ()=>ev((ot)=>{ quickAddToCart('p3'); openCart(); openCheckout(); Object.assign(state.checkout,{orderType:ot,firstName:'Test',lastName:'Client',phone:'770000002',notes:'',table:'4',deliveryZone:'z1',deliveryMode:'own',payment:'cash',address:'Rue 1'}); if(typeof renderCheckout==='function') renderCheckout(); }, ot));
+      await step('checkout-'+ot, ()=>ev((ot)=>{ quickAddToCart(PRODUCTS[3].id); openCart(); openCheckout(); Object.assign(state.checkout,{orderType:ot,firstName:'Test',lastName:'Client',phone:'770000002',notes:'',table:'4',deliveryZone:'z1',deliveryMode:'own',payment:'cash',address:'Rue 1'}); if(typeof renderCheckout==='function') renderCheckout(); }, ot));
       await step('submit-'+ot, ()=>ev(async()=>{ await submitOrder(); await new Promise(r=>setTimeout(r,800)); }));
     }
     await step('closeCheckout', ()=>ev(()=>{ if(typeof closeCheckout==='function') closeCheckout(); }));
@@ -140,10 +149,11 @@ if (SCEN==='unpublished'){ restaurant.is_published=false; }
     await step('signupTab', ()=>ev(()=>setLoginTab('signup')));
     await step('closeLogin', ()=>ev(()=>closeLogin()));
     await step('onboarding', ()=>ev(()=>startOnboarding()));
-  } else if (SCEN.startsWith('dashboard')){
+  } else if (SCEN.startsWith('dashboard')||SCEN.startsWith('demo-gestionnaire')){
     await step('render', async()=>{});
     const secs = await page.evaluate(()=>typeof NAV_ITEMS!=='undefined'?NAV_ITEMS.map(x=>x[0]):[]).catch(()=>[]);
     for (const s of secs) await step('section:'+s, ()=>ev(s=>setDashSection(s), s));
+    if (SCEN.startsWith('demo-')) await step('statut-commande', ()=>ev(async()=>{ setDashSection('orders'); const i=DEMO_ORDERS.findIndex(x=>x.status==='new'); if(i>=0&&typeof changeOrderStatus==='function') await changeOrderStatus(i,'preparing'); }));
     await step('logout-prep', async()=>{});
     await step('orderDetail', ()=>ev(()=>{ if(typeof openOrderDetail==='function'){ setDashSection('orders'); openOrderDetail(DEMO_ORDERS[0]&&DEMO_ORDERS[0].id); } }));
     await step('logout', ()=>ev(async()=>{ await logoutDashboard(); await new Promise(r=>setTimeout(r,800)); }));
@@ -156,6 +166,9 @@ if (SCEN==='unpublished'){ restaurant.is_published=false; }
   await page.screenshot({path: OUT.replace(/\.json$/,'.png'), fullPage:false});
   if (COV){ const cov = await page.coverage.stopJSCoverage();
     log.coverage = cov.map(e=>({url:e.url, source:e.source, functions:e.functions.filter(f=>f.ranges[0].count>0).map(f=>({name:f.functionName,start:f.ranges[0].startOffset,end:f.ranges[0].endOffset}))})); }
+  log.supabaseRequests = log.requests.filter(r=>r.type==='supabase').length;
+  log.demo = await page.evaluate(()=>window.__TR_DEMO?window.__TR_DEMO.mode:null).catch(()=>null);
+  log.banner = await page.evaluate(()=>!!document.getElementById('trDemoBanner')).catch(()=>false);
   log.bytes = log.requests.reduce((a,r)=>a+(r.bytes||0),0);
   fs.writeFileSync(OUT, JSON.stringify(log));
   console.log(JSON.stringify({scen:SCEN, view:log.finalView, loadMs:log.loadMs, errors:log.errors.length, consoleErr:log.console.length, bytes:log.bytes, nreq:log.requests.filter(r=>!r.type||r.type!=='supabase').length, steps:log.steps.map(s=>s.name+':'+s.view+(s.newErrors?'!'+s.newErrors:'')).join(' ')}));
