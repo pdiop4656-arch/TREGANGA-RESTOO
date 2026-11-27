@@ -10,12 +10,16 @@ l'administration pendant que Supabase est indisponible.
 
 Sur une prévisualisation Vercel de la branche (`treganga-restoo-…-jawliner-senegal.vercel.app`) :
 
-| Espace | Paramètres |
-|---|---|
-| Vitrine | `?demo=vitrine&resto=chez-fatou-demo` |
-| Gestionnaire | `?demo=gestionnaire` |
-| Administration | `?demo=admin&admin=1` |
-| Quitter / réinitialiser | `?demo=off` |
+| Espace | Point d'entrée | Équivalent |
+|---|---|---|
+| Accueil de la démo | `/demo/` | — |
+| Vitrine | `/demo/vitrine/` | `/?demo=vitrine&resto=chez-fatou-demo` |
+| Gestionnaire | `/demo/gestionnaire/` | `/?demo=gestionnaire` |
+| Administration | `/demo/admin/` | `/?demo=admin&admin=1` |
+| Quitter / réinitialiser | — | `/?demo=off` |
+
+Les points d'entrée `/demo/…` appliquent le même garde-fou d'hôte : sur un domaine de production
+ils affichent « La démonstration n’est pas disponible sur ce domaine » et ne font rien.
 
 ## Garde-fous
 
