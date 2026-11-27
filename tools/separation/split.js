@@ -299,7 +299,7 @@ let newHtml = out.join('\n');
 // Images cachées au démarrage (logos de la plateforme, logo de l'administration) :
 // chargement différé natif, sans changement visuel.
 newHtml = newHtml.replace(/<img class="logo-asset" /g, '<img class="logo-asset" loading="lazy" decoding="async" ')
-  .replace(/(<div class="tr-admin-brand-mark"><img )/, '$1loading="lazy" decoding="async" ');
+  .replace(/(<div class="tr-admin-brand-mark"><img )/, '$1loading="lazy" ');
 // L'icône extraite est identique octet par octet à /favicon.png : on réutilise ce fichier.
 if (fs.readFileSync(path.join(OUT, 'assets/images/icone-terangaresto-512.png')).equals(fs.readFileSync(path.join(path.dirname(SRC), 'favicon.png')))) {
   newHtml = newHtml.split(imgUrl[67]).join('/favicon.png');
