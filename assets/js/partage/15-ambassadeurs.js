@@ -1,4 +1,4 @@
-/* TerangaResto — 15-ambassadeurs (niveau gestionnaire). Extrait de index.html (a816971), ordre d'origine conservé. */
+/* TerangaResto — 15-ambassadeurs (niveau partage). Extrait de index.html (a816971), ordre d'origine conservé. */
 
 (function(){
   const API='ambassador-api';

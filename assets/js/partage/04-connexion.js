@@ -1,4 +1,4 @@
-/* TerangaResto — 04-connexion (niveau gestionnaire). Extrait de index.html (a816971), ordre d'origine conservé. */
+/* TerangaResto — 04-connexion (niveau partage). Extrait de index.html (a816971), ordre d'origine conservé. */
 
 function goToAnchor(id){
   setView('landing');
