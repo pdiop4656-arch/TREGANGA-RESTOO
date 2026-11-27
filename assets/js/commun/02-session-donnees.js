@@ -601,6 +601,17 @@ function subscribeToPublicRealtime(restaurantId){
     .subscribe();
 }
 
+/* Les e-mails de réception d'un restaurant ne sont demandés qu'avec une session connectée :
+   un visiteur anonyme n'en a pas besoin (les notifications partent côté serveur), ce qui permet
+   de retirer ces colonnes au rôle anon (prototypes/supabase-corrections/01-colonnes-publiques.sql). */
+async function publicRestaurantPrivateColumns(){
+  try{
+    const {data} = await supabaseClient.auth.getSession();
+    if(data && data.session) return 'order_notification_email,order_notification_email_verified,order_notification_email_pending,';
+  }catch(e){}
+  return '';
+}
+
 async function preloadRestaurantPublicBySlug(slug){
   const clean = slugify(slug);
   if(!clean) return {clean,found:false};
@@ -608,8 +619,7 @@ async function preloadRestaurantPublicBySlug(slug){
   const restaurantResult = await awaitPublicStorefrontQuery(supabaseClient.from('restaurants').select(
     'id,created_at,name,slug,type,primary_color,secondary_color,text_color,' +
     'address,city,phone,hours,delivery,social,show_map,maps_link,' +
-    'notifications_enabled,order_notification_email,order_notification_email_verified,' +
-    'order_notification_email_pending,order_notification_channel,is_published,hero_title,hero_subtitle,logo_data_url,cover_data_url,' +
+    'notifications_enabled,' + (await publicRestaurantPrivateColumns()) + 'order_notification_channel,is_published,hero_title,hero_subtitle,logo_data_url,cover_data_url,' +
     'subscription_status,billing_cycle,trial_ends_at,current_period_end,last_renewed_at,' +
     'plan,payment_toggles'
   ).eq('slug', clean).maybeSingle());
@@ -674,8 +684,7 @@ async function loadRestaurantPublicFast(restaurantId, skipRealtimeSubscribe=fals
     awaitPublicStorefrontQuery(supabaseClient.from('restaurants').select(
       'id,created_at,name,slug,type,primary_color,secondary_color,text_color,' +
       'address,city,phone,hours,delivery,social,show_map,maps_link,' +
-      'notifications_enabled,order_notification_email,order_notification_email_verified,' +
-      'order_notification_email_pending,order_notification_channel,is_published,hero_title,hero_subtitle,logo_data_url,cover_data_url,' +
+      'notifications_enabled,' + (await publicRestaurantPrivateColumns()) + 'order_notification_channel,is_published,hero_title,hero_subtitle,logo_data_url,cover_data_url,' +
       'subscription_status,billing_cycle,trial_ends_at,current_period_end,last_renewed_at,' +
       'plan,payment_toggles'
     ).eq('id', restaurantId).single()),
@@ -719,9 +728,10 @@ async function loadRestaurantPublicFast(restaurantId, skipRealtimeSubscribe=fals
   RESTAURANT.galleryPhotos = RESTAURANT.social.galleryPhotos.slice();
   RESTAURANT.showMap = r.show_map; RESTAURANT.mapsLink = r.maps_link;
   RESTAURANT.notificationsEnabled = r.notifications_enabled;
-  RESTAURANT.orderNotificationEmail = r.order_notification_email || '';
-  RESTAURANT.orderNotificationEmailVerified = !!r.order_notification_email_verified;
-  RESTAURANT.orderNotificationEmailPending = r.order_notification_email_pending || '';
+  // Colonnes privées : présentes seulement pour une session connectée (voir publicRestaurantPrivateColumns).
+  if('order_notification_email' in r) RESTAURANT.orderNotificationEmail = r.order_notification_email || '';
+  if('order_notification_email_verified' in r) RESTAURANT.orderNotificationEmailVerified = !!r.order_notification_email_verified;
+  if('order_notification_email_pending' in r) RESTAURANT.orderNotificationEmailPending = r.order_notification_email_pending || '';
   RESTAURANT.orderNotificationChannel = (()=>{
     let locallyDisabled = false;
     try{ locallyDisabled = localStorage.getItem('teranga_order_notification_none_' + String(r.id||'')) === '1'; }catch(e){}
