@@ -56,3 +56,28 @@ Meta interdit les retours à la ligne dans les variables : la liste des produits
 ## Migration proposée (NON appliquée)
 
 Voir `migration-proposee.sql` : ajoute `delivered_at` et `read_at` pour tracer la réception.
+
+## Variante Vercel Function (`vercel/`) et comparaison
+
+Le même cœur (`handler.ts`, `meta.ts`) est enveloppé pour Supabase Edge (`index.ts`) et pour
+Vercel (`vercel/whatsapp-notification.ts`, signature Web `GET/POST`). 10 tests Deno, sans réseau.
+
+| Critère | Supabase Edge Function | Vercel Function |
+|---|---|---|
+| Accès aux commandes et destinataires | Direct (même projet, clé service_role déjà en secret) | Via l'API Supabase avec la clé service_role à ajouter dans Vercel |
+| Pendant une restriction 402 Supabase | Bloquée | Bloquée aussi : elle doit lire la commande dans Supabase |
+| Quota gratuit | 500 000 invocations / mois (Supabase Free) | 1 000 000 d'invocations, 4 h de CPU actif (Vercel Hobby) |
+| Webhook Meta | `…/functions/v1/send-order-whatsapp-v2?webhook` (verify_jwt=false) | `…/api/whatsapp-notification?webhook` |
+| Mise en place | Aucun changement du site statique | Ajout d'un `package.json` et d'un dossier `api/` au projet Vercel |
+| Conditions d'usage | — | L'usage commercial du forfait Hobby est encadré par les règles d'usage équitable de Vercel : à vérifier |
+
+**Recommandation : Supabase Edge Function**, dans le même projet que la base, sans nouvelle clé hors de
+Supabase et sans modifier le déploiement statique. La variante Vercel reste prête si vous préférez sortir
+l'envoi de Supabase, mais elle ne protège pas d'une restriction Supabase.
+
+**Numéro du restaurant, jamais un numéro commun :** déployer avec `WHATSAPP_DEFAULT_RECIPIENT_MODE=none`
+(le restaurateur saisit son numéro, comportement recommandé) ou `restaurant_phone` (numéro de la fiche
+du restaurant). Le mode `platform` n'existe que pour reproduire le comportement actuel pendant la transition.
+
+En mode démonstration, la notification est simulée (`assets/js/demo/simulation.js`) : un message
+« WhatsApp simulé » s'affiche avec le numéro du restaurant de démonstration ; rien n'est envoyé.
