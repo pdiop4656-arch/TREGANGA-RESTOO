@@ -13,7 +13,7 @@
 // Déploiement : verify_jwt = false (comme verifier-domaines-vercel) car process_queue est appelé
 // par pg_cron sans JWT utilisateur ; chaque action garde sa propre vérification
 // (jeton de commande, session + droits sur le restaurant, ou secret interne).
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildOrderMessage, callWasender, errorText, isPlatformCommonNumber as isCommon, MAX_ATTEMPTS, normalizePhone, PERMANENT_ERRORS, retryDue } from "./logique.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -42,6 +42,11 @@ function json(data: unknown, status = 200) {
 }
 
 const isPlatformCommonNumber = (phone: string) => isCommon(phone, WASENDER_DEFAULT_RECIPIENT);
+// Les destinataires EXISTANTS égaux au numéro commun (3 restaurants au 29/11) continuent d'être servis
+// tant que le propriétaire n'a pas validé leur changement (consigne : ne pas modifier les numéros des
+// restaurants sans validation). Passer à true après validation pour refuser ces envois.
+// Dans tous les cas, ensure_default n'attribue plus jamais le numéro commun.
+const BLOQUER_NUMERO_COMMUN_EXISTANT = false;
 
 const ORDER_COLUMNS = "id,restaurant_id,num,client,phone,type,\"table\",items,subtotal,delivery_fee,delivery_mode,delivery_zone,total,pay,notes,address,email_notify_token,created_at";
 
@@ -120,7 +125,7 @@ async function sendToRecipient(order: Record<string, unknown>, recipient: Record
   if (!WASENDER_API_KEY) throw new Error("WASENDER_API_KEY n’est pas configuré côté serveur.");
   const normalized = normalizePhone(recipient.phone);
   if (!normalized) throw new Error("Numéro WhatsApp de réception invalide.");
-  if (isPlatformCommonNumber(normalized)) throw new Error("Numéro commun de la plateforme refusé : le restaurant doit configurer son propre numéro.");
+  if (BLOQUER_NUMERO_COMMUN_EXISTANT && isPlatformCommonNumber(normalized)) throw new Error("Numéro commun de la plateforme refusé : le restaurant doit configurer son propre numéro.");
   const providerMessageId = await callWasender(WASENDER_API_KEY, normalized, buildOrderMessage(order));
   const { error } = await service.from("order_notification_deliveries")
     .update({ status: "sent", provider_message_id: providerMessageId, sent_at: now(), updated_at: now(), error: null })
@@ -192,7 +197,7 @@ async function retryNotification(req: Request, body: Record<string, unknown>) {
     .eq("id", delivery.id).eq("status", "failed").select("id,attempts").maybeSingle();
   if (!claimed) return json({ error: "Cette notification est déjà en cours de traitement ou a changé d’état." }, 409);
   try {
-    return json({ ok: true, retry: true, ...(await sendToRecipient(order, recipient, claimed)) });
+    return json({ retry: true, ...(await sendToRecipient(order, recipient, claimed)) });
   } catch (error) {
     await markFailed(String(delivery.id), error);
     return json({ ok: false, retry: true, error: errorText(error) }, 502);
@@ -247,7 +252,7 @@ async function processQueue(req: Request) {
   return json({ ok: true, ...report });
 }
 
-if (import.meta.main) Deno.serve(async (req: Request) => {
+Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Méthode non autorisée." }, 405);
   try {

@@ -12,7 +12,7 @@ tant que la restriction Supabase n'est pas levée). La v28 reste en production, 
 | notification déclenchée seulement par le navigateur du client | action `process_queue` (pg_cron, secret interne) : commandes < 24 h sans trace d'envoi |
 | relances manuelles uniquement, sans limite | 5 tentatives max, attente 1-2-4-8 min ; erreurs définitives non relancées |
 | envoi resté « processing » si la fonction s'arrête | repassé en échec après 10 min puis relancé |
-| numéro commun utilisé par 3 restaurants | refusé à l'envoi avec message explicite (le gestionnaire est prévenu dans le tableau de bord) |
+| numéro commun utilisé par 3 restaurants | plus jamais attribué ; les 3 destinataires existants restent servis tant que vous n'avez pas validé (`BLOQUER_NUMERO_COMMUN_EXISTANT = false`) |
 
 Inchangé : fournisseur Wasender, texte du message, déduplication `order_notification_deliveries`
 (unique commande × destinataire × canal), jeton de commande, contrôle des droits pour `retry`.
