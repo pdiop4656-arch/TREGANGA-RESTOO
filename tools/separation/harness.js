@@ -68,7 +68,7 @@ if (SCEN==='unpublished'){ restaurant.is_published=false; }
       const map={'supabase-js':NM+'@supabase/supabase-js/dist/umd/supabase.js','jsqr':NM+'jsqr/dist/jsQR.js','qr-code-styling':NM+'qr-code-styling/lib/qr-code-styling.js'};
       const k=Object.keys(map).find(k=>url.includes(k)); const f=k&&map[k];
       log.requests.push({url, type:req.resourceType(), bytes:0, cdn:true});
-      if (f && fs.existsSync(f)) return route.fulfill({status:200, contentType:'text/javascript', body:fs.readFileSync(f)});
+      if (f && fs.existsSync(f)) return route.fulfill({status:200, contentType:'text/javascript', headers:{'access-control-allow-origin':'*'}, body:fs.readFileSync(f)});
       return route.fulfill({status:200, contentType:'text/javascript', body:''});
     }
     if (u.hostname.endsWith('supabase.co')){
