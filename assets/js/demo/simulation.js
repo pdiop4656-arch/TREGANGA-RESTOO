@@ -182,6 +182,7 @@
   function rpc(name, args) {
     var r = db.restaurants.find(function (x) { return x.id === (args && args.p_restaurant_id); });
     switch (name) {
+      case 'save_public_order_idem':
       case 'save_public_order': {
         var o = Object.assign({}, args.p_order || {});
         var row = { id: uid(), restaurant_id: args.p_restaurant_id, num: String(++db.seq), client: o.client || 'Client démo', phone: o.phone || '', type: o.type || '', table: o.table || '', items: o.items || [], subtotal: Number(o.subtotal || 0), delivery_fee: Number(o.deliveryFee || o.delivery_fee || 0), total: Number(o.total || 0), pay: o.pay || 'cash', pay_status: 'pending', status: 'new', created_at: new Date().toISOString(), notes: o.notes || '', address: o.address || '', delivery_zone: o.deliveryZone || o.delivery_zone || '', delivery_mode: o.deliveryMode || o.delivery_mode || '', email_notify_token: 'demo-' + uid() };

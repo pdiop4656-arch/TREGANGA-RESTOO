@@ -914,8 +914,23 @@ async function submitOrderInternal(){
      la cause est affichée ; aucune commande « fantôme » n'est confirmée. */
   let saved=null, savedOrderError=null;
   try{
+    /* Identifiant de requête conservé tant que la commande n'est pas confirmée : un nouvel essai
+       après un délai dépassé renvoie la même commande au lieu d'en créer une seconde. */
+    const requestKey = JSON.stringify([orderSnapshot.items, orderSnapshot.orderType, orderSnapshot.total, orderSnapshot.phone]);
+    if(state.checkout.requestKey !== requestKey){ state.checkout.requestId=''; state.checkout.requestKey=requestKey; }
+    if(!state.checkout.requestId){
+      const rnd = (window.crypto && crypto.getRandomValues) ? Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('') : (Date.now().toString(36)+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2));
+      state.checkout.requestId = rnd.slice(0,32);
+    }
+    const saveCall = async()=>{
+      const r = await supabaseClient.rpc('save_public_order_idem', { p_restaurant_id: RESTAURANT.id, p_order: orderSnapshot, p_client_request_id: state.checkout.requestId });
+      if(r && r.error && (r.error.code==='PGRST202' || /save_public_order_idem/.test(String(r.error.message||'')) && /not find|introuvable|does not exist/i.test(String(r.error.message||'')))){
+        return supabaseClient.rpc('save_public_order', { p_restaurant_id: RESTAURANT.id, p_order: orderSnapshot });
+      }
+      return r;
+    };
     const res = await Promise.race([
-      supabaseClient.rpc('save_public_order', { p_restaurant_id: RESTAURANT.id, p_order: orderSnapshot }),
+      saveCall(),
       new Promise((_,rej)=>setTimeout(()=>rej(Object.assign(new Error('délai dépassé'),{trTimeout:true})),25000))
     ]);
     savedOrderError = res && res.error;
@@ -946,6 +961,7 @@ async function submitOrderInternal(){
 
   state.cart=[];
   state.checkout.notes='';
+  state.checkout.requestId='';
   rememberMyOrder(orderSnapshot.num,c.phone);
   updateFloatingCartButton();
   closeCheckout();
