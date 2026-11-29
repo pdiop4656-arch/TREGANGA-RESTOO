@@ -780,19 +780,38 @@ async function loadRestaurantPublicFast(restaurantId, skipRealtimeSubscribe=fals
   // Les photos de couverture sont secondaires : leur réponse ne bloque plus
   // le premier affichage. Elles sont appliquées si elles arrivent ensuite.
   if(categoryCoverPhotos.length)applyPublicProductPhotoRows(categoryCoverPhotos);
+  const coverIds = categoryCoverPhotos.length ? categoryCoverPhotos.map(x => String(x.id)) : (categoryCoverPhotosPromise ? publicCategoryCoverProductIds(cats, prods) : []);
   if(categoryCoverPhotosPromise){
-    Promise.resolve(categoryCoverPhotosPromise).then(rows=>{
+    Promise.resolve(categoryCoverPhotosPromise).then(async rows=>{
       if(String(RESTAURANT.id||'')!==String(restaurantId||''))return;
       if(Array.isArray(rows)&&rows.length)applyPublicProductPhotoRows(rows);
+      if(rows===null && coverIds.length){
+        // Échec du chargement des couvertures : rattrapage unique pour ces seuls produits.
+        const {data,error} = await supabaseClient.from('products').select('id,photo,gallery_photos').in('id', coverIds);
+        if(!error && String(RESTAURANT.id||'')===String(restaurantId||'')) applyPublicProductPhotoRows(data||[]);
+      }
     }).catch(error=>console.warn('Chargement différé des photos de couverture:',error));
   }
-  loadRestaurantPublicImagesFast(restaurantId, categoryCoverPhotos.map(x => String(x.id)));
+  loadRestaurantPublicImagesFast(restaurantId, coverIds);
   loadRestaurantPublicReviewsSecondaryData(restaurantId, preloaded?.reviewsPromise || null);
   if(!skipRealtimeSubscribe) subscribeToPublicRealtime(restaurantId);
   return true;
 }
 
 let publicImageLoadGeneration = 0;
+
+/* Identifiants des produits dont la photo sert de couverture de catégorie (même règle que
+   loadPublicCategoryCoverPhotos) : connus dès le premier affichage, ils évitent que le
+   chargement différé télécharge une seconde fois les mêmes photos. */
+function publicCategoryCoverProductIds(cats, prods){
+  const homeCats = new Set((cats||[]).filter(c => c && c.visible_on_home !== false).map(c => c.key).filter(Boolean));
+  const seen = new Set(), ids = [];
+  (prods||[]).forEach(p => {
+    if(!p || !p.active || !p.id || !homeCats.has(p.cat) || seen.has(p.cat)) return;
+    seen.add(p.cat); ids.push(String(p.id));
+  });
+  return ids;
+}
 
 async function loadPublicCategoryCoverPhotos(restaurantId, cats, prods){
   const homeCats = new Set((cats||[])
@@ -817,7 +836,7 @@ async function loadPublicCategoryCoverPhotos(restaurantId, cats, prods){
       .from('products')
       .select('id,photo,gallery_photos')
       .in('id', ids);
-    if(error) return [];
+    if(error) return null;
 
     const rowsById = new Map((data||[]).map(row => [String(row.id), row]));
     return ids.map(id => {
@@ -829,7 +848,7 @@ async function loadPublicCategoryCoverPhotos(restaurantId, cats, prods){
         : null;
     }).filter(Boolean);
   }catch(e){
-    return [];
+    return null;
   }
 }
 
