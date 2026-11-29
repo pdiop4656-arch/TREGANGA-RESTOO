@@ -66,6 +66,20 @@ export async function convert(it: Item, sansConversion = false) {
   return { bytes: webp, mime: "image/webp", ext: "webp", original: src };
 }
 
+/** Vignette 640 px des photos produit (cartes de la vitrine) ; null si inutile. */
+export const VIGNETTE = 640;
+export async function vignette(it: Item): Promise<Uint8Array | null> {
+  if (it.table !== "products" || it.field !== "photo") return null;
+  const src = parseDataUrl(it.value);
+  if (!src || /svg|gif/.test(src.mime)) return null;
+  const img: any = await decode(src.bytes);
+  if (img.width > VIGNETTE || img.height > VIGNETTE) {
+    const s = VIGNETTE / Math.max(img.width, img.height);
+    img.resize(Math.max(1, Math.round(img.width * s)), Math.max(1, Math.round(img.height * s)));
+  }
+  return await img.encodeWebP({ quality: QUALITY });
+}
+
 export async function objectPath(it: Item, bytes: Uint8Array, ext: string) {
   return `${it.restaurant_id}/${it.kind}-${(await sha256(bytes)).slice(0, 20)}.${ext}`;
 }
@@ -106,6 +120,14 @@ export async function migrateOne(deps: { sb: any; fetch: typeof fetch; dryRun: b
   const served = new Uint8Array(await res.arrayBuffer());
   const convSha = await sha256(conv.bytes);
   if (!res.ok || served.length !== conv.bytes.length || (await sha256(served)) !== convSha) return { ...rep, statut: "échec vérification", url, http: res.status };
+  // Vignette best effort (la vitrine retombe sur l'image complète si elle manque).
+  if (conv.ext === "webp") {
+    try {
+      const v = await vignette(it);
+      if (v) { const vu = await pub.upload(key.replace(/\.webp$/, "-v640.webp"), v, { contentType: "image/webp", cacheControl: "31536000", upsert: false });
+        rep.vignette = vu.error && !/exists|duplicate/i.test(vu.error.message || "") ? "échec : " + vu.error.message : v.length; }
+    } catch (e) { rep.vignette = "échec : " + String((e as Error)?.message ?? e).slice(0, 120); }
+  }
   // original exact (texte de la data URL) dans le compartiment privé, relu et comparé
   const textBytes = enc.encode(it.value);
   const textSha = await sha256(textBytes);

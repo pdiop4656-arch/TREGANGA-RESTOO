@@ -78,6 +78,16 @@ if (SCEN==='unpublished'){ restaurant.is_published=false; }
       if (fs.existsSync(f)) return route.fulfill({status:200, headers:{'access-control-allow-origin':'*','content-type':rel.endsWith('.css')?'text/css':'font/woff2'}, body:fs.readFileSync(f)});
       return route.fulfill({status:404, body:''});
     }
+    if (u.hostname.endsWith('supabase.co') && /\/storage\/v1\/object\/restaurant-media\//.test(u.pathname) && req.method()==='POST'){
+      const k=u.pathname.split('/object/restaurant-media/')[1]; log.envois=(log.envois||[]).concat({cle:k, octets:(req.postDataBuffer()||Buffer.alloc(0)).length, type:req.headers()['content-type']});
+      return route.fulfill({status:200, headers:{'access-control-allow-origin':'*','content-type':'application/json'}, body:JSON.stringify({Key:'restaurant-media/'+k, Id:'x'})});
+    }
+    if (u.hostname.endsWith('supabase.co') && req.method()==='OPTIONS' && u.pathname.includes('/storage/')) return route.fulfill({status:200, headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'}, body:''});
+    if (u.hostname.endsWith('supabase.co') && u.pathname.includes('/storage/v1/object/public/restaurant-media/')){
+      log.storage=(log.storage||[]).concat(u.pathname.split('/restaurant-media/')[1]);
+      if (u.pathname.endsWith('-v640.webp') && process.env.VIGNETTE_404) return route.fulfill({status:404, body:''});
+      return route.fulfill({status:200, contentType:'image/png', body:fs.readFileSync('/home/claude/treganga-restoo/assets/images/logo-admin.png')});
+    }
     if (u.hostname.endsWith('supabase.co')){
       log.requests.push({url:u.pathname+u.search.slice(0,80), type:'supabase', method:req.method(), privee:/order_notification_email/.test(decodeURIComponent(u.search))});
       const h={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*','content-type':'application/json'};
@@ -156,6 +166,9 @@ if (SCEN==='unpublished'){ restaurant.is_published=false; }
     await step('mobileMenu', ()=>ev(()=>{ openTgMobileMenu(); closeTgMobileMenu(); }));
     await step('realtime', ()=>ev(()=>{ try{ schedulePublicRealtimeRefresh(); }catch(e){} try{ handleLocalOrderSignal({key:'x',newValue:'{}'}); }catch(e){} }));
     await page.waitForTimeout(1500);
+    if (process.env.VIGNETTE_TEST){ log.vignette = await page.evaluate(async()=>{ const base='https://nkbvzfdnhsyyjrwwtjfc.supabase.co/storage/v1/object/public/restaurant-media/r1/product-abc.webp';
+      const d=document.createElement('div'); d.innerHTML=publicProductPhotoMarkup({photo:base,name:'Essai'}); document.body.appendChild(d); const img=d.querySelector('img'); img.loading='eager';
+      await new Promise(r=>setTimeout(r,1500)); return {src:img.currentSrc||img.src, charge:img.complete&&img.naturalWidth>0, b64:publicProductPhotoMarkup({photo:'data:image/png;base64,AAAA',name:'x'}).includes('data-pleine')}; }).catch(e=>({err:String(e)})); }
   } else if (SCEN.startsWith('login-accueil')){
     await step('render', async()=>{});
     await step('openLogin', ()=>ev(()=>openLogin()));
@@ -175,6 +188,8 @@ if (SCEN==='unpublished'){ restaurant.is_published=false; }
     else { await step('pricingToggle', ()=>ev(()=>{ setView('pricing'); try{ setPricingPeriod('annual'); setPricingPeriod('monthly'); }catch(e){} })); await step('back', ()=>ev(()=>setView('landing'))); }
   } else if (SCEN.startsWith('dashboard')||SCEN.startsWith('demo-gestionnaire')){
     await step('render', async()=>{});
+    if (process.env.UPLOAD_TEST){ log.upload = await page.evaluate(async()=>{ const c=document.createElement('canvas'); c.width=2400; c.height=1600; const x=c.getContext('2d'); for(let i=0;i<200;i++){x.fillStyle=`hsl(${i*7},60%,50%)`;x.fillRect((i*53)%2400,(i*31)%1600,240,180);} const src=c.toDataURL('image/png');
+      const res={}; for(const k of ['produit','galerie','logo']){ res[k]=await trStoreUploadedImage(src,k); } return res; }).catch(e=>({err:String(e)})); }
     const secs = await page.evaluate(()=>typeof NAV_ITEMS!=='undefined'?NAV_ITEMS.map(x=>x[0]):[]).catch(()=>[]);
     for (const s of secs) await step('section:'+s, ()=>ev(s=>setDashSection(s), s));
     if (SCEN.startsWith('demo-')) await step('statut-commande', ()=>ev(async()=>{ setDashSection('orders'); const i=DEMO_ORDERS.findIndex(x=>x.status==='new'); if(i>=0&&typeof changeOrderStatus==='function') await changeOrderStatus(i,'preparing'); }));

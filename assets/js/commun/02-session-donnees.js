@@ -864,9 +864,20 @@ function applyPublicProductPhotoRows(photoRows){
   });
 }
 
+/* Vignette 640 px des images du compartiment restaurant-media (`…-v640.webp`, créée au téléversement
+   et à la migration). Les cartes l'affichent ; si elle n'existe pas, l'image complète prend le relais. */
+function trVignetteUrl(url){
+  const u=String(url||'');
+  return /\/storage\/v1\/object\/public\/restaurant-media\/[^?#]+\.webp$/i.test(u) && !/-v640\.webp$/i.test(u) ? u.replace(/\.webp$/i,'-v640.webp') : '';
+}
+function trImageVignetteAttrs(url){
+  const full=safeImageSrc(url), v=trVignetteUrl(full);
+  return v ? `src="${escapeAttr(v)}" data-pleine="${escapeAttr(full)}" onerror="this.onerror=null;this.src=this.dataset.pleine"` : `src="${escapeAttr(full)}"`;
+}
+
 function publicProductPhotoMarkup(p){
   return p.photo
-    ? `<img src="${escapeAttr(safeImageSrc(p.photo))}" alt="${escapeAttr(p.name)}" class="product-img" loading="lazy">`
+    ? `<img ${trImageVignetteAttrs(p.photo)} alt="${escapeAttr(p.name)}" class="product-img" loading="lazy">`
     : `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--light-bg);"><i class="fa-solid ${CAT_FA_ICON[p.cat]||'fa-utensils'}" style="font-size:2rem;color:var(--primary);"></i></div>`;
 }
 

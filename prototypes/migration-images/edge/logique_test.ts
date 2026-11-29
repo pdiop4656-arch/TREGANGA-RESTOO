@@ -41,7 +41,10 @@ Deno.test("migration serveur : conversion, vérifications, sauvegarde privée, r
   const rep = []; for (const it of items) rep.push(await migrateOne({ sb, fetch: f, dryRun: false }, it));
   assert.deepEqual(rep.map((r) => r.statut), ["migré", "migré", "migré", "migré", "ignoré (valeur modifiée entre-temps)"]);
   for (const r of rep) assert.ok(Number(r.apres) <= Number(r.avant));
-  for (const [k, u] of sb.pub) { const im: any = await decode(u); assert.ok(Math.max(im.width, im.height) <= 1600, k); assert.ok(k.endsWith(".webp")); }
+  for (const [k, u] of sb.pub) { const im: any = await decode(u); assert.ok(Math.max(im.width, im.height) <= (k.endsWith("-v640.webp") ? 640 : 1600), k); assert.ok(k.endsWith(".webp")); }
+  const vignettes = [...sb.pub.keys()].filter((k) => k.endsWith("-v640.webp"));
+  assert.equal(vignettes.length, 1, "une vignette pour la photo produit uniquement");
+  assert.ok(sb.pub.has(vignettes[0].replace("-v640.webp", ".webp")), "vignette à côté de l'image complète");
   assert.ok(tables.tr_media_migration_backup.every((b) => b.original === null && b.original_path));
   // l'original privé est exactement la data URL d'origine
   const bLogo = tables.tr_media_migration_backup.find((b) => b.field === "logo_data_url");

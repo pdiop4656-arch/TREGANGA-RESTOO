@@ -181,7 +181,7 @@ function pfPickPhotos(){
     productForm.photos = current.concat(dataUrls||[]).filter(Boolean).slice(0,3);
     productForm.photo = productForm.photos[0] || null;
     renderProductForm();
-  }, TR_MEDIA_SIDES.produit);
+  }, 'produit');
 }
 function pfReplacePhoto(index){
   triggerImagePicker((dataUrl)=>{
@@ -190,7 +190,7 @@ function pfReplacePhoto(index){
     productForm.photos = photos.filter(Boolean).slice(0,3);
     productForm.photo = productForm.photos[0] || null;
     renderProductForm();
-  }, TR_MEDIA_SIDES.produit);
+  }, 'produit');
 }
 function pfRemovePhoto(index){
   const photos = normalizeProductPhotos(productForm.photos, productForm.photo);
