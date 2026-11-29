@@ -1141,6 +1141,8 @@ async function saveSettings(){
 function applyRestaurantVisuals(){ renderDashSection('settings'); renderSidebarLogo(); if(state.view==='storefront') renderStorefrontHero(); persistRestaurant(); }
 
 async function optimizeGalleryPhoto(dataUrl, maxSide=1600, quality=0.84){
+  // Déjà optimisée et envoyée dans Storage (URL) : ne pas la redessiner dans un canvas.
+  if(!/^data:/i.test(String(dataUrl||''))) return dataUrl;
   return new Promise((resolve)=>{
     try{
       const img=new Image();
