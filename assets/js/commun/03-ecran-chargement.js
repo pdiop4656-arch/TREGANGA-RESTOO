@@ -20,3 +20,16 @@ function hideAuthCheckSplash(){
   if(el) el.classList.add('hidden');
   document.body.classList.remove('auth-check-in-progress');
 }
+
+/* Déplacé du niveau gestionnaire (29/11) : utilisé par l'accueil public sans session,
+   texte inchangé. */
+function trConsumePublicNavigationDuringSessionCheck(){
+  if(window.__trPublicNavigationChosenDuringSessionCheck!==true)return false;
+  const requested=window.__trPublicNavigationRequestedView;
+  window.__trPublicNavigationChosenDuringSessionCheck=false;
+  window.__trPublicNavigationRequestedView=null;
+  viewerIsStaff=false;
+  hideAuthCheckSplash();
+  if(['landing','pricing','onboarding'].includes(requested)&&typeof state!=='undefined'&&state.view!==requested)setView(requested);
+  return true;
+}

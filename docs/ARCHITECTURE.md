@@ -10,7 +10,7 @@ les QR codes, les domaines personnalisés, les sous-domaines `*.terangaresto.com
 |---|---|---|
 | **commun** | `assets/js/commun/`, `assets/css/commun-*.css` | toujours : vitrines des restaurants, commande, suivi, avis, et socle de l'application |
 | **partage** | `assets/js/partage/`, `assets/css/partage-*.css` | application et administration (pas la vitrine) : connexion, module ambassadeurs |
-| **gestionnaire** | `assets/js/gestionnaire/`, `assets/css/gestionnaire-*.css` | application : accueil, tarifs, inscription, tableau de bord, caisse, assistant IA |
+| **gestionnaire** | `assets/js/gestionnaire/`, `assets/css/gestionnaire-*.css` | application : inscription, tableau de bord, caisse, assistant IA (plus l'accueil public depuis le 29/11) |
 | **admin** | `assets/js/admin/`, `assets/css/admin-*.css` | seulement avec `?admin=1` |
 
 Le choix est fait par `assets/js/chargeur.js`, à partir de l'adresse seulement, avec le même ordre de
@@ -19,7 +19,19 @@ priorité que `restoreSession()` :
 1. domaine personnalisé → **vitrine** (commun) ;
 2. `?admin=1` sans `?resto=` → **admin** (commun + partage + admin, sans le gestionnaire) ;
 3. sous-domaine `xxx.terangaresto.com` (hors `www`) ou `?resto=` → **vitrine** (commun) ;
-4. tout le reste → **application** (commun + partage + gestionnaire).
+4. **accueil** public (commun + partage) : adresse sans paramètre applicatif (seuls `utm_*`, `fbclid`,
+   `gclid`, `ambassador`, `ref` sont tolérés), aucun jeton dans le fragment (`access_token`, `type=`…),
+   aucune session Supabase enregistrée dans le navigateur et pas de démonstration en cours ;
+   le gestionnaire est chargé à la demande (connexion, inscription) par les bouchons ;
+5. tout le reste → **application** (commun + partage + gestionnaire) : gérant connecté, `?page=`,
+   invitation, retour de paiement, récupération de mot de passe, démonstration.
+
+Mesures (banc local, 29/11) : accueil public 1 088 Ko → 632 Ko (36 → 24 fichiers, 343 → 220 Ko
+compressés) ; vitrine 436 Ko ; administration 871 Ko ; tableau de bord 1 294 Ko (inchangé).
+Les 5 fonctions dont l'accueil avait besoin (`trConsumePublicNavigationDuringSessionCheck`,
+`toggleFaq`, `setPricingPeriod`, `togglePeriod`, `tryResumePendingOnboarding`) ont été déplacées,
+texte inchangé, du niveau gestionnaire vers le fichier commun de même numéro ; les deux fichiers
+gestionnaire devenus vides (`03-ecran-chargement`, `07-accueil-tarifs`) ont été retirés.
 
 ## Filet de sécurité
 

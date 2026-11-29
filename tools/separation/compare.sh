@@ -1,7 +1,7 @@
 #!/bin/bash
 # compare.sh <dossier> [parcours...] : rejoue les parcours et compare à la version d'origine
 T=$(dirname "$0"); cd "$T"; DIR="$1"; shift
-DEFAUT="storefront storefront-mobile resto custom notfound expired unpublished landing landing-mobile dashboard dashboard-mobile dashboard-page admin fallback fallback-admin navigation demo-vitrine demo-vitrine-mobile demo-gestionnaire demo-gestionnaire-mobile demo-admin"
+DEFAUT="login-accueil login-accueil-mobile storefront storefront-mobile resto custom notfound expired unpublished landing landing-mobile dashboard dashboard-mobile dashboard-page admin fallback fallback-admin navigation demo-vitrine demo-vitrine-mobile demo-gestionnaire demo-gestionnaire-mobile demo-admin"
 LISTE="${*:-$DEFAUT}"
 for s in $LISTE; do node harness.js "$DIR" $s out/new-$s.json >/dev/null 2>&1; done
 LISTE="$LISTE" python3 - <<'PY'

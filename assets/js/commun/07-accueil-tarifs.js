@@ -135,3 +135,16 @@ function renderPricing(){
     </div>`;
   }).join('');
 }
+
+/* Déplacé du niveau gestionnaire (29/11) : utilisé par l'accueil public sans session,
+   texte inchangé. */
+function toggleFaq(i){ faqOpenIndex = faqOpenIndex===i ? null : i; renderFaq(); }
+
+function setPricingPeriod(period){
+  state.yearly = period === 'annual';
+  renderPricing();
+}
+
+function togglePeriod(){
+  setPricingPeriod(state.yearly ? 'monthly' : 'annual');
+}

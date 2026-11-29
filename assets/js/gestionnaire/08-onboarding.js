@@ -241,15 +241,6 @@ function clearPendingOnboarding(){
 /* Reprise après confirmation d'e-mail : restaurer l'onboarding sans
    terminer automatiquement la création. Après confirmation, on revient
    à l'étape Restaurant (2/7) et le parcours continue normalement. */
-async function tryResumePendingOnboarding(){
-  if(!currentUser||resumingOnboarding)return !!currentUser;
-  const saved=loadPendingOnboarding();if(!saved)return false;
-  const savedEmail=(saved.pendingEmail||saved.accountEmail||'').toLowerCase();const sessionEmail=(currentUser.email||'').toLowerCase();
-  if(savedEmail&&sessionEmail&&savedEmail!==sessionEmail)return false;
-  resumingOnboarding=true;
-  try{Object.assign(obState,saved,{emailConfirmationPending:false,pendingEmail:sessionEmail||saved.pendingEmail||saved.accountEmail});return await completeSignupAfterAuth();}
-  finally{resumingOnboarding=false;}
-}
 function startOnboarding(){
   Object.assign(obState,{step:0,accountName:'',accountEmail:'',accountPassword:'',accountPassword2:'',restoName:'Mon restaurant',restoType:'Cuisine sénégalaise',city:'Dakar',phone:'',slug:null,obPrimary:'#E8871E',obSecondary:'#1F6B45',obTextColor:'#2B1810',logoPhoto:null,coverPhoto:null,galleryPhotos:[],address:'',deliveryEnabled:true,paymentToggles:{cash:true,on_delivery:true,wave:false,orange_money:false,card:false},plan:'free',billing:'monthly',paymentMethod:'',paying:false,emailConfirmationPending:false,pendingEmail:''});
   if(currentUser?.id){

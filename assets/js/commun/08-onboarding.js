@@ -249,3 +249,15 @@ function safeCssUrl(value){
   // du restaurant. La source reste limitée aux images HTTP(S)/data autorisées.
   return safeImageSrc(value).replace(/[\\'"()\r\n]/g, ch => encodeURIComponent(ch));
 }
+
+/* Déplacé du niveau gestionnaire (29/11) : utilisé par l'accueil public sans session,
+   texte inchangé. */
+async function tryResumePendingOnboarding(){
+  if(!currentUser||resumingOnboarding)return !!currentUser;
+  const saved=loadPendingOnboarding();if(!saved)return false;
+  const savedEmail=(saved.pendingEmail||saved.accountEmail||'').toLowerCase();const sessionEmail=(currentUser.email||'').toLowerCase();
+  if(savedEmail&&sessionEmail&&savedEmail!==sessionEmail)return false;
+  resumingOnboarding=true;
+  try{Object.assign(obState,saved,{emailConfirmationPending:false,pendingEmail:sessionEmail||saved.pendingEmail||saved.accountEmail});return await completeSignupAfterAuth();}
+  finally{resumingOnboarding=false;}
+}
