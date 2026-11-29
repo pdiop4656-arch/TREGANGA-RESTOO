@@ -227,6 +227,25 @@
       default: throw { demo: true, message: 'Action « ' + action + ' » désactivée en mode démonstration.' };
     }
   }
+  /* Programme ambassadeurs (console d'administration) : lecture seule, données fictives.
+     Toute action d'écriture (bonus, correction, retrait, suspension, suppression) est refusée. */
+  function ambassadorApi(action, body) {
+    if (MODE !== 'admin' || action.indexOf('admin_') !== 0) return { ok: false, code: 'DEMO_DISABLED', message: 'Programme ambassadeurs : action désactivée en mode démonstration.' };
+    var profils = [
+      { id: 'demo-amb-1', full_name: 'Awa Diop (démo)', email: 'awa@exemple.invalid', code: 'AWA-DEMO', status: 'active', social_display_name: '', avatar_url: '' },
+      { id: 'demo-amb-2', full_name: 'Moussa Ndiaye (démo)', email: 'moussa@exemple.invalid', code: 'MOUSSA-DEMO', status: 'active', social_display_name: '', avatar_url: '' }];
+    var solde = function (i) { return { total_commissions: i ? 4500 : 12000, available_balance: i ? 4500 : 9000, pending_withdrawals: 0 }; };
+    var mois = [-2, -1, 0].map(function (m) { var d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + m); return { month_start: d.toISOString().slice(0, 10), amount: [3000, 6000, 7500][m + 2] }; });
+    switch (action) {
+      case 'admin_overview': return { ok: true, result: { total_profiles: 2, active_profiles: 2, referrals: 3, commissions: 16500, pending_withdrawals: 0, paid: 3000, monthly_commissions: mois } };
+      case 'admin_list': return { ok: true, result: { rows: profils.map(function (p, i) { return { profile: p, balance: solde(i), referral_count: i ? 1 : 2 }; }), total: 2 } };
+      case 'admin_withdrawals': return { ok: true, result: { rows: [], total: 0 } };
+      case 'admin_detail': { var i = Math.max(0, profils.findIndex(function (p) { return p.id === body.ambassador_id; }));
+        return { ok: true, result: { profile: Object.assign({ history_visible: true }, profils[i]), balance: solde(i), referrals: [], referrals_count: i ? 1 : 2, withdrawals: [], withdrawals_count: 0, ledger: [], ledger_count: 0 } }; }
+      default: return { ok: false, code: 'DEMO_DISABLED', message: 'Action d’administration désactivée en mode démonstration : aucune donnée n’est modifiée.' };
+    }
+  }
+
   function edge(name, body) {
     switch (name) {
       case 'admin-console-api':
@@ -244,6 +263,7 @@
       case 'send-order-email': case 'manage-order-email':
         db.demo_notifications.push({ created_at: new Date().toISOString(), channel: 'email', to: 'adresse du restaurant', status: 'simulated' }); save();
         return { ok: true, simulated: true };
+      case 'ambassador-api': return ambassadorApi(String(body.action || ''), body);
       case 'paytech-checkout': return { error: 'Paiement désactivé en mode démonstration : aucune transaction n’est créée.' };
       case 'ai-agency': return { reply: 'Mode démonstration : l’assistant IA ne contacte aucun service.', message: 'Mode démonstration.' };
       default: return { error: 'Fonction « ' + name + ' » désactivée en mode démonstration.' };

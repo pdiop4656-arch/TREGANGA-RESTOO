@@ -41,7 +41,7 @@
   }
   // Mode démonstration : uniquement sur une prévisualisation Vercel de ce projet, jamais sur
   // terangaresto.com, un sous-domaine, un domaine personnalisé, l'alias de production ou git-main.
-  var DEMO_URL="/assets/js/demo/simulation.js?v=c11cc549a0";
+  var DEMO_URL="/assets/js/demo/simulation.js?v=bd45d25a8a";
   (function(){
     try{
       var h=String(location.hostname||'').toLowerCase();
