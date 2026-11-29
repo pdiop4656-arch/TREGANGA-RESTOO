@@ -1,9 +1,10 @@
-// send-order-whatsapp-notification — version 29 PRÉPARÉE (non déployée).
+// send-order-whatsapp-notification — version 29 (préparée le 29/11 ; essai déployé sous « send-order-whatsapp-notification-v29-essai »).
 // Base : version 28 en production (Wasender). Le fournisseur et le format du message sont inchangés.
 // Changements :
 //   1. Plus de numéro commun : ensure_default utilise le numéro du restaurant lui-même ;
 //      sans numéro valide, renvoie needs_configuration (aucune insertion).
-//      Un destinataire égal à WASENDER_DEFAULT_RECIPIENT est refusé (erreur explicite enregistrée).
+//      Les destinataires existants égaux au numéro commun restent servis tant que non validé
+//      (BLOQUER_NUMERO_COMMUN_EXISTANT = false).
 //   2. Erreurs fournisseur sérialisées lisiblement (fin des « [object Object] »).
 //   3. Délai maximal de 15 s par appel Wasender (AbortController).
 //   4. Relances limitées à MAX_ATTEMPTS, avec attente croissante.

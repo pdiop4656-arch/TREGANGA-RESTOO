@@ -1,3 +1,4 @@
+-- TEST DU 29/11 (transaction annulée) : la fonction compile sur le schéma réel.
 -- PRÉPARÉ, NON EXÉCUTÉ. Avis clients : aujourd'hui, la politique reviews_public_insert autorise
 -- n'importe quel visiteur à insérer un avis (non publié) sur tout restaurant visible -> spam possible.
 -- Correction : un avis n'est accepté que pour une commande réelle du restaurant, avec le bon

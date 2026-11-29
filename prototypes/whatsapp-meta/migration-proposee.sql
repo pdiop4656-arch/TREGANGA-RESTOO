@@ -1,3 +1,4 @@
+-- TEST DU 29/11 (transaction annulée) : s'applique sans erreur.
 -- PROPOSITION — NON APPLIQUÉE. À valider avant toute exécution.
 -- Trace de réception des notifications WhatsApp (webhook Meta). Ajout de colonnes nullables :
 -- aucune donnée existante modifiée, aucune politique RLS modifiée.

@@ -1,3 +1,7 @@
+-- TEST DU 29/11 (transaction annulée) : s'applique sans erreur ; anon perd owner_id, created et
+-- order_notification_email* ; toutes les colonnes lues par la vitrine de la branche restent accordées.
+-- À VÉRIFIER après levée du 402, AVANT application : abonnement Realtime de la vitrine (droits par colonne).
+-- Ne pas appliquer tant que la production (a816971) demande encore les colonnes e-mail en anon.
 -- PRÉPARÉ, NON EXÉCUTÉ. Colonnes de public.restaurants lisibles par les visiteurs (rôle anon).
 -- PRÉREQUIS OBLIGATOIRE : déployer d'abord le correctif du site (voir README, § 1), sinon la requête
 -- de la vitrine qui demande encore order_notification_email* échouerait (erreur 42501).

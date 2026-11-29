@@ -2,7 +2,9 @@
 // vient de l'environnement de la fonction (jamais affichée ni écrite dans le dépôt).
 // Appel réservé au serveur : en-tête x-cron-secret vérifié par verify_internal_cron_secret.
 // Déploiement : verify_jwt = false (aucun JWT utilisateur), fichiers index.ts + logique.ts.
-// Corps JSON : { mode: "inventaire" | "simulation" | "execution" | "retour", limite?: 1..3, restaurant?: uuid, sans_conversion?: true }
+// Corps JSON : { mode: "inventaire" | "simulation" | "execution" | "retour", limite?: 1..3, restaurant?: uuid,
+//               cle?: "table:id:champ:index", exclure?: [cle...], sans_conversion?: true }
+// « Restant » = ce qui est encore en base64 (vérité de la base), du plus léger au plus lourd.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { COLS, inventory, itemKey, migrateOne, rollback } from "./logique.ts";
 
@@ -26,11 +28,12 @@ Deno.serve(async (req) => {
     // Inventaire léger côté base (aucune donnée d'image transférée).
     const { data: inv, error: invError } = await sb.rpc("tr_media_inventory");
     if (invError) throw new Error(invError.message);
-    const { data: done } = await sb.from("tr_media_migration_backup").select("source_table,row_id,field,item_index");
-    const deja = new Set((done ?? []).map((b: any) => `${b.source_table}:${b.row_id}:${b.field}:${b.item_index}`));
-    const restant = (inv ?? []).filter((x: any) => !deja.has(`${x.source_table}:${x.row_id}:${x.field}:${x.item_index}`) && (!only || x.restaurant_id === only));
+    const { count: sauvegardes } = await sb.from("tr_media_migration_backup").select("id", { count: "exact", head: true });
+    const cleDe = (x: any) => `${x.source_table}:${x.row_id}:${x.field}:${x.item_index}`;
+    const exclure = new Set(Array.isArray(body.exclure) ? body.exclure.map(String) : []);
+    const restant = (inv ?? []).filter((x: any) => (!only || x.restaurant_id === only) && (!body.cle || cleDe(x) === String(body.cle)) && !exclure.has(cleDe(x)));
     if (mode === "inventaire") {
-      return json({ mode, total: (inv ?? []).length, deja_sauvegardees: deja.size, restantes: restant.length, octets_restants: restant.reduce((a: number, x: any) => a + Number(x.octets), 0), liste: restant.map((x: any) => ({ cle: `${x.source_table}:${x.row_id}:${x.field}:${x.item_index}`, octets: x.octets })) });
+      return json({ mode, total_base64: (inv ?? []).length, lignes_sauvegarde: sauvegardes ?? null, restantes: restant.length, octets_restants: restant.reduce((a: number, x: any) => a + Number(x.octets), 0), liste: restant.map((x: any) => ({ cle: cleDe(x), octets: x.octets })) });
     }
 
     // Lecture des seules lignes nécessaires au lot.

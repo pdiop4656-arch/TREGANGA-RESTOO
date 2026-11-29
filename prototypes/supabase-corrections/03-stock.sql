@@ -1,3 +1,7 @@
+-- TEST DU 29/11 (transaction annulée, via save_public_order sur un produit réel à stock 20) :
+-- qty 21 refusée « Stock insuffisant… (20 disponible(s)) » ; qty 1 acceptée, stock 20 -> 19 ;
+-- 0 ligne résiduelle, déclencheur absent après annulation. Clé des articles vérifiée : productId.
+-- À appliquer après fusion (la production actuelle confirme la commande avant la réponse serveur).
 -- PRÉPARÉ, NON EXÉCUTÉ. Stocks : aujourd'hui une commande est acceptée même si le stock est
 -- insuffisant ; le déclencheur apply_order_stock_decrement ramène simplement le stock à 0 (survente).
 -- Correction : contrôle AVANT insertion, avec verrou de ligne, dans la même transaction que la

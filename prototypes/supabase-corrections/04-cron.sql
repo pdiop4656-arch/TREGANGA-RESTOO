@@ -1,3 +1,4 @@
+-- PARTIE a) APPLIQUÉE le 29/11 (migration tr_20261129_cron1_cle_publique). Partie b) : décision du propriétaire.
 -- PRÉPARÉ, NON EXÉCUTÉ.
 -- a) Le cron 1 (rappels d'abonnement) envoie l'en-tête apikey = 'TA_PUBLISHABLE_KEY' (texte fictif).
 --    Sans effet tant que la fonction est en verify_jwt=false ; à corriger pour éviter un échec si la
