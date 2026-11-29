@@ -829,6 +829,17 @@ async function loadOrderWhatsappRecipients(restaurantId=RESTAURANT.id){
   }
   if(String(activeRestaurantId)!==String(restaurantId)) return [];
   RESTAURANT.orderNotificationWhatsappRecipients = Array.isArray(data) ? data : [];
+  // Aucun numéro commun n'est attribué : sans numéro du restaurant, les commandes ne sont pas
+  // notifiées par WhatsApp. Le gestionnaire est prévenu une fois par session.
+  if(RESTAURANT.orderNotificationChannel==='whatsapp' && !RESTAURANT.orderNotificationWhatsappRecipients.length){
+    try{
+      const k='tr_wa_sans_numero_'+String(restaurantId);
+      if(!sessionStorage.getItem(k)){
+        sessionStorage.setItem(k,'1');
+        setTimeout(()=>toast("Aucun numéro WhatsApp de réception : vos commandes ne vous sont pas notifiées. Ajoutez votre numéro dans Paramètres › Général."),1500);
+      }
+    }catch(e){}
+  }
   if(state.view==='dashboard' && state.dashSection==='settings' && settingsTab==='Général') renderDashSection('settings');
   return RESTAURANT.orderNotificationWhatsappRecipients;
 }

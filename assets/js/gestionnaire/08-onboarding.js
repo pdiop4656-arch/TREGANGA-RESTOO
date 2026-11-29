@@ -434,7 +434,8 @@ async function createRestaurantFromOnboarding(){
   restaurantSetupMeta={version:1,eligible:true,closed:false,completed:false,hoursConfigured:false,deliveryConfigured:false};
   syncRestaurantSetupMetaToSocial();
   // Nouveau restaurant : WhatsApp est le canal de réception par défaut.
-  // Le destinataire réel provient de WASENDER_DEFAULT_RECIPIENT côté serveur.
+  // Le destinataire est le numéro du restaurant (jamais un numéro commun de la plateforme) ;
+  // sans numéro valide, le serveur renvoie needs_configuration et le gestionnaire est prévenu.
   RESTAURANT.orderNotificationChannel = 'whatsapp';
   RESTAURANT.orderNotificationWhatsappRecipients = [];
   Promise.resolve(supabaseClient.functions.invoke('send-order-whatsapp-notification', {
@@ -443,6 +444,7 @@ async function createRestaurantFromOnboarding(){
     if(result?.error || result?.data?.error) console.warn('Notification WhatsApp — destinataire par défaut:', result.error || result.data.error);
     else if(Array.isArray(result?.data?.recipients)){
       RESTAURANT.orderNotificationWhatsappRecipients = result.data.recipients;
+      if(result.data.needs_configuration || !result.data.recipients.length) toast("Ajoutez le numéro WhatsApp qui recevra vos commandes dans Paramètres › Général.");
     }
   }).catch(error=>console.warn('Notification WhatsApp — destinataire par défaut:', error));
   // Par défaut, l'adresse de réception des commandes est celle du compte créateur.
