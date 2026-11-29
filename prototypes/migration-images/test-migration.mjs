@@ -18,7 +18,10 @@ function fakeSupabase(tables) {
       maybeSingle() { return Promise.resolve({ data: rows()[0] ?? null, error: null }); },
       then(res) { if (st.op === 'update') rows().forEach(r => Object.assign(r, structuredClone(st.p))); return Promise.resolve({ data: rows(), error: null }).then(res); } };
     return b; };
-  return { objects, from: q, storage: { from: () => ({
+  const originaux = new Map();
+  return { objects, originaux, from: q, storage: { from: (bucket) => bucket === 'restaurant-media-originaux' ? ({
+    upload: async (k, buf, o) => { if (originaux.has(k) && !o?.upsert) return { error: { message: 'exists' } }; originaux.set(k, Buffer.from(buf)); return { error: null }; },
+    download: async (k) => originaux.has(k) ? { data: new Blob([originaux.get(k)]), error: null } : { data: null, error: { message: 'Object not found' } } }) : ({
     upload: async (k, buf) => { if (objects.has(k)) return { error: { message: 'The resource already exists' } }; objects.set(k, Buffer.from(buf)); return { error: null }; },
     getPublicUrl: (k) => ({ data: { publicUrl: 'https://exemple.supabase.co/storage/v1/object/public/restaurant-media/' + k } }) }) } };
 }
@@ -45,13 +48,23 @@ assert.ok(r1.logo_data_url.startsWith('https://') && r1.cover_data_url.startsWit
 assert.equal(r1.social.galleryPhotos[1], 'https://deja.en.ligne/x.jpg', 'URL existante intacte');
 assert.equal(tables.restaurants[1].logo_data_url, 'https://cdn/x.png', 'restaurant sans base64 intact');
 assert.equal(tables.tr_media_migration_backup.length, 5, 'chaque original sauvegardé avant remplacement');
+assert.ok(tables.tr_media_migration_backup.every(b => b.original === null && b.original_path), 'aucun original copié dans la base');
+assert.equal(sb.originaux.size, 5, 'originaux dans le compartiment privé');
+// original corrompu : le retour arrière doit refuser de restaurer cette image
+const corrompu = tables.tr_media_migration_backup.find(b => b.field === 'photo');
+const sauve = sb.originaux.get(corrompu.original_path); sb.originaux.set(corrompu.original_path, Buffer.from('altéré'));
 // fichiers servis = fichiers envoyés, WebP valides
 for (const [k, b] of sb.objects) { const m = await sharp(b).metadata(); assert.ok(['webp', 'jpeg', 'png'].includes(m.format)); assert.ok(Math.max(m.width, m.height) <= 1600, k); }
 // deuxième passage : idempotent (rien de nouveau à migrer)
 assert.equal(inventory(tables.restaurants, tables.products).length, 0);
 // retour arrière : originaux restaurés à l'identique
-const rb = await rollback({ sb });
-assert.equal(rb.filter(x => x.statut === 'restauré').length, 4);
+let rb = await rollback({ sb });
+assert.equal(rb.filter(x => x.statut === 'restauré').length, 3);
+assert.ok(rb.some(x => /empreinte différente/.test(x.statut)), 'original altéré détecté');
+assert.ok(tables.products[0].photo.startsWith('https://'), 'image à original altéré laissée en place');
+sb.originaux.set(corrompu.original_path, sauve);
+rb = await rollback({ sb });
+assert.equal(rb.filter(x => x.statut === 'restauré').length, 1);
 assert.equal(tables.restaurants[0].logo_data_url, png); assert.equal(tables.restaurants[0].cover_data_url, jpg); assert.equal(tables.products[0].photo, png);
 assert.equal(sha256(parseDataUrl(tables.restaurants[0].logo_data_url).buffer), sha256(parseDataUrl(png).buffer));
 console.log('OK — migration, vérification, protection contre l’écrasement, idempotence et retour arrière validés.');

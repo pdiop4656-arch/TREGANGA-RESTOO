@@ -31,6 +31,8 @@ export function parseDataUrl(v) {
   if (!m) return null;
   return { mime: m[1].toLowerCase(), buffer: Buffer.from(m[3].replace(/\s+/g, ''), 'base64') };
 }
+export const ORIG_BUCKET = 'restaurant-media-originaux';
+export const backupPath = (item) => `${item.table}/${item.id}/${item.field}${item.index == null ? '' : '-' + item.index}.txt`;
 export const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 /** Liste toutes les images base64 à migrer, avec leur emplacement exact. */
@@ -89,8 +91,17 @@ export async function migrateOne(deps, item) {
   const res = await deps.fetch(url);
   const served = Buffer.from(await res.arrayBuffer());
   if (!res.ok || served.length !== conv.buffer.length || sha256(served) !== sha256(conv.buffer)) return { ...rep, statut: 'échec vérification', url, http: res.status };
-  // 3. sauvegarde de l'original
-  const bk = await deps.sb.from('tr_media_migration_backup').upsert({ source_table: item.table, row_id: String(item.id), field: item.field, item_index: item.index ?? -1, original: item.value, original_sha256: sha256(conv.original.buffer), new_url: url, bytes_before: conv.original.buffer.length, bytes_after: conv.buffer.length }, { onConflict: 'source_table,row_id,field,item_index' });
+  // 3. sauvegarde de l'original : la data URL exacte (texte) va dans le compartiment PRIVÉ
+  //    restaurant-media-originaux, puis est relue et comparée octet par octet (SHA-256) ;
+  //    la base ne garde que le chemin et les empreintes (quota base de données préservé).
+  const originalPath = backupPath(item);
+  const textSha = sha256(Buffer.from(item.value, 'utf8'));
+  const ob = await deps.sb.storage.from(ORIG_BUCKET).upload(originalPath, Buffer.from(item.value, 'utf8'), { contentType: 'text/plain', upsert: true });
+  if (ob.error) return { ...rep, statut: 'échec sauvegarde original', erreur: ob.error.message };
+  const back = await deps.sb.storage.from(ORIG_BUCKET).download(originalPath);
+  const backText = back.data ? Buffer.from(await back.data.arrayBuffer()) : null;
+  if (back.error || !backText || sha256(backText) !== textSha) return { ...rep, statut: 'échec vérification original', erreur: back.error?.message };
+  const bk = await deps.sb.from('tr_media_migration_backup').upsert({ source_table: item.table, row_id: String(item.id), field: item.field, item_index: item.index ?? -1, original: null, original_path: originalPath, original_sha256: textSha, new_url: url, bytes_before: conv.original.buffer.length, bytes_after: conv.buffer.length }, { onConflict: 'source_table,row_id,field,item_index' });
   if (bk.error) return { ...rep, statut: 'échec sauvegarde', erreur: bk.error.message };
   // 4. remplacement, seulement si la valeur n'a pas changé depuis l'inventaire
   const { data: row, error: re } = await deps.sb.from(item.table).select(COLS[item.table]).eq('id', item.id).maybeSingle();
@@ -110,7 +121,14 @@ export async function rollback(deps, filterRestaurant) {
     if (!row) { out.push({ ...item, statut: 'ligne introuvable' }); continue; }
     if (filterRestaurant && String(row.restaurant_id ?? row.id) !== filterRestaurant) continue;
     if (readField(row, item) !== b.new_url) { out.push({ ...item, statut: 'non restauré (valeur modifiée depuis la migration)' }); continue; }
-    const { error: ue } = await deps.sb.from(item.table).update(patchFor(row, item, b.original)).eq('id', item.id);
+    let original = b.original;
+    if (!original && b.original_path) {
+      const dl = await deps.sb.storage.from(ORIG_BUCKET).download(b.original_path);
+      const buf = dl.data ? Buffer.from(await dl.data.arrayBuffer()) : null;
+      if (dl.error || !buf || sha256(buf) !== b.original_sha256) { out.push({ ...item, statut: 'non restauré (original illisible ou empreinte différente)' }); continue; }
+      original = buf.toString('utf8');
+    }
+    const { error: ue } = await deps.sb.from(item.table).update(patchFor(row, item, original)).eq('id', item.id);
     if (!ue) await deps.sb.from('tr_media_migration_backup').update({ restored_at: new Date().toISOString() }).eq('id', b.id);
     out.push({ ...item, statut: ue ? 'échec' : 'restauré' });
   }
