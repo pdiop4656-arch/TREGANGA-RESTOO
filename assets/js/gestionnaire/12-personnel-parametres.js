@@ -1189,7 +1189,7 @@ async function addGalleryPhotos(){
     if(state.view==='storefront') renderStorefrontHero();
     await persistRestaurant();
     toast(`${optimized.length} photo${optimized.length>1?'s':''} supplémentaire${optimized.length>1?'s':''} ajoutée${optimized.length>1?'s':''}.`);
-  });
+  }, TR_MEDIA_SIDES.galerie);
 }
 function pickGalleryPhoto(index){
   const slot=Number(index);
@@ -1204,7 +1204,7 @@ function pickGalleryPhoto(index){
     if(state.view==='storefront') renderStorefrontHero();
     await persistRestaurant();
     toast('Photo supplémentaire mise à jour.');
-  });
+  }, TR_MEDIA_SIDES.galerie);
 }
 function removeGalleryPhoto(index){
   const slot=Number(index);
@@ -1222,14 +1222,14 @@ function pickLogo(){
     RESTAURANT.logoDataUrl = dataUrl;
     applyRestaurantVisuals();
     toast('Logo mis à jour.');
-  });
+  }, TR_MEDIA_SIDES.logo);
 }
 function pickCover(){
   triggerImagePicker((dataUrl)=>{
     RESTAURANT.coverDataUrl = dataUrl;
     applyRestaurantVisuals();
     toast('Couverture mise à jour.');
-  });
+  }, TR_MEDIA_SIDES.couverture);
 }
 let abonPaymentMethod = '';
 let abonCustomerName = '';

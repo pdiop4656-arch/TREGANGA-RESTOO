@@ -683,7 +683,7 @@ function addOnboardingGalleryPhotos(){
   triggerMultipleImagePicker(remaining,(dataUrls)=>{
     obState.galleryPhotos=existing.concat(dataUrls).filter(Boolean).slice(0,3);
     renderOnboarding();
-  });
+  }, TR_MEDIA_SIDES.galerie);
 }
 function pickOnboardingGallery(index){
   const slot=Number(index);
@@ -693,7 +693,7 @@ function pickOnboardingGallery(index){
     obState.galleryPhotos[slot]=dataUrl;
     obState.galleryPhotos=obState.galleryPhotos.filter(Boolean).slice(0,3);
     renderOnboarding();
-  });
+  }, TR_MEDIA_SIDES.galerie);
 }
 
 function obTogglePayMethod(m){

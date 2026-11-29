@@ -10,14 +10,18 @@
    l'image compressée reste en data URL, comme avant. Aucune image existante n'est modifiée. */
 const TR_MEDIA_BUCKET='restaurant-media';
 const TR_MEDIA_MAX_SIDE=1600;
-function trCompressImage(dataUrl){
+// Côté maximal par usage (mêmes valeurs que la migration des anciennes images) : un logo affiché
+// en petit n'a pas besoin de 1600 px ; cartes produit et galerie 1200 px suffisent.
+const TR_MEDIA_SIDES={logo:512,couverture:1600,galerie:1200,produit:1200};
+function trCompressImage(dataUrl,maxSide){
+  const side=Number(maxSide)>0?Number(maxSide):TR_MEDIA_MAX_SIDE;
   return new Promise(resolve=>{
     try{
       if(!/^data:image\/(png|jpe?g|webp)/i.test(String(dataUrl||''))){ resolve({dataUrl,blob:null}); return; }
       const img=new Image();
       img.onload=()=>{
         try{
-          const w0=img.naturalWidth||1,h0=img.naturalHeight||1,sc=Math.min(1,TR_MEDIA_MAX_SIDE/Math.max(w0,h0));
+          const w0=img.naturalWidth||1,h0=img.naturalHeight||1,sc=Math.min(1,side/Math.max(w0,h0));
           const c=document.createElement('canvas'); c.width=Math.max(1,Math.round(w0*sc)); c.height=Math.max(1,Math.round(h0*sc));
           const ctx=c.getContext('2d'); if(!ctx){ resolve({dataUrl,blob:null}); return; }
           ctx.drawImage(img,0,0,c.width,c.height);
@@ -31,8 +35,8 @@ function trCompressImage(dataUrl){
     }catch(e){ resolve({dataUrl,blob:null}); }
   });
 }
-async function trStoreUploadedImage(dataUrl){
-  const {dataUrl:small,blob}=await trCompressImage(dataUrl);
+async function trStoreUploadedImage(dataUrl,maxSide){
+  const {dataUrl:small,blob}=await trCompressImage(dataUrl,maxSide);
   try{
     const rid=String((typeof RESTAURANT!=='undefined'&&RESTAURANT&&RESTAURANT.id)||'');
     if(!blob || window.__TR_DEMO || !/^[0-9a-f-]{36}$/i.test(rid) || typeof supabaseClient==='undefined') return small;
@@ -51,7 +55,7 @@ async function trStoreUploadedImage(dataUrl){
 /* Sélecteur de fichier RÉEL — ouvre la galerie du téléphone ou le
    sélecteur de fichiers de l'ordinateur, lit l'image choisie et la
    convertit en data URL pour un affichage immédiat, sans backend. */
-function triggerImagePicker(onSelected){
+function triggerImagePicker(onSelected,maxSide){
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = 'image/*';
@@ -64,7 +68,7 @@ function triggerImagePicker(onSelected){
     if(!file.type.startsWith('image/')){ toast("Le fichier doit être une image."); return; }
     if(file.size > 8*1024*1024){ toast("L'image ne doit pas dépasser 8 Mo."); return; }
     const reader = new FileReader();
-    reader.onload = async (e) => onSelected(await trStoreUploadedImage(e.target.result), file);
+    reader.onload = async (e) => onSelected(await trStoreUploadedImage(e.target.result,maxSide), file);
     reader.onerror = () => toast("Impossible de lire ce fichier.");
     reader.readAsDataURL(file);
   }, { once:true });
@@ -73,7 +77,7 @@ function triggerImagePicker(onSelected){
 
 /* Sélecteur multiple dédié à la galerie du restaurant : permet de choisir
    plusieurs photos en une seule fois, jusqu'à la limite de 3. */
-function triggerMultipleImagePicker(maxCount,onSelected){
+function triggerMultipleImagePicker(maxCount,onSelected,maxSide){
   const limit=Math.max(1,Math.min(3,Number(maxCount)||3));
   const input=document.createElement('input');
   input.type='file';
@@ -94,7 +98,7 @@ function triggerMultipleImagePicker(maxCount,onSelected){
     files.forEach((file,index)=>{
       const reader=new FileReader();
       reader.onload=async e=>{
-        results[index]=await trStoreUploadedImage(e.target.result);
+        results[index]=await trStoreUploadedImage(e.target.result,maxSide);
         remaining--;
         if(remaining===0) onSelected(results.filter(Boolean),files);
       };
