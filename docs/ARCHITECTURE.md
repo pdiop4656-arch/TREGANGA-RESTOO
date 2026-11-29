@@ -85,3 +85,21 @@ Ce script recalcule les empreintes dans `assets/js/chargeur.js` et `index.html`.
 
 Voir `docs/DEMO.md`. Le simulateur `assets/js/demo/simulation.js` n'est chargé que sur une
 prévisualisation Vercel de ce projet et seulement avec `?demo=vitrine|gestionnaire|admin`.
+
+## Optimisations du 29/11 au soir (mesurées)
+- **Icônes** : sous-ensemble Font Awesome 6.4.0 servi par le site (`assets/css/icones.css` 1,5 Ko,
+  `assets/fonts/fa-solid-900-sous-ensemble.woff2` 2 Ko) au lieu de `all.min.css` (102 Ko, bloquant)
+  + `fa-solid-900.woff2` (150 Ko) depuis cdnjs. Rendu des 15 icônes identique au pixel
+  (`tools/icones/test-icones.js`). Nouvelle icône : relancer `tools/icones/construire.py`.
+- **supabase-js** figé en 2.119.2 avec SRI (fichier identique à ce que servait `@2`).
+- **Vignettes** : photos produit du compartiment `restaurant-media` affichées en `…-v640.webp` sur
+  les cartes et couvertures de catégories, repli automatique sur l'image complète.
+- **CSS par espace — non retenu** : la vitrine n'utilise qu'environ un tiers de son CSS d'après la
+  couverture, mais la part retirable sans risque (règles jamais utilisées ET dont aucune classe
+  n'apparaît dans le code de la vitrine ni dans `index.html`) n'est que de 15 Ko bruts (~3 Ko
+  compressés, < 2 % du transfert de la vitrine). Le reste correspond à des états réels de la vitrine
+  (survol, fenêtres, erreurs) non déclenchés par les parcours : le retirer risquerait de casser
+  l'affichage. Les fichiers CSS restent donc partagés, à l'identique, par les trois espaces.
+- Transfert compressé (première visite, banc local) : vitrine 1 412 → 174 Ko (−88 %) ;
+  accueil 1 265 → 345 Ko (−73 %, inscription comprise) ; administration 1 265 → 276 Ko (−79 %) ;
+  tableau de bord 1 265 → 546 Ko (−57 %).
