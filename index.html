@@ -58,7 +58,6 @@
 <meta property="og:image:height" content="1402">
 <link rel="preconnect" href="https://nkbvzfdnhsyyjrwwtjfc.supabase.co" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 <link rel="icon" type="image/png" sizes="512x512" id="faviconLink" href="/favicon.png">
 <link rel="shortcut icon" href="/favicon.ico" type="image/x-icon">
 <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png">
@@ -73,7 +72,10 @@
      fa-regular) dans ses boutons (panier, "+", localisation, menu...) —
      cette feuille de style n'était jamais chargée, ce qui rendait ces
      icônes invisibles (élément vide) sans casser la mise en page. -->
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<!-- Sous-ensemble Font Awesome 6.4.0 (15 icônes réellement utilisées, servi par le site) :
+     1,5 Ko + 2 Ko au lieu de 102 Ko + 150 Ko depuis cdnjs. Régénérer avec tools/icones/construire.py
+     si une nouvelle icône fa-… est ajoutée. -->
+<link rel="stylesheet" href="/assets/css/icones.css?v=0597226819">
 <link rel="stylesheet" href="/assets/css/commun-entete.css?v=06c3dadf6a">
 <script src="/assets/js/chargeur.js?v=00083cf8eb"></script>
 

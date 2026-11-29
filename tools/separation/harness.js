@@ -71,6 +71,13 @@ if (SCEN==='unpublished'){ restaurant.is_published=false; }
       if (f && fs.existsSync(f)) return route.fulfill({status:200, contentType:'text/javascript', headers:{'access-control-allow-origin':'*'}, body:fs.readFileSync(f)});
       return route.fulfill({status:200, contentType:'text/javascript', body:''});
     }
+    if (u.hostname==='cdnjs.cloudflare.com' && u.pathname.includes('/font-awesome/6.4.0/')){
+      // Vraie Font Awesome 6.4.0 (paquet npm officiel) pour que les comparaisons au pixel couvrent les icônes.
+      const rel=u.pathname.split('/font-awesome/6.4.0/')[1]; const f=path.join(__dirname,'fa',rel);
+      log.requests.push({url, type:req.resourceType(), bytes:0, cdn:true});
+      if (fs.existsSync(f)) return route.fulfill({status:200, headers:{'access-control-allow-origin':'*','content-type':rel.endsWith('.css')?'text/css':'font/woff2'}, body:fs.readFileSync(f)});
+      return route.fulfill({status:404, body:''});
+    }
     if (u.hostname.endsWith('supabase.co')){
       log.requests.push({url:u.pathname+u.search.slice(0,80), type:'supabase', method:req.method(), privee:/order_notification_email/.test(decodeURIComponent(u.search))});
       const h={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*','content-type':'application/json'};
