@@ -909,7 +909,30 @@ async function submitOrderInternal(){
     restaurant_id:RESTAURANT.id
   };
 
-  /* Affichage immédiat : le client ne reste plus sur « Envoi de la commande… ». */
+  /* Enregistrement AVANT confirmation : la commande n'est annoncée au client qu'une fois
+     enregistrée par le serveur (numéro définitif). En cas d'échec, le panier est conservé et
+     la cause est affichée ; aucune commande « fantôme » n'est confirmée. */
+  let saved=null, savedOrderError=null;
+  try{
+    const res = await Promise.race([
+      supabaseClient.rpc('save_public_order', { p_restaurant_id: RESTAURANT.id, p_order: orderSnapshot }),
+      new Promise((_,rej)=>setTimeout(()=>rej(Object.assign(new Error('délai dépassé'),{trTimeout:true})),25000))
+    ]);
+    savedOrderError = res && res.error;
+    saved = res && (Array.isArray(res.data) ? res.data[0] : res.data);
+  }catch(e){ savedOrderError = e; }
+  if(savedOrderError || !saved || !saved.id){
+    console.error('save_public_order:', savedOrderError || 'confirmation serveur absente');
+    const serverMsg = savedOrderError && savedOrderError.code === 'P0001' || (savedOrderError && ['22023','42501'].includes(savedOrderError.code)) ? String(savedOrderError.message||'') : '';
+    toast(savedOrderError && savedOrderError.trTimeout
+      ? "Le serveur ne répond pas. Avant de réessayer, vérifiez dans « Mes commandes » que la commande n'a pas déjà été enregistrée."
+      : (serverMsg ? serverMsg + ' Votre panier a été conservé.' : "La commande n'a pas pu être enregistrée. Votre panier a été conservé — réessayez dans un instant."));
+    return;
+  }
+  orderSnapshot.id = saved.id;
+  orderSnapshot.num = String(saved.num);
+  orderSnapshot.createdAt = saved.created_at ? new Date(saved.created_at) : orderSnapshot.createdAt;
+
   state.lastOrder = {
     num:orderSnapshot.num,
     items:orderSnapshot.items,
@@ -933,67 +956,30 @@ async function submitOrderInternal(){
   renderProductSections();
   renderTrackOrderButton();
 
-  /* La persistance Supabase continue en arrière-plan; elle ne bloque plus l'interface. */
-  Promise.resolve(supabaseClient.rpc('save_public_order', {
-    p_restaurant_id: RESTAURANT.id,
-    p_order: orderSnapshot
-  })).then(({data:savedOrder,error:savedOrderError})=>{
-    if(savedOrderError){
-      console.error('save_public_order:', savedOrderError);
-      toast('Commande affichée immédiatement, mais son enregistrement a rencontré un problème. Réessayez si elle n’apparaît pas dans le suivi.', false);
-      return;
+  try{
+    const signal={type:'NEW_ORDER',restaurantId:String(RESTAURANT.id||''),orderId:String(saved.id),at:Date.now()};
+    if('BroadcastChannel' in window){
+      if(!window.__terangaOrderChannel) window.__terangaOrderChannel = new BroadcastChannel('teranga-orders');
+      window.__terangaOrderChannel.postMessage(signal);
     }
-    const saved = Array.isArray(savedOrder) ? savedOrder[0] : savedOrder;
-    if(!saved || !saved.id){
-      console.error('save_public_order: confirmation serveur absente.');
-      return;
-    }
+    // Seul un identifiant technique est conservé pour notifier les autres onglets.
+    localStorage.setItem('teranga_order_event', JSON.stringify(signal));
+  }catch(e){ console.warn('Diffusion locale de commande:',e); }
 
-    const localOrderNum = orderSnapshot.num;
-    orderSnapshot.id = saved.id;
-    orderSnapshot.num = String(saved.num);
-    orderSnapshot.createdAt = saved.created_at ? new Date(saved.created_at) : orderSnapshot.createdAt;
-    syncRememberedMyOrderNumber(localOrderNum, orderSnapshot.num, c.phone);
-    state.lastOrder.num = orderSnapshot.num;
-    renderConfirmation();
-    const live = DEMO_ORDERS.find(o=>o===orderSnapshot || String(o.id)===String(orderId));
-    if(live){
-      live.id = orderSnapshot.id;
-      live.num = orderSnapshot.num;
-      live.createdAt = orderSnapshot.createdAt;
-    }
-
-    try{
-      const signal={type:'NEW_ORDER',restaurantId:String(RESTAURANT.id||''),orderId:String(saved.id),at:Date.now()};
-      if('BroadcastChannel' in window){
-        if(!window.__terangaOrderChannel) window.__terangaOrderChannel = new BroadcastChannel('teranga-orders');
-        window.__terangaOrderChannel.postMessage(signal);
-      }
-      // Seul un identifiant technique est conservé pour notifier les autres onglets.
-      localStorage.setItem('teranga_order_event', JSON.stringify(signal));
-    }catch(e){ console.warn('Diffusion locale de commande:',e); }
-
-    renderConfirmation();
-    renderTrackOrderButton();
-
-    const emailNotifyToken = saved.email_notify_token || null;
-    if(emailNotifyToken && RESTAURANT.orderNotificationChannel === 'whatsapp'){
-      Promise.resolve(supabaseClient.functions.invoke('send-order-whatsapp-notification', {
-        body:{ restaurant_id:RESTAURANT.id, order_id:saved.id, token:emailNotifyToken, action:'send' }
-      })).then(whatsappResult=>{
-        if(whatsappResult?.error || whatsappResult?.data?.error) console.error('send-order-whatsapp-notification:', whatsappResult.error || whatsappResult.data.error);
-      }).catch(whatsappInvokeError=>console.error('send-order-whatsapp-notification:', whatsappInvokeError));
-    }else if(emailNotifyToken && RESTAURANT.orderNotificationChannel === 'email'){
-      Promise.resolve(supabaseClient.functions.invoke('send-order-email', {
-        body:{ restaurant_id:RESTAURANT.id, order_id:saved.id, token:emailNotifyToken }
-      })).then(emailResult=>{
-        if(emailResult?.error || emailResult?.data?.error) console.error('send-order-email:', emailResult.error || emailResult.data.error);
-      }).catch(emailInvokeError=>console.error('send-order-email:', emailInvokeError));
-    }
-  }).catch(e=>{
-    console.error('save_public_order:',e);
-    toast('Commande affichée immédiatement, mais sa synchronisation a rencontré un problème.', false);
-  });
+  const emailNotifyToken = saved.email_notify_token || null;
+  if(emailNotifyToken && RESTAURANT.orderNotificationChannel === 'whatsapp'){
+    Promise.resolve(supabaseClient.functions.invoke('send-order-whatsapp-notification', {
+      body:{ restaurant_id:RESTAURANT.id, order_id:saved.id, token:emailNotifyToken, action:'send' }
+    })).then(whatsappResult=>{
+      if(whatsappResult?.error || whatsappResult?.data?.error) console.error('send-order-whatsapp-notification:', whatsappResult.error || whatsappResult.data.error);
+    }).catch(whatsappInvokeError=>console.error('send-order-whatsapp-notification:', whatsappInvokeError));
+  }else if(emailNotifyToken && RESTAURANT.orderNotificationChannel === 'email'){
+    Promise.resolve(supabaseClient.functions.invoke('send-order-email', {
+      body:{ restaurant_id:RESTAURANT.id, order_id:saved.id, token:emailNotifyToken }
+    })).then(emailResult=>{
+      if(emailResult?.error || emailResult?.data?.error) console.error('send-order-email:', emailResult.error || emailResult.data.error);
+    }).catch(emailInvokeError=>console.error('send-order-email:', emailInvokeError));
+  }
 
   /* Paiement : liens configurés par le restaurateur inchangés. */
   if(c.payment==='wave' && isSafeHttpUrl(state.toggles.wave_link)){
