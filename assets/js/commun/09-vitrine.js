@@ -259,7 +259,7 @@ function renderStorefrontHero(){
       homeCats.map(c=>{
         const cover = (PRODUCTS.find(p=>p.cat===c && p.active && p.photo)||{}).photo;
         return `<div class="category-item ${state.activeCategory===c?'active':''}" data-set-active-category="${escapeAttr(c)}">
-          <div class="category-img">${cover?`<img src="${escapeAttr(safeImageSrc(cover))}" alt="${escapeAttr(catsState[c])}">`:`<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--light-bg);"><i class="fa-solid ${CAT_FA_ICON[c]||'fa-utensils'}" style="color:var(--primary);font-size:1.3rem;"></i></div>`}</div>
+          <div class="category-img">${cover?`<img src="${escapeAttr(safeImageSrc(cover))}" alt="${escapeAttr(catsState[c])}" loading="lazy" decoding="async">`:`<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:var(--light-bg);"><i class="fa-solid ${CAT_FA_ICON[c]||'fa-utensils'}" style="color:var(--primary);font-size:1.3rem;"></i></div>`}</div>
           <span class="category-name">${escapeHtml(catsState[c])}</span>
         </div>`;
       }).join('');
