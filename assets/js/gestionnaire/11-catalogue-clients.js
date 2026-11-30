@@ -592,9 +592,17 @@ function dashPayments(){
   </div>`;
 }
 function paymentsListHtml(methods){
+  if(typeof TR_PARAMETRES_PLATEFORME!=='undefined' && !TR_PARAMETRES_PLATEFORME && typeof trChargerParametresPlateforme==='function'){
+    trChargerParametresPlateforme().then(()=>{
+      const el=document.getElementById('paymentsList');
+      if(el && !(TR_PARAMETRES_PLATEFORME && TR_PARAMETRES_PLATEFORME.indisponible)){ el.innerHTML=paymentsListHtml(methods); hydrateIcons(el); }
+    });
+  }
   return methods.map(m=>{
     const on = state.toggles[m];
     const locked = PRO_ONLY_METHODS.includes(m) && !isPremiumActive();
+    const plateforme = (typeof trEtatFonction==='function') ? trEtatFonction('paiement_'+m) : null;
+    const verrouPlateforme = !!(plateforme && plateforme.verrouillee);
     const linkField = PAYMENT_LINK_FIELD[m];
     const hasDetails = linkField && on && !locked;
     return `<div class="card" style="padding:14px;${locked?'opacity:.85;':''}">
@@ -603,9 +611,10 @@ function paymentsListHtml(methods){
         <div style="flex:1;">
           <p style="font-size:13.5px;font-weight:600;">${PAYMENT_LABELS[m]} ${locked?`<span class="pill pill-amber" style="margin-left:6px;font-size:10px;display:inline-flex;align-items:center;gap:3px;">${ic('lock',10)}Premium</span>`:''}</p>
         </div>
-        <div class="toggle ${on && !locked?'on':''}" style="${locked?'cursor:not-allowed;':''}" onclick="togglePayment('${m}')"><div class="dot"></div></div>
+        <div class="toggle ${on && !locked?'on':''}" data-paiement-verrouille="${verrouPlateforme?'1':''}" style="${locked||verrouPlateforme?'cursor:not-allowed;':''}${verrouPlateforme?'opacity:.45;':''}" onclick="togglePayment('${m}')"><div class="dot"></div></div>
       </div>
       ${locked?`<div style="margin-top:10px;">${lockedNotice(PRO_ONLY_LABEL[m], true)}</div>`:''}
+      ${verrouPlateforme && typeof trCanalVerrouHtml==='function' ? trCanalVerrouHtml({verrouille:true, canal:m, message:plateforme.message || 'Ce réglage est fixé par TerangaResto.'}, on) : ''}
       ${hasDetails?`<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--cream-line);">
         <label class="field-label" style="font-size:11px;">${linkField.label}</label>
         <input class="field-input" type="url" placeholder="https://..." value="${escapeAttr(state.toggles[linkField.key]||'')}" oninput="state.toggles['${linkField.key}']=this.value;schedulePaymentPersist()">
@@ -621,6 +630,8 @@ function schedulePaymentPersist(){
 }
 function togglePayment(m){
   if(DISCONTINUED_PAYMENT_METHODS.includes(m)) return; // Carte bancaire retirée définitivement
+  { const plateforme = (typeof trEtatFonction==='function') ? trEtatFonction('paiement_'+m) : null;
+    if(plateforme && plateforme.verrouillee){ toast(plateforme.message || 'Ce moyen de paiement est fixé par TerangaResto.'); return; } }
   if(PRO_ONLY_METHODS.includes(m) && !isPremiumActive()){
     toast(ic('lock',14)+' '+PRO_ONLY_LABEL[m]+" nécessite le forfait Premium.", true);
     return;

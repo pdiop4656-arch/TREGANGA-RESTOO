@@ -1,0 +1,103 @@
+  -- Administrateur de la plateforme + session « récente » simulée (dans la transaction annulée)
+  select user_id into id_tmp from tr_admins_plateforme order by ajoute_le limit 1;
+  insert into auth.sessions (id, user_id, created_at, updated_at) values (gen_random_uuid(), id_tmp, now(), now()) returning id into u_new;
+  -- Totaux commerciaux avant
+  select count(*), coalesce(sum(total), 0) into k, res_tmp from orders;
+  res := res || 'AVANT commandes=' || k || ' ventes=' || res_tmp || ' restaurants=' || (select count(*) from restaurants) || ' | ';
+
+  -- Trois restaurants de TEST créés dans la transaction (avec propriétaire, données liées et une image)
+  ids := '{}';
+  for n in 1..3 loop
+    insert into auth.users (instance_id, id, aud, role, email, email_confirmed_at, created_at, updated_at, raw_app_meta_data, raw_user_meta_data)
+      values ('00000000-0000-0000-0000-000000000000', gen_random_uuid(), 'authenticated', 'authenticated',
+              'proprio-test-' || n || '@invalid.test', now(), now(), now(), '{}', '{}') returning id into u_auth;
+    insert into restaurants (owner_id, name, slug, plan, is_published, payment_toggles, delivery)
+      values (u_auth, 'TEST SUPPRESSION ' || n, 'test-suppression-' || n || '-' || substr(md5(random()::text), 1, 6), 'starter', true, '{"cash":true}', '{"enabled":false}')
+      returning id into s_auth;
+    ids := ids || s_auth;
+    insert into categories (restaurant_id, key, label) values (s_auth, 'plats', 'Plats');
+    insert into products (restaurant_id, cat, name, price, active, available) values (s_auth, 'Plats', 'Thieb test', 2500, true, true), (s_auth, 'Plats', 'Yassa test', 3000, true, true);
+    insert into orders (restaurant_id, num, client, phone, type, items, total, pay, status)
+      values (s_auth, 9001, 'Client test', '+221770000001', 'pickup', '[{"name":"Thieb test","qty":2,"price":2500}]', 5000, 'cash', 'completed'),
+             (s_auth, 9002, 'Client test', '+221770000001', 'pickup', '[{"name":"Yassa test","qty":1,"price":3000}]', 3000, 'cash', 'new');
+    insert into staff (restaurant_id, name, email, role, permissions, status, code) values (s_auth, 'Employé test', 'emp' || n || '@invalid.test', 'Caissier', '["pos","orders"]', 'Actif', 'TR-SUP' || n);
+    insert into reviews (restaurant_id, client, rating, comment, is_published) values (s_auth, 'Client test', 5, 'Très bon', true);
+    insert into payments (restaurant_id, ref_command, amount, billing_cycle, status, plan, confirmed_at) values (s_auth, 'TEST-SUP-' || n || '-' || substr(md5(random()::text),1,6), 3000, 'monthly', 'confirmed', 'starter', now());
+    insert into domain_orders (restaurant_id, domain, years, action, kind, status, customer_price_xof, paid_at) values (s_auth, 'test-sup-' || n || '.invalid', 1, 'register', 'register', 'completed', 15000, now());
+    insert into restaurant_order_whatsapp_recipients (restaurant_id, phone) values (s_auth, '+22177000000' || n);
+    insert into storage.objects (bucket_id, name, metadata) values ('restaurant-media', s_auth::text || '/cover-test.webp', '{"size":1000}');
+  end loop;
+  res := res || 'CREES 3 restaurants de test, commandes test=' || (select count(*) from orders where restaurant_id = any (ids)) || ' | ';
+  select count(*), coalesce(sum(total), 0) into k, res_tmp from orders;
+  res := res || 'AVEC TEST commandes=' || k || ' ventes=' || res_tmp || ' | ';
+
+  -- S1 : un propriétaire ordinaire ne peut ni lister ni supprimer
+  perform set_config('request.jwt.claims', json_build_object('sub', u_auth, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform tr_admin_restaurants_gestion(1, null, null, null, null); res := res || 'S1 ECHEC liste accessible | ';
+  exception when others then res := res || 'S1 restaurant refuse ' || sqlstate || ' | '; end;
+  begin perform tr_admin_suppression_apercu(ids); res := res || 'S1b ECHEC apercu accessible | ';
+  exception when others then res := res || 'S1b apercu refuse ' || sqlstate || ' | '; end;
+  reset role;
+
+  -- S2 : l'administrateur lit la liste (compteurs) et l'aperçu des 2 premiers restaurants de test
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated', 'session_id', u_new)::text, true);
+  set local role authenticated;
+  v := tr_admin_restaurants_gestion(1, 'TEST SUPPRESSION', null, null, 'nom');
+  res := res || 'S2 liste filtree=' || (v->>'total_filtre') || ' compteurs=' || (v->'compteurs')::text || ' | ';
+  j := tr_admin_suppression_apercu(ids[1:2]);
+  res := res || 'S3 apercu: phrase="' || (j->>'phrase') || '" elements r1=' || (j->'restaurants'->0->'elements')::text || ' | ';
+  -- S4 : la sélection ne peut pas être élargie après l'aperçu (3 au lieu de 2)
+  begin perform tr_admin_supprimer_restaurants((j->>'jeton')::uuid, ids, j->>'phrase', true); res := res || 'S4 ECHEC selection elargie | ';
+  exception when others then res := res || 'S4 selection elargie refusee | '; end;
+  -- S5 : phrase incorrecte
+  begin perform tr_admin_supprimer_restaurants((j->>'jeton')::uuid, ids[1:2], 'SUPPRIMER 3 RESTAURANTS', true); res := res || 'S5 ECHEC phrase | ';
+  exception when others then res := res || 'S5 phrase incorrecte refusee | '; end;
+  reset role;
+  -- S6 : session ancienne (identité non revérifiée)
+  update auth.sessions set created_at = now() - interval '2 hours' where id = u_new;
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated', 'session_id', u_new)::text, true);
+  set local role authenticated;
+  begin perform tr_admin_supprimer_restaurants((j->>'jeton')::uuid, ids[1:2], j->>'phrase', true); res := res || 'S6 ECHEC sans reverification | ';
+  exception when others then res := res || 'S6 reverification exigee | '; end;
+  reset role;
+  update auth.sessions set created_at = now() where id = u_new;
+  -- S7 : suppression réelle (dans la transaction) des 2 restaurants confirmés
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated', 'session_id', u_new)::text, true);
+  set local role authenticated;
+  v := tr_admin_supprimer_restaurants((j->>'jeton')::uuid, ids[1:2], j->>'phrase', true);
+  res := res || 'S7 suppression: supprimes=' || (v->>'supprimes') || ' echecs=' || (v->>'echecs') || ' fichiers_en_file=' || (v->>'fichiers_en_file')
+         || ' comptes=' || (select string_agg(x->>'compte_proprietaire', ',') from jsonb_array_elements(v->'resultats') x) || ' | ';
+  -- S8 : jeton déjà utilisé
+  begin perform tr_admin_supprimer_restaurants((j->>'jeton')::uuid, ids[1:2], j->>'phrase', true); res := res || 'S8 ECHEC rejeu | ';
+  exception when others then res := res || 'S8 rejeu refuse | '; end;
+  reset role;
+
+  -- S9 : plus aucune donnée des 2 restaurants supprimés ; le 3e est intact
+  res := res || 'S9 restes: restaurants=' || (select count(*) from restaurants where id = any (ids[1:2]))
+    || ' produits=' || (select count(*) from products where restaurant_id = any (ids[1:2]))
+    || ' categories=' || (select count(*) from categories where restaurant_id = any (ids[1:2]))
+    || ' commandes=' || (select count(*) from orders where restaurant_id = any (ids[1:2]))
+    || ' employes=' || (select count(*) from staff where restaurant_id = any (ids[1:2]))
+    || ' avis=' || (select count(*) from reviews where restaurant_id = any (ids[1:2]))
+    || ' paiements=' || (select count(*) from payments where restaurant_id = any (ids[1:2]))
+    || ' domaines=' || (select count(*) from domain_orders where restaurant_id = any (ids[1:2]))
+    || ' numeros=' || (select count(*) from restaurant_order_whatsapp_recipients where restaurant_id = any (ids[1:2]))
+    || ' comptes_proprietaires=' || (select count(*) from auth.users where email in ('proprio-test-1@invalid.test', 'proprio-test-2@invalid.test'))
+    || ' fichiers_en_file=' || (select count(*) from tr_fichiers_a_supprimer where chemin like ids[1]::text || '/%' or chemin like ids[2]::text || '/%')
+    || ' archives_comptables=' || (select count(*) from tr_archives_comptables)
+    || ' | 3e intact: restaurant=' || (select count(*) from restaurants where id = ids[3])
+    || ' commandes=' || (select count(*) from orders where restaurant_id = ids[3]) || ' | ';
+  -- S10 : totaux commerciaux recalculés (les ventes des restaurants supprimés ne comptent plus)
+  select count(*), coalesce(sum(total), 0) into k, res_tmp from orders;
+  res := res || 'S10 APRES commandes=' || k || ' ventes=' || res_tmp || ' | ';
+  -- S11 : historique sans données personnelles
+  select resultat::text into res_tmp from tr_operations_suppression order by cree_le desc limit 1;
+  res := res || 'S11 historique contient nom=' || (res_tmp ilike '%TEST SUPPRESSION%') || ' email=' || (res_tmp ilike '%@invalid%')
+         || ' archives contiennent nom=' || exists (select 1 from tr_archives_comptables a where to_jsonb(a)::text ilike '%TEST SUPPRESSION%') || ' | ';
+  -- S12 : compteur « supprimés »
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated', 'session_id', u_new)::text, true);
+  set local role authenticated;
+  v := tr_admin_restaurants_gestion(1, null, null, null, null);
+  res := res || 'S12 compteur supprimes=' || (v->'compteurs'->>'supprimes') || ' historique=' || jsonb_array_length(v->'historique') || ' | ';
+  reset role;

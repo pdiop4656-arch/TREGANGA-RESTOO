@@ -1,0 +1,61 @@
+  select user_id into id_tmp from tr_admins_plateforme order by ajoute_le limit 1;
+  select r.* into adm from restaurants r where r.owner_id not in (select user_id from tr_admins_plateforme) order by r.created_at desc limit 1;
+  -- M0 : sans modèle actif, la fonction d'envoi garde son contenu intégré
+  v := tr_rendre_modele('abonnement_j5', '{"nom_restaurant":"X"}');
+  res := res || 'M0 sans modele actif: modele_actif=' || (v->>'modele_actif') || ' | ';
+  -- M1 : un restaurant ne peut pas gérer les modèles
+  perform set_config('request.jwt.claims', json_build_object('sub', adm.owner_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform tr_admin_modeles_liste(); res := res || 'M1 ECHEC liste | '; exception when others then res := res || 'M1 restaurant refuse ' || sqlstate || ' | '; end;
+  begin perform tr_rendre_modele('abonnement_j5', '{}'); res := res || 'M1b ECHEC rendu | '; exception when others then res := res || 'M1b rendu refuse ' || sqlstate || ' | '; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v := tr_admin_modeles_liste();
+  res := res || 'M2 types=' || jsonb_array_length(v->'types') || ' | ';
+  -- M3 : variable inconnue refusée ; script refusé
+  begin perform tr_admin_modele_enregistrer(null, 'abonnement_j5', 'Mauvais', 'Bonjour {{inconnue}}', '<p>Bonjour {{nom_restaurant}}, test de contenu.</p>');
+    res := res || 'M3 ECHEC variable inconnue acceptee | ';
+  exception when others then res := res || 'M3 variable inconnue refusee: ' || left(sqlerrm, 70) || ' | '; end;
+  begin perform tr_admin_modele_enregistrer(null, 'abonnement_j5', 'Script', 'Objet', '<p>Bonjour</p><script>alert(1)</script>');
+    res := res || 'M3b ECHEC script accepte | ';
+  exception when others then res := res || 'M3b script refuse | '; end;
+  -- M4 : création, aperçu avec données de démonstration, activation
+  v := tr_admin_modele_enregistrer(null, 'abonnement_j5', 'J-5 Décembre',
+        'Plus que {{jours_restants}} jours pour {{nom_restaurant}}',
+        '<h1 style="color:#0F1830">Bonjour {{nom_restaurant}}</h1><p>Votre forfait {{nom_forfait}} expire le {{date_expiration}}. <a href="{{lien_renouvellement}}">Renouveler</a></p>');
+  id_tmp := (v->'modele'->>'id')::uuid;
+  j := tr_admin_modele_apercu(id_tmp);
+  res := res || 'M4 apercu sujet="' || (j->>'sujet') || '" | ';
+  v := tr_admin_modele_activer(id_tmp);
+  res := res || 'M5 active=' || (v->>'ok') || ' | ';
+  reset role;
+  -- M6 : le PROCHAIN rappel J-5 (rendu serveur, rôle service) utilise le modèle actif ; valeurs échappées
+  perform set_config('request.jwt.claims', json_build_object('role', 'service_role')::text, true);
+  v := tr_rendre_modele('abonnement_j5', jsonb_build_object('nom_restaurant', 'Chez <b>Awa</b>', 'jours_restants', '5', 'nom_forfait', 'Premium',
+         'date_expiration', '05/12/2026', 'lien_renouvellement', 'https://www.terangaresto.com/'));
+  res := res || 'M6 rappel J-5: modele_actif=' || (v->>'modele_actif') || ' sujet="' || (v->>'sujet') || '" html_echappe=' || ((v->>'html') like '%Chez &lt;b&gt;Awa&lt;/b&gt;%') || ' | ';
+  -- M7 : modification → nouvelle version ; retour à la version 1
+  perform set_config('request.jwt.claims', json_build_object('sub', (select user_id from tr_admins_plateforme order by ajoute_le limit 1), 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v := tr_admin_modele_enregistrer(id_tmp, null, 'J-5 Décembre', 'NOUVEL OBJET {{nom_restaurant}}', '<p>Version 2 pour {{nom_restaurant}}.</p>');
+  res := res || 'M7 version=' || (v->'modele'->>'version') || ' | ';
+  j := tr_admin_modele_lire(id_tmp);
+  v := tr_admin_modele_restaurer_version((select (x->>'id')::bigint from jsonb_array_elements(j->'versions') x where x->>'action' = 'creation'));
+  res := res || 'M7b restauration depuis v' || (v->>'restaure_depuis_version') || ' -> version ' || (v->'modele'->>'version') || ' | ';
+  -- M8 : rappels de domaine — même mécanisme
+  v := tr_admin_modele_enregistrer(null, 'domaine_bientot_expire', 'Domaine J-7', 'Votre domaine {{nom_domaine}} expire bientôt', '<p>Le domaine {{nom_domaine}} expire le {{date_expiration}}.</p>');
+  perform tr_admin_modele_activer((v->'modele'->>'id')::uuid);
+  -- M9 : archiver le modèle actif est refusé ; dupliquer fonctionne
+  begin perform tr_admin_modele_archiver(id_tmp); res := res || 'M9 ECHEC archive actif | ';
+  exception when others then res := res || 'M9 archivage du modele actif refuse | '; end;
+  v := tr_admin_modele_dupliquer(id_tmp);
+  res := res || 'M9b copie statut=' || (v->'modele'->>'statut') || ' | ';
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('role', 'service_role')::text, true);
+  v := tr_rendre_modele('domaine_bientot_expire', '{"nom_domaine":"chezawa.sn","date_expiration":"15/01/2027"}');
+  res := res || 'M8 rappel domaine: sujet="' || (v->>'sujet') || '" | ';
+  v := tr_rendre_modele('abonnement_j5', '{"nom_restaurant":"Chez Awa"}');
+  res := res || 'M10 J-5 apres restauration: sujet="' || (v->>'sujet') || '" (variable absente retiree) | ';
+  select count(*) into n from tr_journal_plateforme where categorie = 'modele_email';
+  res := res || 'M11 journal modeles=' || n || ' | ';

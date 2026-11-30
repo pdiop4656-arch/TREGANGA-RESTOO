@@ -857,7 +857,9 @@ async function setOrderNotificationChannel(channel){
     .select('id,order_notification_channel')
     .maybeSingle();
   if(error || !data?.id){
-    toast('Impossible de modifier le canal de réception.');
+    // Refus de la plateforme (canal verrouillé) : afficher le message choisi par l'administration.
+    toast(error && error.code === '42501' && error.message ? error.message : 'Impossible de modifier le canal de réception.');
+    if(error && error.code === '42501') trChargerParametresPlateforme(true).then(()=>{ if(state.dashSection==='settings') renderDashSection('settings'); });
     return;
   }
   RESTAURANT.orderNotificationChannel = next;
@@ -871,6 +873,8 @@ async function setOrderNotificationChannel(channel){
 }
 
 function openOrderWhatsappRecipientModal(mode='add', recipientId=''){
+  { const etatWa = trEtatCanal('whatsapp');
+    if(etatWa && etatWa.verrouille && mode === 'add' && RESTAURANT.orderNotificationChannel !== 'whatsapp'){ toast(etatWa.message || 'WhatsApp est indisponible pour le moment.'); return; } }
   const recipients = Array.isArray(RESTAURANT.orderNotificationWhatsappRecipients) ? RESTAURANT.orderNotificationWhatsappRecipients : [];
   const recipient = recipients.find(r=>String(r.id)===String(recipientId)) || null;
   const isEdit = mode === 'edit';
@@ -1017,6 +1021,8 @@ async function confirmOrderNotificationDisable(){
 
 function handleOrderWhatsappRowClick(event){
   if(event?.target?.closest('button')) return;
+  const etatWa = trEtatCanal('whatsapp');
+  if(etatWa && etatWa.verrouille && RESTAURANT.orderNotificationChannel !== 'whatsapp'){ toast(etatWa.message || 'WhatsApp est indisponible pour le moment.'); return; }
   const recipients = Array.isArray(RESTAURANT.orderNotificationWhatsappRecipients)
     ? RESTAURANT.orderNotificationWhatsappRecipients.filter(r=>r && r.is_active !== false)
     : [];
@@ -1063,9 +1069,50 @@ function renderOrderWhatsappRecipientRows(){
     </div>`;
 }
 
+/* Paramètres de la plateforme (Paramètres avancés de l'administration) : état effectif des canaux et des
+   fonctionnalités, lu par tr_parametres_publics(). Le verrouillage est appliqué par la base ; cet affichage
+   ne fait qu'en rendre compte. Si la fonction n'existe pas encore (migration non appliquée), rien ne change. */
+let TR_PARAMETRES_PLATEFORME = null, trParametresPlateformeChargement = null;
+function trChargerParametresPlateforme(force){
+  if(TR_PARAMETRES_PLATEFORME && !force) return Promise.resolve(TR_PARAMETRES_PLATEFORME);
+  if(trParametresPlateformeChargement) return trParametresPlateformeChargement;
+  trParametresPlateformeChargement = (async()=>{
+    try{
+      const {data, error} = await supabaseClient.rpc('tr_parametres_publics');
+      TR_PARAMETRES_PLATEFORME = (!error && data && Array.isArray(data.canaux)) ? data : {canaux:[], fonctionnalites:[], indisponible:true};
+    }catch(e){ TR_PARAMETRES_PLATEFORME = {canaux:[], fonctionnalites:[], indisponible:true}; }
+    finally{ trParametresPlateformeChargement = null; }
+    return TR_PARAMETRES_PLATEFORME;
+  })();
+  return trParametresPlateformeChargement;
+}
+function trEtatCanal(canal){
+  const liste = (TR_PARAMETRES_PLATEFORME && TR_PARAMETRES_PLATEFORME.canaux) || [];
+  return liste.find(c => c && c.canal === canal) || null;
+}
+function trEtatFonction(cle){
+  const liste = (TR_PARAMETRES_PLATEFORME && TR_PARAMETRES_PLATEFORME.fonctionnalites) || [];
+  return liste.find(f => f && f.cle === cle) || null;
+}
+function trCanalVerrouHtml(etat, actif){
+  if(!etat || !etat.verrouille) return '';
+  const texte = etat.message || (actif ? 'Ce canal est imposé par TerangaResto.' : 'Ce canal est indisponible pour le moment.');
+  return `<div data-canal-verrou="${escapeAttr(etat.canal||'')}" style="display:flex;gap:8px;align-items:flex-start;margin-top:6px;padding:8px 10px;border-radius:9px;background:rgba(195,59,50,.07);border:1px solid rgba(195,59,50,.18);"><span aria-hidden="true" style="font-size:13px;line-height:1.3;">🔒</span><p style="font-size:11.5px;line-height:1.45;color:var(--ink-soft);">${escapeHtml(texte)}</p></div>`;
+}
+function trBoutonCanalVerrouille(etat, actif, libelle){
+  return `<button type="button" class="toggle ${actif?'on':''}" role="switch" aria-checked="${actif?'true':'false'}" aria-disabled="true" disabled data-canal-verrouille="1" aria-label="${escapeAttr(libelle)} : réglage verrouillé par TerangaResto" title="${escapeAttr(etat.message||'Réglage verrouillé par TerangaResto')}" style="opacity:.45;cursor:not-allowed;"><span class="dot"></span></button>`;
+}
 function orderNotificationSettingsHtml(){
+  if(!TR_PARAMETRES_PLATEFORME){
+    trChargerParametresPlateforme().then(()=>{
+      const card = document.getElementById('orderNotificationSettingsCard');
+      if(card && !(TR_PARAMETRES_PLATEFORME && TR_PARAMETRES_PLATEFORME.indisponible)){ card.outerHTML = orderNotificationSettingsHtml(); }
+    });
+  }
   const waActive = RESTAURANT.orderNotificationChannel === 'whatsapp';
   const gmailActive = RESTAURANT.orderNotificationChannel === 'email';
+  const waEtat = trEtatCanal('whatsapp'), gmailEtat = trEtatCanal('email');
+  const waVerrou = !!(waEtat && waEtat.verrouille), gmailVerrou = !!(gmailEtat && gmailEtat.verrouille);
   return `<div class="card" id="orderNotificationSettingsCard" style="padding:16px;margin-top:16px;border:1px solid var(--cream-line);background:var(--surface);">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;">
       <div><p style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-faint);">NOTIFICATION DE NOUVELLE COMMANDE</p><p style="font-size:11.8px;color:var(--ink-soft);margin-top:4px;">Choisissez un seul canal pour recevoir automatiquement vos nouvelles commandes.</p><p style="font-size:11px;color:var(--ink-faint);margin-top:2px;">Une seule option peut être active à la fois.</p></div>
@@ -1076,8 +1123,9 @@ function orderNotificationSettingsHtml(){
           <img src="${ORDER_WHATSAPP_LOGO}" alt="WhatsApp" style="width:26px;height:26px;object-fit:contain;border-radius:7px;flex:0 0 26px;">
           <div style="min-width:0;"><p style="font-size:13px;font-weight:700;">WhatsApp</p><p style="font-size:11px;color:var(--ink-faint);">${waActive?'Canal actif':'Canal désactivé'}</p>${waActive && !RESTAURANT.orderNotificationWhatsappRecipients?.length ? `<p style="font-size:11px;color:#c33b32;margin-top:3px;">Aucun numéro WhatsApp de réception n’est configuré.</p>` : ''}</div>
         </div>
-        <button type="button" class="toggle ${waActive?'on':''}" role="switch" aria-checked="${waActive?'true':'false'}" aria-label="Activer ou désactiver WhatsApp" onclick="event.stopPropagation();${waActive?'openOrderNotificationDisableConfirm(\'whatsapp\')':'setOrderNotificationChannel(\'whatsapp\')'}"><span class="dot"></span></button>
+        ${waVerrou ? trBoutonCanalVerrouille(waEtat, waActive, 'WhatsApp') : `<button type="button" class="toggle ${waActive?'on':''}" role="switch" aria-checked="${waActive?'true':'false'}" aria-label="Activer ou désactiver WhatsApp" onclick="event.stopPropagation();${waActive?'openOrderNotificationDisableConfirm(\'whatsapp\')':'setOrderNotificationChannel(\'whatsapp\')'}"><span class="dot"></span></button>`}
       </div>
+      ${trCanalVerrouHtml(waEtat, waActive)}
       ${waActive ? `<div style="border-top:1px solid var(--cream-line);padding:12px 0 4px;">
         <p style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--ink-faint);margin-bottom:8px;">Numéros de réception</p>
         ${renderOrderWhatsappRecipientRows()}
@@ -1087,8 +1135,9 @@ function orderNotificationSettingsHtml(){
           <img src="${ORDER_GMAIL_LOGO}" alt="Gmail" style="width:26px;height:26px;object-fit:contain;border-radius:7px;flex:0 0 26px;">
           <div><p style="font-size:13px;font-weight:700;">Gmail</p><p style="font-size:11px;color:var(--ink-faint);">${gmailActive?'Canal actif':'Canal désactivé'}</p></div>
         </div>
-        <button type="button" class="toggle ${gmailActive?'on':''}" role="switch" aria-checked="${gmailActive?'true':'false'}" aria-label="Activer ou désactiver Gmail" onclick="event.stopPropagation();${gmailActive?'openOrderNotificationDisableConfirm(\'email\')':'setOrderNotificationChannel(\'email\')'}"><span class="dot"></span></button>
+        ${gmailVerrou ? trBoutonCanalVerrouille(gmailEtat, gmailActive, 'Gmail') : `<button type="button" class="toggle ${gmailActive?'on':''}" role="switch" aria-checked="${gmailActive?'true':'false'}" aria-label="Activer ou désactiver Gmail" onclick="event.stopPropagation();${gmailActive?'openOrderNotificationDisableConfirm(\'email\')':'setOrderNotificationChannel(\'email\')'}"><span class="dot"></span></button>`}
       </div>
+      ${trCanalVerrouHtml(gmailEtat, gmailActive)}
       ${gmailActive ? `<div id="orderNotificationGmailDetails" class="hidden" style="margin-top:7px;padding:9px 11px;border:1px solid var(--cream-line);border-radius:10px;background:rgba(255,255,255,.58);">
         <p style="font-size:11px;color:var(--ink-faint);margin-bottom:3px;">Adresse de réception</p>
         <p style="font-size:12.5px;font-weight:600;overflow-wrap:anywhere;">${escapeHtml(RESTAURANT.orderNotificationEmail || currentUser?.email || 'Adresse e-mail non disponible')}</p>
