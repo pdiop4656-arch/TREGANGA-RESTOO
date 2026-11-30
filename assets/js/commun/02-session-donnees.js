@@ -899,11 +899,14 @@ async function loadRestaurantPublicImagesFast(restaurantId, initialPhotoIds=[]){
     .filter(p => p && p.active && p.id && !skip.has(String(p.id)))
     .map(p => String(p.id));
 
-  for(let offset=0; offset<queue.length; offset+=2){
+  // Lots de 12 : depuis la migration du 30/11, les photos sont des liens (quelques centaines d'octets),
+  // plus du base64 ; moins de requêtes pour le même volume de données (lots de 2 auparavant).
+  const LOT = 12;
+  for(let offset=0; offset<queue.length; offset+=LOT){
     if(generation !== publicImageLoadGeneration) return;
     if(offset) await new Promise(resolve => requestAnimationFrame(resolve));
     if(generation !== publicImageLoadGeneration) return;
-    const batchIds = queue.slice(offset, offset+2);
+    const batchIds = queue.slice(offset, offset+LOT);
     try{
       const {data,error} = await supabaseClient
         .from('products')
