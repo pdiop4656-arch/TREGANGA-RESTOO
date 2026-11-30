@@ -16,6 +16,13 @@ def statements(sql):
             elif t == tag: tag = None
             cur.append(t); i += len(t); continue
         c = sql[i]
+        if c == "'" and tag is None:
+            j = i + 1
+            while True:
+                j = sql.index("'", j)
+                if sql.startswith("''", j): j += 2; continue
+                break
+            cur.append(sql[i:j+1]); i = j + 1; continue
         if c == ';' and tag is None:
             s = ''.join(cur).strip()
             if s and s.lower() not in ('begin', 'commit'): out.append(s)

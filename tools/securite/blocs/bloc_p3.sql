@@ -337,8 +337,7 @@ $$$m47$;
   'paiements', true, 50, true, true, 'restaurants.payment_toggles.on_delivery + commandes (orders.pay = on_delivery)',
   'Le paiement à la livraison est temporairement indisponible.'),
  ('livraison', 'Livraison', 'Le restaurant peut proposer la livraison à domicile.',
-  'Désactivée : la livraison est retirée des restaurants et ne peut plus être activée$m52$;
-  execute $m53$à emporter et sur place restent disponibles.',
+  'Désactivée : la livraison est retirée des restaurants et ne peut plus être activée ; à emporter et sur place restent disponibles.',
   'commandes', true, 60, true, false, 'restaurants.delivery.enabled',
   'La livraison est temporairement indisponible sur TerangaResto.'),
  ('avis_clients', 'Avis clients', 'Les clients peuvent laisser un avis après leur commande.',
@@ -349,8 +348,8 @@ $$$m47$;
   'Désactivée : aucune nouvelle commande de domaine n''est acceptée (les domaines existants ne sont pas touchés).',
   'vitrine', true, 80, true, true, 'domain_orders (insertion refusée)',
   'La commande de domaines personnalisés est temporairement indisponible.')
-on conflict (cle) do nothing$m53$;
-  execute $m54$create or replace function public.tr_fonction_effective(p_cle text)
+on conflict (cle) do nothing$m52$;
+  execute $m53$create or replace function public.tr_fonction_effective(p_cle text)
 returns jsonb language sql stable security definer set search_path = public as $$
   select coalesce((select jsonb_build_object(
       'cle', f.cle, 'libelle', f.libelle,
@@ -361,19 +360,19 @@ returns jsonb language sql stable security definer set search_path = public as $
       'message', case when not (f.autorisee and f.etat_force <> 'desactive') then f.message end)
     from public.tr_fonctionnalites_plateforme f where f.cle = p_cle),
     jsonb_build_object('cle', p_cle, 'autorisee', true, 'verrouillee', false, 'etat_force', 'aucun'));
-$$$m54$;
-  execute $m55$revoke all on function public.tr_fonction_effective(text) from public$m55$;
-  execute $m56$grant execute on function public.tr_fonction_effective(text) to anon, authenticated$m56$;
-  execute $m57$create or replace function public.tr_fonction_valeur_imposee(p_cle text)
+$$$m53$;
+  execute $m54$revoke all on function public.tr_fonction_effective(text) from public$m54$;
+  execute $m55$grant execute on function public.tr_fonction_effective(text) to anon, authenticated$m55$;
+  execute $m56$create or replace function public.tr_fonction_valeur_imposee(p_cle text)
 returns boolean language sql stable security definer set search_path = public as $$
   select case when not (e->>'autorisee')::boolean then false
               when e->>'etat_force' = 'active' then true
               when (e->>'verrouillee')::boolean then (e->>'active_par_defaut')::boolean
               else null end
   from (select public.tr_fonction_effective(p_cle) e) x;
-$$$m57$;
-  execute $m58$revoke all on function public.tr_fonction_valeur_imposee(text) from public, anon, authenticated$m58$;
-  execute $m59$create or replace function public.tr_appliquer_parametres_restaurant()
+$$$m56$;
+  execute $m57$revoke all on function public.tr_fonction_valeur_imposee(text) from public, anon, authenticated$m57$;
+  execute $m58$create or replace function public.tr_appliquer_parametres_restaurant()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
   navigateur boolean := current_user in ('anon', 'authenticated');
@@ -440,12 +439,12 @@ begin
     end if;
   end if;
   return new;
-end $$$m59$;
-  execute $m60$drop trigger if exists zz_tr_appliquer_parametres_restaurant on public.restaurants$m60$;
-  execute $m61$create trigger zz_tr_appliquer_parametres_restaurant
+end $$$m58$;
+  execute $m59$drop trigger if exists zz_tr_appliquer_parametres_restaurant on public.restaurants$m59$;
+  execute $m60$create trigger zz_tr_appliquer_parametres_restaurant
   before insert or update of order_notification_channel, payment_toggles, delivery on public.restaurants
-  for each row execute function public.tr_appliquer_parametres_restaurant()$m61$;
-  execute $m62$create or replace function public.tr_controle_commande_plateforme()
+  for each row execute function public.tr_appliquer_parametres_restaurant()$m60$;
+  execute $m61$create or replace function public.tr_controle_commande_plateforme()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare e jsonb;
 begin
@@ -456,11 +455,11 @@ begin
     end if;
   end if;
   return new;
-end $$$m62$;
-  execute $m63$drop trigger if exists zz_tr_controle_commande_plateforme on public.orders$m63$;
-  execute $m64$create trigger zz_tr_controle_commande_plateforme before insert on public.orders
-  for each row execute function public.tr_controle_commande_plateforme()$m64$;
-  execute $m65$create or replace function public.tr_controle_envoi_canal()
+end $$$m61$;
+  execute $m62$drop trigger if exists zz_tr_controle_commande_plateforme on public.orders$m62$;
+  execute $m63$create trigger zz_tr_controle_commande_plateforme before insert on public.orders
+  for each row execute function public.tr_controle_commande_plateforme()$m63$;
+  execute $m64$create or replace function public.tr_controle_envoi_canal()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare e jsonb;
 begin
@@ -471,11 +470,11 @@ begin
     end if;
   end if;
   return new;
-end $$$m65$;
-  execute $m66$drop trigger if exists zz_tr_controle_envoi_canal on public.order_notification_deliveries$m66$;
-  execute $m67$create trigger zz_tr_controle_envoi_canal before insert or update of status on public.order_notification_deliveries
-  for each row execute function public.tr_controle_envoi_canal()$m67$;
-  execute $m68$create or replace function public.tr_controle_fonction_insertion()
+end $$$m64$;
+  execute $m65$drop trigger if exists zz_tr_controle_envoi_canal on public.order_notification_deliveries$m65$;
+  execute $m66$create trigger zz_tr_controle_envoi_canal before insert or update of status on public.order_notification_deliveries
+  for each row execute function public.tr_controle_envoi_canal()$m66$;
+  execute $m67$create or replace function public.tr_controle_fonction_insertion()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare e jsonb;
 begin
@@ -484,22 +483,22 @@ begin
     raise exception '%', coalesce(e->>'message', 'Fonctionnalité indisponible.') using errcode = '42501';
   end if;
   return new;
-end $$$m68$;
-  execute $m69$drop trigger if exists zz_tr_controle_avis on public.reviews$m69$;
-  execute $m70$create trigger zz_tr_controle_avis before insert on public.reviews
-  for each row execute function public.tr_controle_fonction_insertion('avis_clients')$m70$;
-  execute $m71$drop trigger if exists zz_tr_controle_domaines on public.domain_orders$m71$;
-  execute $m72$create trigger zz_tr_controle_domaines before insert on public.domain_orders
-  for each row execute function public.tr_controle_fonction_insertion('domaines_personnalises')$m72$;
-  execute $m73$create or replace function public.tr_parametres_publics()
+end $$$m67$;
+  execute $m68$drop trigger if exists zz_tr_controle_avis on public.reviews$m68$;
+  execute $m69$create trigger zz_tr_controle_avis before insert on public.reviews
+  for each row execute function public.tr_controle_fonction_insertion('avis_clients')$m69$;
+  execute $m70$drop trigger if exists zz_tr_controle_domaines on public.domain_orders$m70$;
+  execute $m71$create trigger zz_tr_controle_domaines before insert on public.domain_orders
+  for each row execute function public.tr_controle_fonction_insertion('domaines_personnalises')$m71$;
+  execute $m72$create or replace function public.tr_parametres_publics()
 returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
     'canaux', coalesce((select jsonb_agg(public.tr_canal_effectif(canal) order by ordre) from public.tr_canaux_plateforme), '[]'::jsonb),
     'fonctionnalites', coalesce((select jsonb_agg(public.tr_fonction_effective(cle) order by ordre) from public.tr_fonctionnalites_plateforme), '[]'::jsonb));
-$$$m73$;
-  execute $m74$revoke all on function public.tr_parametres_publics() from public$m74$;
-  execute $m75$grant execute on function public.tr_parametres_publics() to anon, authenticated$m75$;
-  execute $m76$create or replace function public.tr_admin_pa_reglages()
+$$$m72$;
+  execute $m73$revoke all on function public.tr_parametres_publics() from public$m73$;
+  execute $m74$grant execute on function public.tr_parametres_publics() to anon, authenticated$m74$;
+  execute $m75$create or replace function public.tr_admin_pa_reglages()
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
   perform public.tr_exiger_admin_plateforme();
@@ -510,8 +509,8 @@ begin
     'fonctionnalites', coalesce((select jsonb_agg(to_jsonb(f) || jsonb_build_object('effectif', public.tr_fonction_effective(f.cle)) order by f.ordre)
         from public.tr_fonctionnalites_plateforme f), '[]'::jsonb),
     'restaurants_sans_canal', (select count(*) from public.restaurants where order_notification_channel is null));
-end $$$m76$;
-  execute $m77$create or replace function public.tr_admin_pa_impact_canal(p_canal text)
+end $$$m75$;
+  execute $m76$create or replace function public.tr_admin_pa_impact_canal(p_canal text)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
   perform public.tr_exiger_admin_plateforme();
@@ -519,8 +518,8 @@ begin
     'restaurants_utilisant', (select count(*) from public.restaurants where order_notification_channel = p_canal),
     'restaurants_total', (select count(*) from public.restaurants),
     'envois_en_attente', (select count(*) from public.order_notification_deliveries where channel = p_canal and status in ('pending','processing')));
-end $$$m77$;
-  execute $m78$create or replace function public.tr_admin_pa_enregistrer_canal(p_canal text, p_reglages jsonb, p_portee text default 'tous')
+end $$$m76$;
+  execute $m77$create or replace function public.tr_admin_pa_enregistrer_canal(p_canal text, p_reglages jsonb, p_portee text default 'tous')
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   avant jsonb; apres jsonb; e jsonb; repli text; n_bascules int := 0; n_forces int := 0; n_envois int := 0; n_courriels int := 0;
@@ -580,8 +579,8 @@ begin
   return jsonb_build_object('ok', true, 'canal', apres, 'effectif', e, 'portee', p_portee,
     'restaurants_bascules', n_bascules, 'canal_de_repli', repli, 'restaurants_forces', n_forces,
     'envois_annules', n_envois, 'adresses_completees', n_courriels);
-end $$$m78$;
-  execute $m79$create or replace function public.tr_admin_pa_ajouter_canal(p_canal text, p_libelle text, p_description text)
+end $$$m77$;
+  execute $m78$create or replace function public.tr_admin_pa_ajouter_canal(p_canal text, p_libelle text, p_description text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 begin
   perform public.tr_exiger_admin_plateforme();
@@ -595,8 +594,8 @@ begin
   perform public.tr_journaliser('canal', 'canal:' || lower(btrim(p_canal)), null,
     jsonb_build_object('libelle', p_libelle, 'etat', 'créé désactivé'), 'succes', null);
   return jsonb_build_object('ok', true);
-end $$$m79$;
-  execute $m80$create or replace function public.tr_admin_pa_impact_fonctionnalite(p_cle text)
+end $$$m78$;
+  execute $m79$create or replace function public.tr_admin_pa_impact_fonctionnalite(p_cle text)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare n int;
 begin
@@ -607,8 +606,8 @@ begin
     select count(*) into n from public.restaurants where coalesce((delivery->>'enabled')::boolean, false);
   else n := null; end if;
   return jsonb_build_object('restaurants_utilisant', n, 'restaurants_total', (select count(*) from public.restaurants));
-end $$$m80$;
-  execute $m81$create or replace function public.tr_admin_pa_enregistrer_fonctionnalite(p_cle text, p_reglages jsonb, p_portee text default 'tous')
+end $$$m79$;
+  execute $m80$create or replace function public.tr_admin_pa_enregistrer_fonctionnalite(p_cle text, p_reglages jsonb, p_portee text default 'tous')
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare avant jsonb; apres jsonb; imposee boolean; n int := 0;
 begin
@@ -645,8 +644,8 @@ begin
     'succes', jsonb_build_object('portee', p_portee, 'restaurants_mis_en_conformite', n));
   return jsonb_build_object('ok', true, 'fonctionnalite', apres, 'effectif', public.tr_fonction_effective(p_cle),
                             'restaurants_mis_en_conformite', n);
-end $$$m81$;
-  execute $m82$create or replace function public.tr_admin_pa_journal(p_page int default 1, p_categorie text default null, p_recherche text default null)
+end $$$m80$;
+  execute $m81$create or replace function public.tr_admin_pa_journal(p_page int default 1, p_categorie text default null, p_recherche text default null)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare taille int := 25; total int;
 begin
@@ -660,8 +659,8 @@ begin
          where (p_categorie is null or j.categorie = p_categorie)
            and (coalesce(p_recherche, '') = '' or j.element ilike '%' || p_recherche || '%' or j.admin_email ilike '%' || p_recherche || '%')
          order by cree_le desc limit taille offset (greatest(p_page, 1) - 1) * taille) j), '[]'::jsonb));
-end $$$m82$;
-  execute $m83$do $grants$
+end $$$m81$;
+  execute $m82$do $grants$
 declare f text;
 begin
   foreach f in array array['tr_admin_pa_reglages()', 'tr_admin_pa_impact_canal(text)', 'tr_admin_pa_enregistrer_canal(text, jsonb, text)',
@@ -670,13 +669,13 @@ begin
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
-end $grants$$m83$;
-  execute $m84$create or replace function public.trg_default_order_notification_channel()
+end $grants$$m82$;
+  execute $m83$create or replace function public.trg_default_order_notification_channel()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   return new;
-end $$$m84$;
-  res := res || 'MIGRATION APPLIQUEE (' || 85 || ' instructions) | ';
+end $$$m83$;
+  res := res || 'MIGRATION APPLIQUEE (' || 84 || ' instructions) | ';
   select * into a from restaurants where slug = 'pape-diop-2';
   select s.*, r.owner_id as resto_owner into c from staff s join restaurants r on r.id = s.restaurant_id
     where s.role = 'Cuisine' and s.status = 'Actif' and s.user_id is not null limit 1;
