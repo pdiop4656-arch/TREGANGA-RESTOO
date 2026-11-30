@@ -1,0 +1,78 @@
+{
+ "parametres_avances": {
+  "pages": {
+   "vue": {
+    "longueur": 1189,
+    "extrait": "Vue générale Canaux et fonctionnalités Messages et notifications Modèles d’e-mail Restaurants et suppression Assistance E-mails collectifs Journal État des serv",
+    "migration_absente": false
+   },
+   "canaux": {
+    "longueur": 2729,
+    "extrait": "Vue générale Canaux et fonctionnalités Messages et notifications Modèles d’e-mail Restaurants et suppression Assistance E-mails collectifs Journal État des serv",
+    "migration_absente": false
+   },
+   "messages": {
+    "longueur": 1123,
+    "extrait": "Vue générale Canaux et fonctionnalités Messages et notifications Modèles d’e-mail Restaurants et suppression Assistance E-mails collectifs Journal État des serv",
+    "migration_absente": false
+   },
+   "modeles": {
+    "longueur": 606,
+    "extrait": "Vue générale Canaux et fonctionnalités Messages et notifications Modèles d’e-mail Restaurants et suppression Assistance E-mails collectifs Journal État des serv",
+    "migration_absente": false
+   },
+   "restaurants": {
+    "longueur": 1185,
+    "extrait": "Vue générale Canaux et fonctionnalités Messages et notifications Modèles d’e-mail Restaurants et suppression Assistance E-mails collectifs Journal État des serv",
+    "migration_absente": false
+   },
+   "assistance": {
+    "longueur": 479,
+    "extrait": "Vue générale Canaux et fonctionnalités Messages et notifications Modèles d’e-mail Restaurants et suppression Assistance E-mails collectifs Journal État des serv",
+    "migration_absente": false
+   },
+   "collectifs": {
+    "longueur": 1287,
+    "extrait": "Vue générale Canaux et fonctionnalités Messages et notifications Modèles d’e-mail Restaurants et suppression Assistance E-mails collectifs Journal État des serv",
+    "migration_absente": false
+   },
+   "journal": {
+    "longueur": 644,
+    "extrait": "Vue générale Canaux et fonctionnalités Messages et notifications Modèles d’e-mail Restaurants et suppression Assistance E-mails collectifs Journal État des serv",
+    "migration_absente": false
+   },
+   "diagnostics": {
+    "longueur": 1157,
+    "extrait": "Vue générale Canaux et fonctionnalités Messages et notifications Modèles d’e-mail Restaurants et suppression Assistance E-mails collectifs Journal État des serv",
+    "migration_absente": false
+   },
+   "sauvegardes": {
+    "longueur": 783,
+    "extrait": "Vue générale Canaux et fonctionnalités Messages et notifications Modèles d’e-mail Restaurants et suppression Assistance E-mails collectifs Journal État des serv",
+    "migration_absente": false
+   }
+  },
+  "apercu": true,
+  "etape1": "Étape 1 / 3 — 2 restaurant(s) seront supprimés définitivement Confirmation valable 10 minutes, liée à cette liste exacte. TEST SUPPRESSION 1 Identifiant : 11111111-1111-1111-1111-111111111111 · Propriétaire : proprio1@invalid.test · Starter / trialing 2 commandes · 2 produits · 1 employés · 1 images",
+  "resultat": "Résultat — 2 supprimé(s), 0 échec(s) ✅ TEST SUPPRESSION 1 — supprimé (compte propriétaire supprimé) ✅ TEST SUPPRESSION 2 — supprimé Effacement des fichiers en attente (fonction serveur indisponible). · 2 fichier(s) concerné(s).",
+  "appels": [
+   "tr_admin_pa_reglages",
+   "tr_admin_restaurants_gestion",
+   "tr_admin_diagnostics",
+   "tr_admin_pa_journal",
+   "tr_admin_modeles_liste",
+   "tr_admin_assistance_liste",
+   "tr_admin_sauvegardes",
+   "tr_admin_modele_lire",
+   "tr_admin_modele_apercu",
+   "tr_admin_suppression_apercu",
+   "tr_admin_supprimer_restaurants"
+  ]
+ },
+ "verrou_gestionnaire": {
+  "bouton_desactive": true,
+  "message": "🔒\n\nLe canal WhatsApp est temporairement indisponible. Merci de réessayer plus tard.",
+  "canal_inchange": true,
+  "wave_verrouille": true
+ }
+}

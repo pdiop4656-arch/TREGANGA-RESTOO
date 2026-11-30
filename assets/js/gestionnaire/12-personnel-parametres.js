@@ -1112,7 +1112,8 @@ function trAssistanceCarteHtml(){
   if(trAssistanceEtat===null){
     trAssistanceEtat = {chargement:true};
     supabaseClient.rpc('tr_assistance_etat', {p_restaurant_id: RESTAURANT.id}).then(({data, error})=>{
-      trAssistanceEtat = error ? {indisponible:true} : data;
+      // Jamais « null » ici : un état vide relancerait le chargement à chaque affichage (boucle de requêtes).
+      trAssistanceEtat = (error || !data || typeof data!=='object' || Array.isArray(data)) ? {indisponible:true} : data;
       const card=document.getElementById('trAssistanceCarte'); if(card) card.outerHTML = trAssistanceCarteHtml();
     });
   }
