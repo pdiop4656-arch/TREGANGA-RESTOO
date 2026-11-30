@@ -13,6 +13,55 @@ Rapport rédigé le 30/11/2026 à 23:30 UTC.
 - ⑥ impossible sans une action de votre part.
 
 
+
+## 10. Relevés réels du 30/11 à 23:50 UTC — tableaux de bord Supabase et Vercel
+
+### Supabase › Usage, organisation « JAWLINER SENEGAL » — **offre gratuite**, cycle du 30/11 au 30/12/2026
+⚠️ **Bandeau affiché :** « Votre période de grâce a expiré le 21 novembre 2026. La politique d'utilisation équitable s'applique désormais. Si votre organisation a dépassé son quota, vos projets peuvent être restreints et les requêtes recevront un code d'erreur 402. »
+Le prochain dépassement entraînera donc un **blocage immédiat**, sans délai de grâce.
+
+| Ressource | Consommé (1er jour du cycle) | Quota gratuit | Quota Pro |
+|---|---|---|---|
+| Trafic sortant **non mis en cache** | **0,242 Go (5 %)** | 5 Go | 250 Go (puis 0,09 $/Go) |
+| Trafic sortant **mis en cache** | 0,002 Go (< 1 %) | 5 Go | 250 Go (puis 0,03 $/Go) |
+| Taille de la base | **0,338 Go (68 %)** | 0,5 Go | 8 Go par projet (puis 0,125 $/Go) |
+| Stockage de fichiers | 0,044 Go (4 %) | 1 Go | 100 Go |
+| Appels de fonctions Edge | 486 (< 1 %) | 500 000 | 2 000 000 |
+| Utilisateurs actifs mensuels | 2 | 50 000 | 100 000 |
+| Connexions temps réel simultanées (pic) | 4 / 200 | 200 | 500 |
+| Ingestion des journaux | 0,009 Go | 1 Go | — |
+
+**Ce que montrent ces relevés :**
+- **Les deux catégories de trafic sont distinctes, et c'est le trafic non mis en cache qui compte.** Presque tout passe aujourd'hui en non mis en cache : 0,242 Go contre 0,002 Go, car le CDN est rarement sollicité avec peu de visiteurs.
+- J'ai corrigé mon estimation en conséquence : le trafic des images des vitrines doit être compté presque entièrement dans le quota non mis en cache.
+- Ce premier jour a consommé 0,242 Go avec très peu de vrais visiteurs. Ce volume comprend environ 0,07–0,08 Go de téléchargements ponctuels liés à la migration des images, ainsi que la console d'administration et l'audit.
+- **Consommation de fond sans clients :** environ 0,1–0,16 Go par jour, soit **3 à 5 Go par mois à elle seule**.
+
+### Estimation révisée — 20 restaurants pendant 30 jours (trafic non mis en cache)
+| Scénario | Vitrines et gestionnaires | Plus la consommation de fond | Total sur 30 jours | Offre gratuite (5 Go) | Offre Pro (250 Go) |
+|---|---|---|---|---|---|
+| Utilisation normale (25 visiteurs par jour et par restaurant) | ≈ 7,5 Go | 3–5 Go | **≈ 10–12 Go** | **bloquée vers le 12e–15e jour** | ≈ 5 % → marge × 20 |
+| Plusieurs commandes par jour (10 par jour et par restaurant) | ≈ 7,6 Go | 3–5 Go | ≈ 11–13 Go | bloquée vers le 12e–14e jour | ≈ 5 % |
+| Forte activité (80 visiteurs par jour et par restaurant) | ≈ 22 Go | 3–5 Go | ≈ 25–27 Go | **bloquée vers le 5e–6e jour** | ≈ 11 % → marge × 9 |
+| Campagne publicitaire (≈ 3 000 visiteurs par jour) | ≈ 70 Go | 3–5 Go | ≈ 75 Go | **bloquée en 1 à 2 jours** | ≈ 30 % → marge × 3 |
+
+**Base de données :** 68 % utilisés. 279 Mo viennent de l'historique des tâches, pour 36 Mo de données vivantes. Les 20 restaurants ajouteraient environ 10 Mo par mois. Sur l'offre gratuite, la marge est de 162 Mo ; avec Pro (8 Go), il n'y a plus aucun risque.
+
+### Réponse définitive
+- **Les quotas actuels ne peuvent pas supporter 20 restaurants pendant 30 jours.** Le premier quota dépassé est le **trafic sortant non mis en cache**, vers le 12e–15e jour en utilisation normale et en 1 à 2 jours pendant une campagne. Comme le délai de grâce a expiré, le blocage 402 serait immédiat et toucherait vitrines, commandes, paiements et e-mails.
+- **Supabase Pro est obligatoire avant le BOOSTER.**
+  - **Prix affiché : 25 $ par mois**, premier projet compris (projets supplémentaires à partir de 10 $ par mois).
+  - **Contenu :** 250 Go de trafic non mis en cache, 250 Go de trafic mis en cache, base de 8 Go, 100 Go de fichiers, 100 000 utilisateurs actifs par mois, sauvegardes quotidiennes conservées 7 jours, journaux conservés 7 jours, assistance par e-mail.
+  - **Marge :** environ 20 fois en utilisation normale, et 3 fois pendant une campagne.
+- **Comment souscrire :** l'organisation est gérée par la place de marché Vercel (« Les plans d'organisation sont gérés par Vercel Marketplace »). Le changement se fait par le bouton « Modifier mon forfait sur la place de marché Vercel », à partir de Supabase › Facturation › Changer d'abonnement › Pro.
+
+### Vercel › Facturation, équipe « JAWLINER SENEGAL »
+- **Offre active : Hobby** (« Plan de loisirs — Actif »). Cette offre est réservée à un usage personnel et non commercial : **elle ne permet pas d'exploiter commercialement TerangaResto.**
+- **Offre Pro affichée : 20 $ par mois**, avec 20 $ de crédit d'utilisation inclus chaque mois. Elle comprend le CDN à tarif fixe avec protection contre les pics de trafic, la collaboration d'équipe, l'observabilité et le pare-feu applicatif (WAF).
+- **Attention :** les machines de compilation « Elastic » sont activées par défaut sur Pro et peuvent entraîner des frais de compilation (couverts par le crédit pour un site statique comme TerangaResto).
+- Moyen de paiement déjà enregistré : Visa prépayée •••• 6110, valable jusqu'en mai 2027.
+- **Où souscrire :** Vercel › Settings › Billing › « Mise à niveau ». Les domaines et les DNS ne changent pas.
+
 ## 0. Mise à jour du 30/11 à 23:45 UTC — tests réels validés
 - **Notification réelle de commande : ⑤ VALIDÉE.**
   - Restaurant « Pape Diop » : canal `email` activé par le restaurant, adresse pdiop4656@gmail.com vérifiée.
@@ -88,8 +137,8 @@ Aucune facturation n'existe pour l'équipe « JAWLINER SENEGAL » (l'API Vercel 
 | Administration opérationnelle | ✅ ④ ; test des modèles ⑤ |
 | Aucun incident critique non résolu | ✅ (droits du déclencheur, permissions et affichage du canal corrigés) |
 | Paiement PayTech récent de bout en bout | ⏳ en attente de votre paiement |
-| Quotas suffisants pour l'activité prévue | ❌ offre gratuite insuffisante → **Supabase Pro** |
-| Hébergement compatible avec un usage commercial | ❌ très probablement Hobby → **Vercel Pro** |
+| Quotas suffisants pour l'activité prévue | ❌ relevé réel : offre gratuite, délai de grâce expiré, blocage estimé vers le 12e–15e jour → **Supabase Pro (25 $ par mois)** |
+| Hébergement compatible avec un usage commercial | ❌ relevé réel : Hobby actif → **Vercel Pro (20 $ par mois)** |
 | Sauvegarde externe restaurée avec succès | ❌ en attente des secrets GitHub (le flux est prêt) |
 
 **Réponse à votre question :** aujourd'hui, TerangaResto **ne peut pas** faire tourner 20 restaurants pendant un mois sans interruption évitable. La seule cause est le quota de trafic de l'offre gratuite de Supabase ; le code n'est pas en cause.
