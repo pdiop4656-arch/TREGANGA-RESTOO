@@ -219,10 +219,14 @@ declare gm record; taches jsonb; notif jsonb; wa jsonb; em jsonb;
 begin
   perform public.tr_exiger_admin_plateforme();
   select status, last_error_code, last_verified_at, token_expires_at into gm from public.tr_admin_gmail_connections where connection_key = 'primary';
+  -- Seulement les ~6 000 dernières exécutions (≈ 2 jours), lues par la clé primaire (runid) : l'historique complet
+  -- (284 Mo non compactés) dépasserait le délai maximal des requêtes.
+  with recent as (select d.jobid, d.status, d.start_time from cron.job_run_details d
+                   where d.runid > (select max(runid) from cron.job_run_details) - 6000)
   select coalesce(jsonb_agg(jsonb_build_object('tache', j.jobname, 'planification', j.schedule, 'active', j.active,
-      'derniere_execution', (select max(d.start_time) from cron.job_run_details d where d.jobid = j.jobid),
-      'echecs_24h', (select count(*) from cron.job_run_details d where d.jobid = j.jobid and d.status <> 'succeeded' and d.start_time > now() - interval '24 hours'),
-      'executions_24h', (select count(*) from cron.job_run_details d where d.jobid = j.jobid and d.start_time > now() - interval '24 hours')) order by j.jobname), '[]'::jsonb)
+      'derniere_execution', (select max(r.start_time) from recent r where r.jobid = j.jobid),
+      'echecs_24h', (select count(*) from recent r where r.jobid = j.jobid and r.status <> 'succeeded' and r.start_time > now() - interval '24 hours'),
+      'executions_24h', (select count(*) from recent r where r.jobid = j.jobid and r.start_time > now() - interval '24 hours')) order by j.jobname), '[]'::jsonb)
     into taches from cron.job j;
   select jsonb_build_object('envoyees_7j', count(*) filter (where status = 'sent'), 'echecs_7j', count(*) filter (where status = 'failed'),
       'en_attente', count(*) filter (where status in ('pending', 'processing')), 'dernier_envoi_reussi', max(sent_at))
@@ -255,7 +259,7 @@ begin
     'taches', taches,
     'quotas', jsonb_build_object(
       'base_octets', pg_database_size(current_database()), 'base_limite_octets', 500 * 1024 * 1024,
-      'historique_taches_octets', pg_total_relation_size('cron.job_run_details'),
+      'historique_taches_octets', pg_total_relation_size('cron.job_run_details'::regclass),
       'stockage_octets', (select coalesce(sum((metadata->>'size')::bigint), 0) from storage.objects), 'stockage_limite_octets', 1024 * 1024 * 1024,
       'trafic_sortant', 'Non fourni par la base : voir Supabase › Usage (5 Go non mis en cache + 5 Go en cache par mois sur l''offre gratuite).'),
     'notifications', notif);
