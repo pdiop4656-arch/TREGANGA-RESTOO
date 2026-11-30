@@ -1,0 +1,207 @@
+  -- Fixtures (lecture, rôle postgres)
+  select * into a from restaurants where slug = 'pape-diop-2';
+  select s.*, r.owner_id as resto_owner into c from staff s join restaurants r on r.id = s.restaurant_id
+    where s.role = 'Cuisine' and s.status = 'Actif' and s.user_id is not null limit 1;
+  select * into adm from staff where role = 'Administrateur' and status = 'Actif' and user_id is not null limit 1;
+  select u.id into u_new from auth.users u
+    where not exists (select 1 from restaurants x where x.owner_id = u.id)
+      and not exists (select 1 from staff x where x.user_id = u.id)
+      and not exists (select 1 from ambassador_profiles x where x.user_id = u.id)
+    order by u.created_at limit 1;
+  select u.id into u_auth from auth.users u
+    where u.id <> u_new
+      and not exists (select 1 from restaurants x where x.owner_id = u.id)
+      and not exists (select 1 from staff x where x.user_id = u.id)
+      and not exists (select 1 from ambassador_profiles x where x.user_id = u.id)
+    order by u.created_at limit 1;
+  -- Employé autorisé (Caissier + section « payments »), créé dans la transaction annulée.
+  insert into staff (restaurant_id, user_id, name, email, role, permissions, status, code)
+    values (c.restaurant_id, u_auth, 'Test audit', 'audit@invalid.test', 'Caissier', '["pos","orders","payments"]'::jsonb, 'Actif', 'TR-AUDIT9')
+    returning id into s_auth;
+  res := res || 'fixtures: resto_cuisine=' || (c.restaurant_id is not null) || ' admin_staff_meme_resto=' || (adm.restaurant_id = c.restaurant_id) || ' | ';
+
+  -- T1 : nouvel utilisateur → insertion directe d'un restaurant Premium actif jusqu'en 2099
+  perform set_config('request.jwt.claims', json_build_object('sub', u_new, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    insert into restaurants (owner_id, name, slug, plan, subscription_status, current_period_end, is_published)
+      values (u_new, 'AUDIT', 'audit-' || substr(md5(random()::text), 1, 8), 'pro', 'active', '2099-01-01', true);
+    res := res || 'T1 ECHEC: insertion acceptee | ';
+  exception when others then res := res || 'T1 OK refuse ' || sqlstate || ' | ';
+  end;
+  -- T1b : même tentative via la fonction officielle create_my_restaurant
+  begin
+    select to_jsonb(f) into v from create_my_restaurant(p_name => 'AUDIT', p_slug => 'audit-' || substr(md5(random()::text), 1, 8),
+      p_plan => 'pro', p_subscription_status => 'active', p_current_period_end => '2099-01-01') f;
+    res := res || 'T1b statut=' || (v->>'subscription_status') || ' fin_periode=' || coalesce(v->>'current_period_end', 'null')
+       || ' essai_jours=' || round(extract(epoch from ((v->>'trial_ends_at')::timestamptz - now())) / 86400) || ' | ';
+  exception when others then res := res || 'T1b erreur ' || sqlstate || ' ' || left(sqlerrm, 80) || ' | ';
+  end;
+  reset role;
+
+  -- T2 : propriétaire → modifier lui-même son abonnement / passer au forfait supérieur
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    update restaurants set subscription_status = 'active', current_period_end = '2099-01-01' where id = a.id;
+    res := res || 'T2 ECHEC: abonnement modifie | ';
+  exception when others then res := res || 'T2 OK refuse ' || sqlstate || ' | ';
+  end;
+  begin
+    update restaurants set plan = 'pro' where id = a.id;
+    get diagnostics n = row_count; res := res || 'T2b ECHEC: forfait superieur accepte (' || n || ') | ';
+  exception when others then res := res || 'T2b OK forfait superieur refuse ' || sqlstate || ' | ';
+  end;
+  reset role;
+
+  -- T3 : employé Cuisine → se nommer Administrateur ; modifier un autre employé
+  perform set_config('request.jwt.claims', json_build_object('sub', c.user_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    update staff set role = 'Administrateur' where id = c.id; get diagnostics n = row_count;
+    res := res || case when n = 0 then 'T3 OK 0 ligne (non autorise) | ' else 'T3 ECHEC: promotion acceptee | ' end;
+  exception when others then res := res || 'T3 OK refuse ' || sqlstate || ' | ';
+  end;
+  begin
+    update staff set permissions = '["orders","payments","staff","settings"]'::jsonb where id = c.id; get diagnostics n = row_count;
+    res := res || case when n = 0 then 'T3b OK permissions propres 0 ligne | ' else 'T3b ECHEC | ' end;
+  exception when others then res := res || 'T3b OK refuse ' || sqlstate || ' | ';
+  end;
+  begin
+    update staff set role = 'Cuisine' where id = s_auth; get diagnostics n = row_count;
+    res := res || case when n = 0 then 'T3c OK autre employe 0 ligne | ' else 'T3c ECHEC | ' end;
+  exception when others then res := res || 'T3c OK refuse ' || sqlstate || ' | ';
+  end;
+
+  -- T4 / T5 : employé Cuisine → liens Wave et Orange Money
+  begin
+    update restaurants set payment_toggles = coalesce(payment_toggles, '{}'::jsonb) || '{"wave_link":"https://pay.wave.com/m/audit"}'::jsonb where id = c.restaurant_id;
+    get diagnostics n = row_count; res := res || 'T4 ECHEC: Wave modifie (' || n || ') | ';
+  exception when others then res := res || 'T4 OK Wave refuse ' || sqlstate || ' | ';
+  end;
+  begin
+    update restaurants set payment_toggles = coalesce(payment_toggles, '{}'::jsonb) || '{"orange_money_link":"https://om.audit/x"}'::jsonb where id = c.restaurant_id;
+    get diagnostics n = row_count; res := res || 'T5 ECHEC: Orange Money modifie (' || n || ') | ';
+  exception when others then res := res || 'T5 OK Orange Money refuse ' || sqlstate || ' | ';
+  end;
+  -- T6a : ce que Cuisine a le droit de faire (statut de commande ; enregistrement général sans changer les paiements)
+  begin
+    update orders set status = status where restaurant_id = c.restaurant_id; get diagnostics n = row_count;
+    res := res || 'T6a OK commandes modifiables (' || n || ' lignes) | ';
+  exception when others then res := res || 'T6a ECHEC ' || sqlstate || ' | ';
+  end;
+  begin
+    update restaurants set name = name, payment_toggles = payment_toggles, address = address where id = c.restaurant_id; get diagnostics n = row_count;
+    res := res || 'T6b enregistrement general sans changement de paiement: ' || n || ' ligne | ';
+  exception when others then res := res || 'T6b ECHEC ' || sqlstate || ' ' || left(sqlerrm, 60) || ' | ';
+  end;
+  begin
+    update restaurants set order_notification_channel = 'email' where id = c.restaurant_id;
+    res := res || 'T6c ECHEC canal de reception modifie par Cuisine | ';
+  exception when others then res := res || 'T6c OK canal reception refuse a Cuisine ' || sqlstate || ' | ';
+  end;
+  reset role;
+
+  -- T6d : employé autorisé (section payments) → lien Wave
+  perform set_config('request.jwt.claims', json_build_object('sub', u_auth, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    update restaurants set payment_toggles = coalesce(payment_toggles, '{}'::jsonb) || '{"wave_link":"https://pay.wave.com/m/audit-ok"}'::jsonb where id = c.restaurant_id;
+    get diagnostics n = row_count; res := res || 'T6d employe autorise Wave: ' || n || ' ligne | ';
+  exception when others then res := res || 'T6d ECHEC ' || sqlstate || ' ' || left(sqlerrm, 60) || ' | ';
+  end;
+  reset role;
+
+  -- Administrateur (employé) : paiements autorisés ; nommer un administrateur refusé
+  if adm.id is not null then
+    perform set_config('request.jwt.claims', json_build_object('sub', adm.user_id, 'role', 'authenticated')::text, true);
+    set local role authenticated;
+    begin
+      update restaurants set payment_toggles = coalesce(payment_toggles, '{}'::jsonb) || '{"wave_link":"https://pay.wave.com/m/admin"}'::jsonb where id = adm.restaurant_id;
+      get diagnostics n = row_count; res := res || 'T6e administrateur Wave: ' || n || ' ligne | ';
+    exception when others then res := res || 'T6e ECHEC ' || sqlstate || ' | ';
+    end;
+    begin
+      update staff set role = 'Administrateur' where id = s_auth and restaurant_id = adm.restaurant_id; get diagnostics n = row_count;
+      res := res || case when n = 0 then 'T6f nommer admin: 0 ligne (autre restaurant) | ' else 'T6f ECHEC admin a nomme un admin | ' end;
+    exception when others then res := res || 'T6f OK seul le proprietaire nomme un admin ' || sqlstate || ' | ';
+    end;
+    reset role;
+  end if;
+
+  -- T7 : propriétaire du restaurant de l'employé → paiements, réception, personnel
+  perform set_config('request.jwt.claims', json_build_object('sub', c.resto_owner, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    update restaurants set payment_toggles = coalesce(payment_toggles, '{}'::jsonb) || '{"orange_money_link":"https://om.audit/proprio"}'::jsonb,
+      order_notification_channel = order_notification_channel, phone = phone where id = c.restaurant_id;
+    get diagnostics n = row_count; res := res || 'T7a proprietaire paiements: ' || n || ' ligne | ';
+  exception when others then res := res || 'T7a ECHEC ' || sqlstate || ' ' || left(sqlerrm, 60) || ' | ';
+  end;
+  begin
+    update staff set role = 'Gestionnaire', permissions = '["products","inventory"]'::jsonb where id = s_auth; get diagnostics n = row_count;
+    res := res || 'T7b proprietaire modifie un employe: ' || n || ' | ';
+    update staff set role = 'Administrateur' where id = s_auth; get diagnostics n = row_count;
+    res := res || 'T7c proprietaire nomme un admin: ' || n || ' | ';
+    delete from staff where id = s_auth; get diagnostics n = row_count;
+    res := res || 'T7d proprietaire supprime un employe: ' || n || ' | ';
+  exception when others then res := res || 'T7bcd ECHEC ' || sqlstate || ' ' || left(sqlerrm, 80) || ' | ';
+  end;
+  reset role;
+
+  -- T8 : PayTech — finalisation contrôlée (ce qu'appelle paytech-webhook après signature vérifiée)
+  insert into payments (restaurant_id, ref_command, amount, billing_cycle, status, plan)
+    values (a.id, 'starter_auditannule_' || substr(md5(random()::text), 1, 10), 3000, 'monthly', 'pending', 'starter')
+    returning ref_command into pay;
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    perform tr_finalize_subscription_payment(pay.ref_command, 3000);
+    res := res || 'T8a ECHEC: un utilisateur peut confirmer un paiement | ';
+  exception when others then res := res || 'T8a OK utilisateur ne peut pas confirmer ' || sqlstate || ' | ';
+  end;
+  reset role;
+  set local role service_role;
+  begin
+    v := tr_finalize_subscription_payment(pay.ref_command, 2999);
+    res := res || 'T8b ECHEC mauvais montant accepte | ';
+  exception when others then res := res || 'T8b OK mauvais montant refuse (' || left(sqlerrm, 30) || ') | ';
+  end;
+  v := tr_finalize_subscription_payment(pay.ref_command, 3000);
+  res := res || 'T8c paiement confirme: deja=' || (v->>'already_confirmed') || ' plan=' || (v->>'plan')
+     || ' prolongation_jours=' || round(extract(epoch from ((v->>'current_period_end')::timestamptz - a.current_period_end)) / 86400) || ' | ';
+  v := tr_finalize_subscription_payment(pay.ref_command, 3000);
+  res := res || 'T8d second IPN: deja_confirme=' || (v->>'already_confirmed') || ' | ';
+  reset role;
+
+  -- Non-régression : vitrine (anon), commande publique, enregistrement du propriétaire
+  set local role anon;
+  select count(*) into n from restaurants where slug = 'pape-diop-2';
+  res := res || 'R1 vitrine anon: ' || n || ' | ';
+  begin
+    select to_jsonb(o) into v from save_public_order_idem(a.id, jsonb_build_object('id', 'local-audit', 'num', '1', 'client', 'Audit', 'phone', '+221700000000',
+      'type', 'À emporter', 'orderType', 'pickup', 'items', jsonb_build_array(jsonb_build_object('productId', '9ff67597-333b-4b88-b31c-2b31a703aba2', 'name', 'café touba', 'price', 500, 'qty', 1)),
+      'subtotal', 500, 'deliveryFee', 0, 'total', 500, 'pay', 'cash', 'status', 'new', 'restaurant_id', a.id), 'auditannule' || substr(md5(random()::text), 1, 20)) o;
+    res := res || 'R2 commande publique: num=' || coalesce(v->>'num', '?') || ' | ';
+  exception when others then res := res || 'R2 ECHEC ' || sqlstate || ' ' || left(sqlerrm, 60) || ' | ';
+  end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    update restaurants set name = name, phone = phone, payment_toggles = payment_toggles, is_published = is_published, hours = hours where id = a.id;
+    get diagnostics n = row_count; res := res || 'R3 enregistrement proprietaire: ' || n || ' | ';
+  exception when others then res := res || 'R3 ECHEC ' || sqlstate || ' | ';
+  end;
+  select count(*) into n from staff; res := res || 'R4 lecture personnel (proprietaire Pape Diop): ' || n || ' | ';
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', c.user_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  select count(*) into n from staff; res := res || 'R5 lecture personnel (Cuisine): ' || n || ' | ';
+  select count(*) into n from restaurant_order_whatsapp_recipients; res := res || 'R6 Cuisine lit destinataires WhatsApp: ' || n || ' | ';
+  begin
+    insert into restaurant_order_whatsapp_recipients (restaurant_id, phone, position, is_active) values (c.restaurant_id, '+221700000001', 3, true);
+    res := res || 'R7 ECHEC Cuisine ajoute un destinataire WhatsApp | ';
+  exception when others then res := res || 'R7 OK Cuisine ne peut pas rediriger les notifications ' || sqlstate || ' | ';
+  end;
+  reset role;
