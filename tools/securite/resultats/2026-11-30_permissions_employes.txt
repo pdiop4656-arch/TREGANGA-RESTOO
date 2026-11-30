@@ -1,0 +1,23 @@
+Audit isolation / permissions — base de production, 30/11 ~22:50 (transactions annulées).
+
+ISOLATION ENTRE RESTAURANTS (toutes les tables ayant restaurant_id ; profils anonyme, employé, propriétaire B)
+- Lecture d'un autre restaurant : seulement produits (15) et catégories (4) des vitrines PUBLIÉES (voulu : vitrine publique).
+- Modification d'un autre restaurant : 0 ligne sur toutes les tables, pour les trois profils.
+
+PERMISSIONS DES EMPLOYÉS — AVANT correctif (état actuel de la production)
+- Employé « Cuisine » (permissions orders, customers, variants) : 20 produits modifiables, paramètres du restaurant modifiables (FAILLE).
+
+PERMISSIONS — AVEC la migration 20261201_permissions_employes (test annulé)
+E[orders] produits (doit 0): 0
+E[orders] catégorie refusée
+E[orders] nom inchangé: ok (un enregistrement sans changement reste accepté)
+E[orders] horaires refusés: Vous n'avez pas la permission de modifier les paramètres du restaurant
+E[orders] couleur refusée
+E[orders] social (panneau): 1 (fermeture des panneaux non bloquée)
+E[orders] commandes: 181
+E[orders] lecture produits: 20
+E[products] produits: 20
+E[settings] horaires+couleur: 1
+Employé Administrateur produits: 20
+Propriétaire produits: 20 · paramètres: 1 · catégorie: ok
+Anonyme lecture produits publiés: 15

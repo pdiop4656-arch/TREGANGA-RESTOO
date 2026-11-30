@@ -1,0 +1,13 @@
+drop trigger if exists tr_garde_permissions_restaurant on public.restaurants;
+drop function if exists public.tr_garde_permissions_restaurant();
+drop policy if exists products_staff_read on public.products;
+drop policy if exists products_staff_insert on public.products;
+drop policy if exists products_staff_update on public.products;
+drop policy if exists products_staff_delete on public.products;
+create policy products_staff_write on public.products for all using (public.is_restaurant_staff(restaurant_id)) with check (public.is_restaurant_staff(restaurant_id));
+drop policy if exists categories_staff_read on public.categories;
+drop policy if exists categories_staff_insert on public.categories;
+drop policy if exists categories_staff_update on public.categories;
+drop policy if exists categories_staff_delete on public.categories;
+create policy categories_staff_write on public.categories for all using (public.is_restaurant_staff(restaurant_id)) with check (public.is_restaurant_staff(restaurant_id));
+drop function if exists public.tr_restaurant_peut_un(uuid, text[]);
