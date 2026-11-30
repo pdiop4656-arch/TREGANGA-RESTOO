@@ -86,26 +86,71 @@ async function trPaVue(){
 function trPaSelect(id, valeur, options){ return `<select id="${id}" class="tr-admin-select">${options.map(([v,l])=>`<option value="${v}" ${v===valeur?'selected':''}>${trPaE(l)}</option>`).join('')}</select>`; }
 function trPaCase(id, coche, libelle){ return `<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0"><input type="checkbox" id="${id}" ${coche?'checked':''}> ${trPaE(libelle)}</label>`; }
 const TR_PA_PORTEES = [['tous','Restaurants existants et nouveaux'],['existants','Restaurants existants seulement'],['nouveaux','Nouveaux restaurants seulement (réglages)']];
+const TR_PA_STATUT_CANAL = {actif:['Activé par le restaurant','good'], impose:['Imposé par TerangaResto','blue'], desactive_restaurant:['Désactivé par le restaurant',''], bloque_global:['Bloqué par TerangaResto','bad']};
+function trPaEtatGlobalCanal(k){
+  const e=k.effectif||{};
+  if(!k.disponible || k.etat_force==='desactive') return trPaChip('Bloqué pour toute la plateforme','bad');
+  if(k.etat_service==='maintenance') return trPaChip('En maintenance','warn');
+  if(k.etat_service==='panne') return trPaChip('Panne du fournisseur','bad');
+  if(!k.fournisseur_pret) return trPaChip('Fournisseur non prêt','warn');
+  if(k.etat_force==='active') return trPaChip('Imposé à tous les restaurants','blue');
+  return e.utilisable ? trPaChip('Disponible pour tous les restaurants','good') : trPaChip('Indisponible','bad');
+}
+function trPaServiceReelHtml(k){
+  const s=k.service_reel||{}, d=v=>v?trAdminDate(v):'—';
+  if(s.envoyes_7j==null) return `<p class="tr-admin-muted">${trPaE(s.source||'Aucun suivi d’envoi.')}</p>`;
+  const etat = (s.echecs_7j>0 && !s.envoyes_7j) ? trPaChip('Erreur à examiner','bad') : s.echecs_7j>0 ? trPaChip('Dégradé','warn') : s.envoyes_7j>0 ? trPaChip('Envois réussis','good') : trPaChip('Aucun envoi sur 7 jours','');
+  return `<p style="margin:0 0 6px">${etat}</p><div class="tr-admin-detail-grid">
+    <div class="tr-admin-detail-item"><span>Envoyés (7 j)</span><strong>${trPaE(s.envoyes_7j)}</strong></div>
+    <div class="tr-admin-detail-item"><span>Échecs (7 j)</span><strong>${trPaE(s.echecs_7j)}</strong></div>
+    ${s.ignores_7j!=null?`<div class="tr-admin-detail-item"><span>Non envoyés (canal non activé ou bloqué)</span><strong>${trPaE(s.ignores_7j)}</strong></div>`:''}
+    ${s.en_attente!=null?`<div class="tr-admin-detail-item"><span>En attente</span><strong>${trPaE(s.en_attente)}</strong></div>`:''}
+    <div class="tr-admin-detail-item"><span>Dernier envoi réussi</span><strong>${trPaE(d(s.dernier_envoi_reussi))}</strong></div>
+    ${s.derniere_erreur?`<div class="tr-admin-detail-item"><span>Dernière erreur</span><strong style="font-weight:500">${trPaE(s.derniere_erreur)}</strong></div>`:''}
+  </div><p class="tr-admin-muted" style="margin-top:4px">Source : ${trPaE(s.source)}.</p>`;
+}
 async function trPaCanaux(){
-  const r = trPa.reglages = await trPaRpc('tr_admin_pa_reglages');
-  const canaux = (r.canaux||[]).map(k=>{ const id='trPaC_'+k.canal, e=k.effectif||{};
+  const [r, det] = await Promise.all([trPaRpc('tr_admin_pa_reglages'), trPaRpc('tr_admin_pa_canaux_detail')]);
+  trPa.reglages = r; trPa.canauxDetail = det;
+  const total = det.restaurants_total||0;
+  const canaux = (det.canaux||[]).map(k=>{ const id='trPaC_'+k.canal, e=k.effectif||{}, c=k.compteurs||{};
+    const hist = (k.historique||[]).map(h=>`<tr><td>${trPaE(trAdminDate(h.le))}</td><td>${trPaE(h.par||'—')}</td><td>${h.avant?trPaE(`disponible ${h.avant.disponible?'oui':'non'} · défaut ${h.avant.actif_par_defaut?'oui':'non'} · forcé ${h.avant.etat_force||'—'}`):'—'}</td><td>${h.apres?trPaE(`disponible ${h.apres.disponible?'oui':'non'} · défaut ${h.apres.actif_par_defaut?'oui':'non'} · forcé ${h.apres.etat_force||'—'}`):'—'}</td></tr>`).join('');
     return trAdminPanel(k.libelle, `
-      <p style="margin-bottom:6px">${e.utilisable?trPaChip('Utilisable','good'):trPaChip('Inutilisable','bad')}</p>
-      <p class="tr-admin-muted">${trPaE(k.description||'')}</p>
-      <div class="tr-admin-detail-grid">
-        <div class="tr-admin-detail-item"><span>Restaurants qui l’utilisent</span><strong>${trPaE(k.restaurants_utilisant)}</strong></div>
-        <div class="tr-admin-detail-item"><span>Message affiché aux restaurants</span><strong style="font-weight:500">${trPaE(e.message||'— (canal utilisable)')}</strong></div>
+      <p style="margin-bottom:10px;display:flex;gap:6px;flex-wrap:wrap">${trPaEtatGlobalCanal(k)}${k.modifiable_par_restaurant&&k.etat_force==='aucun'?trPaChip('Choix libre des restaurants','good'):trPaChip('Choix verrouillé','warn')}</p>
+      <div class="tr-admin-grid tr-admin-grid-3" style="margin-bottom:10px">
+        ${trAdminStat('1 · Disponibilité globale', e.utilisable?'Oui':'Non', 'Décidée par l’administration')}
+        ${trAdminStat('2 · Nouveaux restaurants', k.nouveaux_restaurants_recevront?'Activé':'Désactivé', 'Réglage à la création du restaurant')}
+        ${trAdminStat('3 · Choix des restaurants', `${c.utilisent||0} / ${total}`, 'Restaurants qui l’utilisent')}
       </div>
-      ${trPaCase(id+'_dispo', k.disponible, 'Disponible sur la plateforme')}
-      ${trPaCase(id+'_defaut', k.actif_par_defaut, 'Activé par défaut pour les nouveaux restaurants')}
-      ${trPaCase(id+'_modif', k.modifiable_par_restaurant, 'Les restaurants peuvent modifier leur choix')}
+      <div class="tr-admin-detail-grid">
+        <div class="tr-admin-detail-item"><span>L’utilisent</span><strong>${trPaE(c.utilisent||0)}</strong></div>
+        <div class="tr-admin-detail-item"><span>Désactivé par le restaurant</span><strong>${trPaE(c.desactive_par_restaurant||0)}</strong></div>
+        <div class="tr-admin-detail-item"><span>Bloqués par TerangaResto</span><strong>${trPaE(c.bloques_globalement||0)}</strong></div>
+        ${c.choix_conserves_mais_bloques?`<div class="tr-admin-detail-item"><span>Choix conservé mais bloqué</span><strong>${trPaE(c.choix_conserves_mais_bloques)}</strong></div>`:''}
+        ${c.adresse_ou_numero_manquant?`<div class="tr-admin-detail-item"><span>Activé sans ${k.canal==='whatsapp'?'numéro':'adresse'}</span><strong>${trPaE(c.adresse_ou_numero_manquant)}</strong></div>`:''}
+        <div class="tr-admin-detail-item"><span>Message affiché aux restaurants</span><strong style="font-weight:500">${trPaE(e.message||'Aucun (canal utilisable)')}</strong></div>
+        <div class="tr-admin-detail-item"><span>Dernière modification</span><strong style="font-weight:500">${trPaE(k.maj_le?trAdminDate(k.maj_le):'—')}${k.maj_par?' · '+trPaE(k.maj_par):''}</strong></div>
+      </div>
+      <h3 style="font-size:13px;margin:14px 0 6px">État réel du service</h3>${trPaServiceReelHtml(k)}
+      <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:700;font-size:13px">Modifier les réglages de ${trPaE(k.libelle)}</summary>
+      ${trPaCase(id+'_dispo', k.disponible, '1 · Disponible pour toute la plateforme')}
+      ${trPaCase(id+'_defaut', k.actif_par_defaut, '2 · Activé automatiquement pour les nouveaux restaurants')}
+      ${trPaCase(id+'_modif', k.modifiable_par_restaurant, '3 · Chaque restaurant peut l’activer ou le désactiver')}
       ${trPaCase(id+'_pret', k.fournisseur_pret, 'Fournisseur connecté et prêt (testé)')}
-      <div class="tr-admin-filters" style="margin-top:8px"><label class="tr-admin-muted" style="margin:0">État forcé</label>${trPaSelect(id+'_force', k.etat_force, [['aucun','Aucun (choix du restaurant)'],['active','Toujours activé'],['desactive','Toujours désactivé']])}
+      <div class="tr-admin-filters" style="margin-top:8px"><label class="tr-admin-muted" style="margin:0">Verrouillage</label>${trPaSelect(id+'_force', k.etat_force, [['aucun','Aucun (choix du restaurant)'],['active','Imposé à tous'],['desactive','Bloqué pour tous']])}
         <label class="tr-admin-muted" style="margin:0">Service</label>${trPaSelect(id+'_service', k.etat_service, [['normal','Normal'],['maintenance','Maintenance'],['panne','Panne du fournisseur']])}
         <label class="tr-admin-muted" style="margin:0">Fournisseur</label><input id="${id}_fourn" class="tr-admin-input" value="${trPaE(k.fournisseur||'')}" maxlength="40" style="max-width:140px"></div>
-      <div class="tr-admin-filters"><label class="tr-admin-muted" style="margin:0">Appliquer à</label>${trPaSelect(id+'_portee','tous',TR_PA_PORTEES)}
-        <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trPaEnregistrerCanal('${k.canal}')">Enregistrer ${trPaE(k.libelle)}</button></div>`,
-      '« Réglage par défaut » ne concerne que les nouveaux restaurants ; « État forcé » s’impose à tous et la base refuse toute tentative de contournement.'); }).join('');
+      <div class="tr-admin-filters"><label class="tr-admin-muted" style="margin:0">Appliquer à</label>${trPaSelect(id+'_portee','nouveaux',TR_PA_PORTEES)}
+        <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trPaEnregistrerCanal('${k.canal}')">Enregistrer ${trPaE(k.libelle)}</button></div>
+      <p class="tr-admin-muted">« Nouveaux restaurants seulement » ne touche à aucun restaurant existant. « Restaurants existants » peut retirer ce canal aux restaurants qui l’ont activé si vous le bloquez : une confirmation détaillée est demandée.</p>
+      </details>
+      ${hist?`<details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">Historique des modifications (${(k.historique||[]).length})</summary><div class="tr-admin-table-wrap"><table><thead><tr><th>Date</th><th>Par</th><th>Avant</th><th>Après</th></tr></thead><tbody>${hist}</tbody></table></div></details>`:''}`,
+      'Trois réglages distincts : disponibilité pour toute la plateforme, activation par défaut des nouveaux restaurants, et choix individuel de chaque restaurant.'); }).join('');
+  const q = (trPa.canauxQ||'').toLowerCase();
+  const lignes = (det.restaurants||[]).filter(x=>!q || String(x.nom||'').toLowerCase().includes(q) || String(x.slug||'').includes(q) || String(x.email||'').toLowerCase().includes(q));
+  const choix = trAdminPanel('Choix de chaque restaurant', `<div class="tr-admin-filters"><input id="trPaCanQ" class="tr-admin-input" placeholder="Rechercher un restaurant ou une adresse" value="${trPaE(trPa.canauxQ||'')}" onkeydown="if(event.key==='Enter'){trPa.canauxQ=this.value;void trPaCharger(trAdminLoadToken);}"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPa.canauxQ=trPaVal('trPaCanQ');void trPaCharger(trAdminLoadToken)">Rechercher</button></div>
+    <div class="tr-admin-table-wrap"><table><thead><tr><th>Restaurant</th>${(det.canaux||[]).map(k=>`<th>${trPaE(k.libelle)}</th>`).join('')}<th>Adresse de réception</th><th>Dernier e-mail de commande</th></tr></thead><tbody>${lignes.map(x=>`<tr><td><strong>${trPaE(x.nom||'Sans nom')}</strong><div class="tr-admin-muted" style="margin:0">${trPaE(x.slug||'')}</div></td>${(det.canaux||[]).map(k=>{ const st=TR_PA_STATUT_CANAL[(x.statuts||{})[k.canal]]||['—','']; return `<td>${trPaChip(st[0],st[1])}</td>`; }).join('')}<td>${trPaE(x.email||'Adresse du propriétaire')}${x.email&&!x.email_verifie?'<div class="tr-admin-muted" style="margin:0">non vérifiée</div>':''}</td><td>${x.dernier_email?trPaE(trAdminDate(x.dernier_email.le)+' · '+({envoye:'envoyé',echec:'échec',ignore:'non envoyé'}[x.dernier_email.statut]||x.dernier_email.statut)):'—'}</td></tr>`).join('')||'<tr><td colspan="6">Aucun restaurant.</td></tr>'}</tbody></table></div>`,
+    'Lecture seule : chaque restaurant active ou désactive lui-même ses canaux dans Paramètres › Général. « Bloqué par TerangaResto » signifie que le canal est coupé pour toute la plateforme.');
   const fonctions = (r.fonctionnalites||[]).map(f=>{ const id='trPaF_'+f.cle, e=f.effectif||{};
     return `<tr><td><strong>${trPaE(f.libelle)}</strong><div class="tr-admin-muted" style="margin:2px 0 0">${trPaE(f.description)}</div><div style="font-size:11.5px;color:#9a5b12;margin-top:4px">Conséquence : ${trPaE(f.consequence)}</div></td>
       <td>${e.autorisee?(e.verrouillee?trPaChip('Verrouillée','warn'):trPaChip('Libre','good')):trPaChip('Désactivée','bad')}</td>
@@ -113,7 +158,7 @@ async function trPaCanaux(){
         ${trPaSelect(id+'_force', f.etat_force, [['aucun','Aucun forçage'],...(f.forcage_actif_possible?[['active','Toujours activée']]:[]),['desactive','Toujours désactivée']])}
         <textarea id="${id}_msg" class="tr-admin-input" rows="2" style="width:100%;margin-top:6px" placeholder="Message affiché si indisponible">${trPaE(f.message||'')}</textarea>
         <div class="tr-admin-filters" style="margin-top:6px">${trPaSelect(id+'_portee','tous',TR_PA_PORTEES)}<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPaEnregistrerFonction('${f.cle}')">Enregistrer</button></div></td></tr>`; }).join('');
-  return canaux + trAdminPanel('Ajouter un canal', `<div class="tr-admin-filters"><input id="trPaNvCanal" class="tr-admin-input" placeholder="identifiant (ex. sms)" maxlength="30"><input id="trPaNvLib" class="tr-admin-input" placeholder="Libellé (ex. SMS)" maxlength="60"><input id="trPaNvDesc" class="tr-admin-input" placeholder="Description" maxlength="300" style="min-width:240px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPaAjouterCanal()">Ajouter (désactivé)</button></div>`, 'Un nouveau canal est créé désactivé : il ne sera proposé qu’une fois son fournisseur branché et testé.')
+  return canaux + choix + trAdminPanel('Ajouter un canal', `<div class="tr-admin-filters"><input id="trPaNvCanal" class="tr-admin-input" placeholder="identifiant (ex. sms)" maxlength="30"><input id="trPaNvLib" class="tr-admin-input" placeholder="Libellé (ex. SMS)" maxlength="60"><input id="trPaNvDesc" class="tr-admin-input" placeholder="Description" maxlength="300" style="min-width:240px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPaAjouterCanal()">Ajouter (désactivé)</button></div>`, 'Un nouveau canal est créé désactivé : il ne sera proposé qu’une fois son fournisseur branché et testé.')
     + trAdminPanel('Fonctionnalités de la plateforme', `<div class="tr-admin-table-wrap"><table><thead><tr><th>Fonctionnalité</th><th>État</th><th>Réglages</th></tr></thead><tbody>${fonctions}</tbody></table></div>`, 'Chaque réglage est contrôlé par la base (moyens de paiement, livraison, avis, domaines). Les commandes et les paiements ne sont jamais bloqués sans votre décision explicite.');
 }
 function trPaVal(id){ const el=document.getElementById(id); return el ? (el.type==='checkbox' ? el.checked : el.value) : undefined; }

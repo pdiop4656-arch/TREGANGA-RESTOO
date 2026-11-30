@@ -92,12 +92,9 @@ async function loadRestaurantCore(restaurantId, fastDashboard=false, deferCatalo
   RESTAURANT.orderNotificationEmail = r.order_notification_email || '';
   RESTAURANT.orderNotificationEmailVerified = !!r.order_notification_email_verified;
   RESTAURANT.orderNotificationEmailPending = r.order_notification_email_pending || '';
-  RESTAURANT.orderNotificationChannel = (()=>{
-    let locallyDisabled = false;
-    try{ locallyDisabled = localStorage.getItem('teranga_order_notification_none_' + String(r.id||'')) === '1'; }catch(e){}
-    if(locallyDisabled) return null;
-    return r.order_notification_channel === 'whatsapp' ? 'whatsapp' : 'email';
-  })();
+  // Choix enregistré par la base, sans valeur supposée : null = aucun canal activé par le restaurant
+  // (l'e-mail est désactivé par défaut et chaque restaurant décide lui-même de l'activer).
+  RESTAURANT.orderNotificationChannel = r.order_notification_channel === 'whatsapp' ? 'whatsapp' : r.order_notification_channel === 'email' ? 'email' : null;
   RESTAURANT.orderNotificationWhatsappRecipients = [];
   RESTAURANT.isPublished = !!r.is_published;
   RESTAURANT.heroTitle = r.hero_title || '';

@@ -1100,6 +1100,14 @@ function trCanalVerrouHtml(etat, actif){
   const texte = etat.message || (actif ? 'Ce canal est imposé par TerangaResto.' : 'Ce canal est indisponible pour le moment.');
   return `<div data-canal-verrou="${escapeAttr(etat.canal||'')}" style="display:flex;gap:8px;align-items:flex-start;margin-top:6px;padding:8px 10px;border-radius:9px;background:rgba(195,59,50,.07);border:1px solid rgba(195,59,50,.18);"><span aria-hidden="true" style="font-size:13px;line-height:1.3;">🔒</span><p style="font-size:11.5px;line-height:1.45;color:var(--ink-soft);">${escapeHtml(texte)}</p></div>`;
 }
+/* Distingue « désactivé par vous » de « bloqué par TerangaResto » (état décidé par la base). */
+function trCanalLibelleEtat(etat, actif){
+  const bloque = !!(etat && etat.utilisable === false);
+  if(actif && bloque) return 'Indisponible pour le moment — bloqué par TerangaResto (votre choix est conservé)';
+  if(actif) return etat && etat.etat_force === 'active' ? 'Canal actif — imposé par TerangaResto' : 'Canal actif';
+  if(bloque || (etat && etat.verrouille)) return 'Bloqué par TerangaResto';
+  return 'Désactivé — vous pouvez l’activer';
+}
 function trBoutonCanalVerrouille(etat, actif, libelle){
   return `<button type="button" class="toggle ${actif?'on':''}" role="switch" aria-checked="${actif?'true':'false'}" aria-disabled="true" disabled data-canal-verrouille="1" aria-label="${escapeAttr(libelle)} : réglage verrouillé par TerangaResto" title="${escapeAttr(etat.message||'Réglage verrouillé par TerangaResto')}" style="opacity:.45;cursor:not-allowed;"><span class="dot"></span></button>`;
 }
@@ -1180,7 +1188,7 @@ function orderNotificationSettingsHtml(){
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;cursor:${(!RESTAURANT.orderNotificationWhatsappRecipients?.length)?'pointer':'default'};" onclick="handleOrderWhatsappRowClick(event)">
         <div style="display:flex;align-items:center;gap:10px;min-width:0;">
           <img src="${ORDER_WHATSAPP_LOGO}" alt="WhatsApp" style="width:26px;height:26px;object-fit:contain;border-radius:7px;flex:0 0 26px;">
-          <div style="min-width:0;"><p style="font-size:13px;font-weight:700;">WhatsApp</p><p style="font-size:11px;color:var(--ink-faint);">${waActive?'Canal actif':'Canal désactivé'}</p>${waActive && !RESTAURANT.orderNotificationWhatsappRecipients?.length ? `<p style="font-size:11px;color:#c33b32;margin-top:3px;">Aucun numéro WhatsApp de réception n’est configuré.</p>` : ''}</div>
+          <div style="min-width:0;"><p style="font-size:13px;font-weight:700;">WhatsApp</p><p style="font-size:11px;color:var(--ink-faint);">${trCanalLibelleEtat(waEtat, waActive)}</p>${waActive && !RESTAURANT.orderNotificationWhatsappRecipients?.length ? `<p style="font-size:11px;color:#c33b32;margin-top:3px;">Aucun numéro WhatsApp de réception n’est configuré.</p>` : ''}</div>
         </div>
         ${waVerrou ? trBoutonCanalVerrouille(waEtat, waActive, 'WhatsApp') : `<button type="button" class="toggle ${waActive?'on':''}" role="switch" aria-checked="${waActive?'true':'false'}" aria-label="Activer ou désactiver WhatsApp" onclick="event.stopPropagation();${waActive?'openOrderNotificationDisableConfirm(\'whatsapp\')':'setOrderNotificationChannel(\'whatsapp\')'}"><span class="dot"></span></button>`}
       </div>
@@ -1192,7 +1200,7 @@ function orderNotificationSettingsHtml(){
       <div style="border-top:1px solid var(--cream-line);display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0 0;cursor:${gmailActive?'pointer':'default'};" onclick="toggleOrderNotificationGmailDetails(event)">
         <div style="display:flex;align-items:center;gap:10px;min-width:0;">
           <img src="${ORDER_GMAIL_LOGO}" alt="Gmail" style="width:26px;height:26px;object-fit:contain;border-radius:7px;flex:0 0 26px;">
-          <div><p style="font-size:13px;font-weight:700;">Gmail</p><p style="font-size:11px;color:var(--ink-faint);">${gmailActive?'Canal actif':'Canal désactivé'}</p></div>
+          <div><p style="font-size:13px;font-weight:700;">Gmail</p><p style="font-size:11px;color:var(--ink-faint);">${trCanalLibelleEtat(gmailEtat, gmailActive)}</p></div>
         </div>
         ${gmailVerrou ? trBoutonCanalVerrouille(gmailEtat, gmailActive, 'Gmail') : `<button type="button" class="toggle ${gmailActive?'on':''}" role="switch" aria-checked="${gmailActive?'true':'false'}" aria-label="Activer ou désactiver Gmail" onclick="event.stopPropagation();${gmailActive?'openOrderNotificationDisableConfirm(\'email\')':'setOrderNotificationChannel(\'email\')'}"><span class="dot"></span></button>`}
       </div>
