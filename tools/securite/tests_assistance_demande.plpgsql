@@ -1,0 +1,116 @@
+  select user_id into id_tmp from tr_admins_plateforme order by ajoute_le limit 1;
+  -- Trois restaurants réels dont le propriétaire n'est pas administrateur de la plateforme, avec des produits
+  select array_agg(id) into ids from (select r.id from restaurants r where r.owner_id not in (select user_id from tr_admins_plateforme)
+     and exists (select 1 from products p where p.restaurant_id = r.id) order by r.created_at desc limit 3) x;
+  select * into a from restaurants where id = ids[1];
+  select * into adm from restaurants where id = ids[2];
+  select * into c from restaurants where id = ids[3];
+  select id, price into pay from products where restaurant_id = a.id order by created_at limit 1;
+  select id into s_auth from products where restaurant_id = adm.id order by created_at limit 1;
+  -- I1 : aucun restaurant ne voit l'assistance tant que rien ne lui est adressé
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true); set local role authenticated;
+  res := res || 'I1 A avant demande visible=' || (tr_assistance_etat(a.id)->>'visible') || ' | '; reset role;
+  -- I2 : un restaurant ne peut pas créer de demande lui-même
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true); set local role authenticated;
+  begin perform tr_admin_assistance_demander(a.id, 'Je veux de l aide', '', '', array['catalogue'], 60); res := res || 'I2 ECHEC restaurant cree demande | ';
+  exception when others then res := res || 'I2 restaurant ne peut pas creer de demande ' || sqlstate || ' | '; end;
+  begin perform tr_assistance_accorder(a.id, 30, 'lecture', null, null); res := res || 'I2b ECHEC ancienne autorisation | ';
+  exception when others then res := res || 'I2b ancienne autorisation supprimee | '; end;
+  reset role;
+  -- I3 : l'administrateur adresse une demande à A seulement
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true); set local role authenticated;
+  v := tr_admin_assistance_demander(a.id, 'Modifier les prix de la carte', 'Le restaurant ne trouve pas la page des prix', 'Modification catalogue', array['catalogue','commandes'], 60);
+  u_new := (v->'demande'->>'id')::uuid;
+  -- I4 : avant l'accord, l'administrateur ne voit RIEN de A (RLS)
+  select count(*) into n from orders where restaurant_id = a.id;
+  select count(*) into k from staff where restaurant_id = a.id;
+  res := res || 'I4 avant accord: commandes A visibles=' || n || ' personnel=' || k || ' | ';
+  begin j := tr_assistance_session(u_new, false); res := res || 'I4b session avant accord valide=' || (j->>'valide') || ' | '; end;
+  reset role;
+  -- I5 : isolation — A voit la demande, B et C ne voient rien
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true); set local role authenticated;
+  j := tr_assistance_etat(a.id); res := res || 'I5 A visible=' || (j->>'visible') || ' statut=' || (j->'demande'->>'statut') || ' | '; reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', adm.owner_id, 'role', 'authenticated')::text, true); set local role authenticated;
+  res := res || 'I5 B visible=' || (tr_assistance_etat(adm.id)->>'visible') || ' | ';
+  begin perform tr_assistance_repondre(u_new, true); res := res || 'I6 ECHEC B accepte la demande de A | ';
+  exception when others then res := res || 'I6 B ne peut pas accepter la demande de A ' || sqlstate || ' | '; end;
+  begin res := res || 'I6b B lit la demande de A visible=' || (tr_assistance_etat(a.id)->>'visible') || ' | '; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', c.owner_id, 'role', 'authenticated')::text, true); set local role authenticated;
+  res := res || 'I5 C visible=' || (tr_assistance_etat(c.id)->>'visible') || ' | '; reset role;
+  -- I7 : l'administrateur ne peut pas accepter à la place du restaurant
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true); set local role authenticated;
+  begin perform tr_assistance_repondre(u_new, true); res := res || 'I7 ECHEC admin accepte lui-meme | ';
+  exception when others then res := res || 'I7 admin ne peut pas accepter ' || sqlstate || ' | '; end;
+  reset role;
+  -- I8 : A accepte
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true); set local role authenticated;
+  j := tr_assistance_repondre(u_new, true); res := res || 'I8 A accepte statut=' || (j->>'statut') || ' | '; reset role;
+  -- I9 : l'administrateur ouvre le vrai gestionnaire de A : lecture complète par les règles normales
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true); set local role authenticated;
+  j := tr_assistance_session(u_new, true);
+  select count(*) into n from orders where restaurant_id = a.id; select count(*) into k from products where restaurant_id = a.id;
+  res := res || 'I9 session valide=' || (j->>'valide') || ' commandes A=' || n || ' produits A=' || k || ' personnel A=' || (select count(*) from staff where restaurant_id = a.id) || ' | ';
+  -- I10 : modification réelle d'un produit de A (périmètre catalogue) puis d'une commande (périmètre commandes)
+  update products set price = 4321 where id = pay.id; get diagnostics n = row_count;
+  res := res || 'I10 prix produit A modifie=' || n || ' nouveau=' || (select price from products where id = pay.id) || ' | ';
+  update orders set status = status where id = (select id from orders where restaurant_id = a.id limit 1); get diagnostics n = row_count;
+  res := res || 'I10b commande A mise a jour=' || n || ' | ';
+  -- I11 : hors périmètre accordé : paramètres et paiements refusés
+  begin update restaurants set address = 'Adresse assistance' where id = a.id; res := res || 'I11 ECHEC parametres hors perimetre | ';
+  exception when others then res := res || 'I11 parametres hors perimetre refuses | '; end;
+  begin update restaurants set payment_toggles = jsonb_set(coalesce(payment_toggles,'{}'),'{wave_link}','"https://x"') where id = a.id; res := res || 'I11b ECHEC paiements | ';
+  exception when others then res := res || 'I11b paiements refuses | '; end;
+  -- I12 : isolation pendant l'assistance : B et C restent inaccessibles
+  select count(*) into n from orders where restaurant_id in (adm.id, c.id);
+  update products set price = 1 where id = s_auth; get diagnostics k = row_count;
+  res := res || 'I12 commandes B+C visibles=' || n || ' produit B modifiable=' || k || ' | ';
+  reset role;
+  -- I13 : journal avant/après
+  select count(*) into n from tr_actions_assistance where acces_id = u_new and action = 'update:products' and (avant->>'price') is not null and (apres->>'price') = '4321';
+  res := res || 'I13 journal avant/apres prix=' || n || ' refus_journalises=' || (select count(*) from tr_actions_assistance where acces_id = u_new and resultat = 'refuse') || ' | ';
+  -- I14 : le restaurant voit le journal et révoque immédiatement
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true); set local role authenticated;
+  j := tr_assistance_etat(a.id); res := res || 'I14 A voit statut=' || (j->'demande'->>'statut') || ' journal=' || jsonb_array_length(j->'journal') || ' | ';
+  perform tr_assistance_revoquer(a.id); reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true); set local role authenticated;
+  select count(*) into n from orders where restaurant_id = a.id;
+  res := res || 'I15 apres revocation: commandes A visibles=' || n || ' session valide=' || (tr_assistance_session(u_new, false)->>'valide') || ' | ';
+  -- I16 : refus
+  v := tr_admin_assistance_demander(adm.id, 'Verifier les horaires', '', 'Lecture', '{}', 30); id_tmp := (v->'demande'->>'id')::uuid;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', adm.owner_id, 'role', 'authenticated')::text, true); set local role authenticated;
+  j := tr_assistance_repondre(id_tmp, false); reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', (select user_id from tr_admins_plateforme order by ajoute_le limit 1), 'role', 'authenticated')::text, true); set local role authenticated;
+  select count(*) into n from orders where restaurant_id = adm.id;
+  res := res || 'I16 B refuse: statut=' || (j->>'statut') || ' commandes B visibles=' || n || ' session=' || (tr_assistance_session(id_tmp, false)->>'valide') || ' | ';
+  -- I17 : lecture seule acceptée puis expiration
+  v := tr_admin_assistance_demander(c.id, 'Consulter la configuration', '', 'Lecture', '{}', 30); id_tmp := (v->'demande'->>'id')::uuid;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', c.owner_id, 'role', 'authenticated')::text, true); set local role authenticated;
+  perform tr_assistance_repondre(id_tmp, true); reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', (select user_id from tr_admins_plateforme order by ajoute_le limit 1), 'role', 'authenticated')::text, true); set local role authenticated;
+  select count(*) into n from products where restaurant_id = c.id;
+  begin update products set price = price where restaurant_id = c.id; res := res || 'I17 ECHEC ecriture en lecture seule | ';
+  exception when others then res := res || 'I17 lecture seule: produits C visibles=' || n || ', ecriture refusee | '; end;
+  reset role;
+  update tr_acces_assistance set expire_le = now() - interval '1 minute' where id = id_tmp;
+  perform set_config('request.jwt.claims', json_build_object('sub', (select user_id from tr_admins_plateforme order by ajoute_le limit 1), 'role', 'authenticated')::text, true); set local role authenticated;
+  select count(*) into n from orders where restaurant_id = c.id;
+  res := res || 'I18 apres expiration: commandes C visibles=' || n || ' session=' || (tr_assistance_session(id_tmp, false)->>'valide') || ' | ';
+  reset role;
+  -- I19 : demande en attente expirée (48 h) : plus acceptable
+  update tr_acces_assistance set statut = 'en_attente', demande_expire_le = now() - interval '1 minute', expire_le = null where id = id_tmp;
+  perform set_config('request.jwt.claims', json_build_object('sub', c.owner_id, 'role', 'authenticated')::text, true); set local role authenticated;
+  begin perform tr_assistance_repondre(id_tmp, true); res := res || 'I19 ECHEC demande expiree acceptee | ';
+  exception when others then res := res || 'I19 demande expiree non acceptable | '; end;
+  reset role;
+  -- I20 : le propriétaire travaille normalement (aucun effet de l'assistance sur son propre accès)
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true); set local role authenticated;
+  update products set price = price where id = pay.id; get diagnostics n = row_count;
+  res := res || 'I20 proprietaire A modifie son produit=' || n || ' journal_assistance_ajoute=' || (select count(*) from tr_actions_assistance where action = 'update:products' and admin_id = a.owner_id) || ' | ';
+  reset role;
+  set local role anon;
+  select count(*) into n from products where restaurant_id = a.id;
+  res := res || 'I21 vitrine anonyme produits A=' || n || ' | ';
+  reset role;
