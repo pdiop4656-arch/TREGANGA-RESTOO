@@ -1,0 +1,5 @@
+Banc complet : tools/securite/blocs/bloc_complet.sql (commit 885353f) — 7 migrations (159 instructions) + 6 séries de tests,
+base réelle, transaction ENTIÈREMENT ANNULÉE, 30/11/2026 ~17:55 UTC.
+Tous les tests passent. P7c/P7d répondent « Restaurant introuvable » dans ce banc enchaîné (l'adresse du restaurant de test a été
+modifiée plus tôt dans la même transaction par E2) ; exécutés seuls (bloc_p3.sql), ils donnent : commande Wave refusée, commande espèces acceptée.
+Résultats détaillés : voir le compte rendu de séance (T1–T8, R1–R7, E1–E7, P1–P8, J1–J3, M0–M11, S1–S12, A1–A12, D1–D3).
