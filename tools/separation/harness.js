@@ -123,6 +123,7 @@ if (SCEN==='unpublished'){ restaurant.is_published=false; }
   page.on('console', m => { if (m.type()==='error') log.console.push(m.text().slice(0,200)); });
   if (process.env.CPU){ const c=await ctx.newCDPSession(page); await c.send('Emulation.setCPUThrottlingRate',{rate:Number(process.env.CPU)}); }
   if (COV) await page.coverage.startJSCoverage({resetOnNavigation:false, reportAnonymousFunctions:true});
+  if (process.env.CSSCOV) await page.coverage.startCSSCoverage({resetOnNavigation:false});
   const host = {storefront:'https://demo.terangaresto.com/', 'storefront-mobile':'https://demo.terangaresto.com/', resto:'https://www.terangaresto.com/?resto=demo', custom:'https://shop.example.sn/', landing:'https://www.terangaresto.com/', 'landing-mobile':'https://www.terangaresto.com/', admin:'https://www.terangaresto.com/?admin=1', notfound:'https://www.terangaresto.com/?resto=inconnu', 'demo-vitrine':'https://treganga-restoo-abc123xyz-jawliner-senegal.vercel.app/?demo=vitrine&resto=chez-fatou-demo', 'demo-vitrine-mobile':'https://treganga-restoo-abc123xyz-jawliner-senegal.vercel.app/?demo=vitrine&resto=chez-fatou-demo', 'demo-gestionnaire':'https://treganga-restoo-abc123xyz-jawliner-senegal.vercel.app/?demo=gestionnaire', 'demo-gestionnaire-mobile':'https://treganga-restoo-abc123xyz-jawliner-senegal.vercel.app/?demo=gestionnaire', 'demo-admin':'https://treganga-restoo-abc123xyz-jawliner-senegal.vercel.app/?demo=admin&admin=1', 'garde-production':'https://www.terangaresto.com/?demo=gestionnaire', 'garde-alias-production':'https://treganga-restoo-jawliner-senegal.vercel.app/?demo=admin&admin=1', expired:'https://demo.terangaresto.com/', fallback:'https://demo.terangaresto.com/', 'fallback-admin':'https://www.terangaresto.com/', navigation:'https://demo.terangaresto.com/', unpublished:'https://demo.terangaresto.com/', dashboard:'https://www.terangaresto.com/', 'dashboard-mobile':'https://www.terangaresto.com/', 'dashboard-page':'https://www.terangaresto.com/?page=commandes', 'dashboard-resto':'https://www.terangaresto.com/?resto=demo', 'login-accueil':'https://www.terangaresto.com/', 'login-accueil-mobile':'https://www.terangaresto.com/'}[SCEN];
   const t0 = Date.now();
   await page.goto(host, {waitUntil:'load', timeout:60000});
@@ -188,6 +189,17 @@ if (SCEN==='unpublished'){ restaurant.is_published=false; }
     else { await step('pricingToggle', ()=>ev(()=>{ setView('pricing'); try{ setPricingPeriod('annual'); setPricingPeriod('monthly'); }catch(e){} })); await step('back', ()=>ev(()=>setView('landing'))); }
   } else if (SCEN.startsWith('dashboard')||SCEN.startsWith('demo-gestionnaire')){
     await step('render', async()=>{});
+    if (process.env.AI_TEST){ const etat=()=>page.evaluate(()=>({fab:!!document.getElementById('tgAiFloating'), fabExp:(document.getElementById('tgAiFloating')||{getAttribute:()=>null}).getAttribute('aria-expanded'), panel:!!document.getElementById('tgAiPanel'), panelTxt:((document.getElementById('tgAiPanel')||{}).innerText||'').slice(0,300), modules:[...document.scripts].filter(x=>/14-assistant-ia\.js/.test(x.src)).length, ai:!!(RESTAURANT&&RESTAURANT.aiEnabled)}));
+      const r={}; await new Promise(x=>setTimeout(x,700)); r.initial=await etat();
+      r.loadedBefore=log.requests? log.requests.filter(q=>/14-assistant-ia\.js/.test(q.url)).length : null;
+      if(!process.env.AI_TOGGLE_FIRST){
+      await page.click('#tgAiFloating').catch(e=>r.clickErr=String(e)); await new Promise(x=>setTimeout(x,1500)); r.apresClic=await etat();
+      await page.click('#tgAiFloating').catch(e=>r.clickErr2=String(e)); await new Promise(x=>setTimeout(x,500)); r.apresFermeture=await etat();
+      }
+      await page.evaluate(()=>{ setDashSection('settings'); settingsTab='Horaires & IA'; document.getElementById('settingsBody').innerHTML=settingsBodyHtml(); }).catch(e=>r.secErr=String(e)); await new Promise(x=>setTimeout(x,500));
+      await page.click('#tgAiSettingsToggle',{timeout:5000}).catch(e=>r.tErr=String(e)); await new Promise(x=>setTimeout(x,1200)); r.apresDesactivation=await etat();
+      await page.click('#tgAiSettingsToggle',{timeout:5000}).catch(e=>r.tErr2=String(e)); await new Promise(x=>setTimeout(x,1200)); r.apresReactivation=await etat();
+      log.ai=r; }
     if (process.env.UPLOAD_TEST){ log.upload = await page.evaluate(async()=>{ const c=document.createElement('canvas'); c.width=2400; c.height=1600; const x=c.getContext('2d'); for(let i=0;i<200;i++){x.fillStyle=`hsl(${i*7},60%,50%)`;x.fillRect((i*53)%2400,(i*31)%1600,240,180);} const src=c.toDataURL('image/png');
       const res={}; for(const k of ['produit','galerie','logo']){ res[k]=await trStoreUploadedImage(src,k); } return res; }).catch(e=>({err:String(e)})); }
     const secs = await page.evaluate(()=>typeof NAV_ITEMS!=='undefined'?NAV_ITEMS.map(x=>x[0]):[]).catch(()=>[]);
@@ -203,6 +215,7 @@ if (SCEN==='unpublished'){ restaurant.is_published=false; }
   log.finalView = await page.evaluate(()=>typeof state!=='undefined'?state.view:'?').catch(()=>'?');
   log.text = (await page.evaluate(()=>document.body.innerText).catch(()=>'')).replace(/\s+/g,' ').slice(0,4000);
   await page.screenshot({path: OUT.replace(/\.json$/,'.png'), fullPage:false});
+  if (process.env.CSSCOV){ const c=await page.coverage.stopCSSCoverage(); log.csscov=c.map(e=>({url:e.url.split('?')[0], taille:e.text.length, ranges:e.ranges})); }
   if (COV){ const cov = await page.coverage.stopJSCoverage();
     log.coverage = cov.map(e=>({url:e.url, source:e.source, functions:e.functions.filter(f=>f.ranges[0].count>0).map(f=>({name:f.functionName,start:f.ranges[0].startOffset,end:f.ranges[0].endOffset}))})); }
   log.supabaseRequests = log.requests.filter(r=>r.type==='supabase').length;

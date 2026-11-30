@@ -103,3 +103,11 @@ prévisualisation Vercel de ce projet et seulement avec `?demo=vitrine|gestionna
 - Transfert compressé (première visite, banc local) : vitrine 1 412 → 174 Ko (−88 %) ;
   accueil 1 265 → 345 Ko (−73 %, inscription comprise) ; administration 1 265 → 276 Ko (−79 %) ;
   tableau de bord 1 265 → 546 Ko (−57 %).
+- **Assistant IA au premier usage (30/11)** : le module `gestionnaire/14-assistant-ia.js`
+  (69 Ko bruts, 19 Ko compressés) n'est plus chargé à l'ouverture du tableau de bord. L'amorce
+  `gestionnaire/14-assistant-ia-amorce.js` affiche le même bouton flottant (mêmes conditions,
+  300 ms après le chargement) et charge le module au premier clic, à la première ouverture ou à la
+  première bascule dans Paramètres › Horaires & IA ; le module remplace ensuite l'amorce. Dans le
+  chargeur, l'entrée porte `"d":true` (différée). Tableau de bord : environ 19 Ko compressés de
+  moins à la première visite. Vérifié : 23 parcours identiques et sonde `AI_TEST` (bouton, ouverture,
+  fermeture, désactivation, réactivation, bascule avant tout chargement) identique à l'original.
