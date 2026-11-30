@@ -404,7 +404,7 @@ async function trPaRestaurants(){
   const g = await trPaRpc('tr_admin_restaurants_gestion', {p_page:s.page, p_recherche:s.q||null, p_statut:s.statut||null, p_formule:s.formule||null, p_tri:s.tri});
   const c = g.compteurs||{};
   const lignes = (g.lignes||[]).map(r=>`<tr><td><input type="checkbox" aria-label="Sélectionner ${trPaE(r.nom)}" ${s.selection.has(r.id)?'checked':''} onchange="trPaSelection('${r.id}', this.checked, ${trPaE(JSON.stringify(r.nom))})"></td>
-    <td><strong>${trPaE(r.nom)}</strong><div class="tr-admin-muted" style="margin:0;font-size:11px">${trPaE(r.id)}</div></td><td>${trPaE(r.proprietaire_nom||'—')}<div class="tr-admin-muted" style="margin:0;font-size:11px">${trPaE(r.proprietaire_email||'—')}</div></td>
+    <td><strong>${trPaE(r.nom)}</strong><div class="tr-admin-muted" style="margin:0;font-size:11px">${trPaE(r.id)}</div><button type="button" class="tr-admin-inline-link" onclick="trPaOuvrirFiche('${r.id}')">Fiche <span aria-hidden="true">→</span></button></td><td>${trPaE(r.proprietaire_nom||'—')}<div class="tr-admin-muted" style="margin:0;font-size:11px">${trPaE(r.proprietaire_email||'—')}</div></td>
     <td>${trPaE(trAdminDay(r.cree_le))}</td><td>${trAdminStatus(r.abonnement)}</td><td>${trPaE(trAdminPlanLabel(r.formule))}</td><td>${r.publie?trPaChip('Publié','good'):trPaChip('Non publié','')}</td>
     <td>${trPaE(r.domaine||r.slug||'—')}</td><td>${trPaE(r.produits)}</td><td>${trPaE(r.commandes)}</td><td>${trPaE(trAdminDay(r.derniere_activite))}</td></tr>`).join('');
   const pages = Math.max(1, Math.ceil((g.total_filtre||0)/(g.taille||25)));
@@ -418,8 +418,36 @@ async function trPaRestaurants(){
         <div style="margin-top:8px"><button type="button" class="tr-admin-btn tr-admin-btn-gold" ${s.selection.size?'':'disabled'} onclick="trPaSuppressionEtape1()">Supprimer définitivement</button> ${s.selection.size?`<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPa.rest.selection.clear();void trPaCharger(trAdminLoadToken)">Vider la sélection</button>`:''}</div></div>
       <div class="tr-admin-table-wrap"><table><thead><tr><th></th><th>Restaurant</th><th>Propriétaire</th><th>Création</th><th>Abonnement</th><th>Formule</th><th>Statut</th><th>Domaine / adresse</th><th>Produits</th><th>Commandes</th><th>Dernière activité</th></tr></thead><tbody>${lignes||'<tr><td colspan="11" class="tr-admin-empty">Aucun restaurant.</td></tr>'}</tbody></table></div>
       <div class="tr-admin-filters" style="margin-top:8px"><button type="button" class="tr-admin-btn tr-admin-btn-light" ${s.page<=1?'disabled':''} onclick="trPa.rest.page--;void trPaCharger(trAdminLoadToken)">←</button><span class="tr-admin-muted" style="margin:0">Page ${s.page} / ${pages} · ${g.total_filtre} résultat(s)</span><button type="button" class="tr-admin-btn tr-admin-btn-light" ${s.page>=pages?'disabled':''} onclick="trPa.rest.page++;void trPaCharger(trAdminLoadToken)">→</button></div>`)}
+    <div id="trPaFiche"></div>
     <div id="trPaSuppression"></div>
     ${trAdminPanel('Historique des suppressions', (g.historique||[]).length?`<div class="tr-admin-table-wrap"><table><thead><tr><th>Date</th><th>Administrateur</th><th>Demandés</th><th>Supprimés</th><th>Échecs</th><th>Statut</th></tr></thead><tbody>${g.historique.map(h=>`<tr><td>${trPaE(trAdminDate(h.le))}</td><td>${trPaE(h.admin)}</td><td>${trPaE(h.demandes)}</td><td>${trPaE(h.supprimes)}</td><td>${trPaE(h.echecs)}</td><td>${trPaE(h.statut)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="tr-admin-muted">Aucune suppression.</p>', 'Sans nom, e-mail ni donnée commerciale des restaurants supprimés.')}`;
+}
+async function trPaOuvrirFiche(id){
+  const el=document.getElementById('trPaFiche'); if(!el) return;
+  el.innerHTML='<div class="tr-admin-loading"><span class="tr-admin-spinner"></span><p>Chargement de la fiche…</p></div>';
+  try{
+    const f=await trPaRpc('tr_admin_restaurant_fiche', {p_id:id}), r=f.restaurant||{}, pr=f.proprietaire||{}, a=f.abonnement||{}, c=f.commandes||{}, ca=f.canaux||{}, d=v=>v?trAdminDate(v):'—';
+    const item=(k,v)=>`<div class="tr-admin-detail-item"><span>${trPaE(k)}</span><strong style="font-weight:600">${trPaE(v==null||v===''?'—':v)}</strong></div>`;
+    const table=(titre, cols, lignes)=>`<h3 style="font-size:13px;margin:14px 0 6px">${trPaE(titre)}</h3>${lignes.length?`<div class="tr-admin-table-wrap"><table><thead><tr>${cols.map(x=>`<th>${trPaE(x)}</th>`).join('')}</tr></thead><tbody>${lignes.map(l=>`<tr>${l.map(x=>`<td>${trPaE(x==null?'—':x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'<p class="tr-admin-muted">Aucun.</p>'}`;
+    el.innerHTML = trAdminPanel(`Fiche — ${r.nom||''}`, `<div class="tr-admin-filters"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="document.getElementById('trPaFiche').innerHTML=''">Fermer la fiche</button>
+        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPa.assistance.q=${trPaE(JSON.stringify(r.id))};trPaAller('assistance')">Demander un accès d’assistance</button></div>
+      <div class="tr-admin-detail-grid">${item('Identifiant', r.id)}${item('Adresse', r.slug)}${item('Créé le', d(r.cree_le))}${item('Vitrine', r.publie?'Publiée':'Non publiée')}${item('Ville', r.ville)}${item('Téléphone', r.telephone)}
+        ${item('Propriétaire', pr.email)}${item('E-mail confirmé', pr.confirme?'Oui':'Non')}${item('Dernière connexion', d(pr.derniere_connexion))}
+        ${item('Formule', trAdminPlanLabel(a.formule))}${item('Statut d’abonnement', ({active:'Actif',trialing:'Essai',expired:'Expiré',cancelled:'Annulé',pending_payment:'Paiement en attente'})[a.statut]||a.statut)}${item('Fin d’essai', d(a.fin_essai))}${item('Fin de période', d(a.fin_periode))}${item('Dernier renouvellement', d(a.dernier_renouvellement))}
+        ${item('Commandes (total)', c.total)}${item('Commandes (30 j)', c['30j'])}${item('Chiffre (30 j)', (Number(c.chiffre_30j)||0).toLocaleString('fr-FR')+' FCFA')}${item('Dernière commande', d(c.derniere))}
+        ${item('Produits', (f.catalogue||{}).produits)}${item('Catégories', (f.catalogue||{}).categories)}
+        ${item('Canal e-mail', (TR_PA_STATUT_CANAL[(ca.statuts||{}).email]||['—'])[0])}${item('Canal WhatsApp', (TR_PA_STATUT_CANAL[(ca.statuts||{}).whatsapp]||['—'])[0])}${item('Adresse de réception', ca.email||'Adresse du propriétaire')}
+        ${item('Paiements confirmés', `${(f.paiements||{}).confirmes||0} · ${(Number((f.paiements||{}).montant_total)||0).toLocaleString('fr-FR')} FCFA`)}</div>
+      ${table('Personnel', ['Nom','E-mail','Rôle','Statut'], (f.personnel||[]).map(x=>[x.nom,x.email,x.role,x.statut]))}
+      ${table('Derniers paiements', ['Date','Montant','Statut','Formule'], ((f.paiements||{}).derniers||[]).map(x=>[d(x.le),(Number(x.montant)||0).toLocaleString('fr-FR')+' FCFA',x.statut,x.formule]))}
+      ${table('Domaines', ['Domaine','Statut','Expire le'], (f.domaines||[]).map(x=>[x.domaine,x.statut,d(x.expire_le)]))}
+      ${table('Rappels d’abonnement', ['Type','Envoyé le'], (f.rappels||[]).map(x=>[x.type,d(x.envoye_le)]))}
+      ${table('Derniers e-mails de commande', ['Date','Résultat','Motif'], (ca.derniers_emails||[]).map(x=>[d(x.le),x.statut,x.motif]))}
+      ${table('Demandes d’assistance', ['Demandée le','Statut','Motif','Fin d’accès'], (f.assistance||[]).map(x=>[d(x.demande_le),(TR_PA_STATUTS_ASS[x.statut]||[x.statut])[0],x.motif,d(x.expire_le)]))}
+      ${table('Historique des interventions', ['Date','Action','Par'], (f.historique||[]).map(x=>[d(x.le),x.action,x.par]))}`,
+      'Données réelles lues par la base au moment de l’ouverture (lecture seule).');
+    el.scrollIntoView({behavior:'smooth', block:'start'});
+  }catch(error){ el.innerHTML = trPaErreurHtml(error); }
 }
 function trPaFiltrer(){ Object.assign(trPa.rest, {q:trPaVal('trPaRQ')||'', statut:trPaVal('trPaRStatut')||'', formule:trPaVal('trPaRFormule')||'', tri:trPaVal('trPaRTri')||'creation_desc', page:1}); void trPaCharger(trAdminLoadToken); }
 function trPaSelection(id, coche, nom){ if(coche) trPa.rest.selection.set(id, nom); else trPa.rest.selection.delete(id); void trPaCharger(trAdminLoadToken); }
