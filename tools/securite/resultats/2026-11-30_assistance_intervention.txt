@@ -1,0 +1,18 @@
+Test annulé (transaction rejetée en fin de bloc) — base de production, 30/11 ~21:05, migration 20261201_assistance_regles_canaux incluse.
+Restaurant A = restaurant réel ayant le plus de commandes ; B = un autre restaurant réel.
+A1 avant accord, modification admin (doit 0): 0
+A2 session valide: true
+A3 paramètres généraux: 1
+A4 activer e-mail pour le restaurant: 1
+A4b désactiver: 1
+A5 WhatsApp bloqué refusé: Le canal WhatsApp est temporairement indisponible. (avant correctif : l'administrateur pouvait le contourner)
+A6 identité (titre vitrine): ok
+A7 prix produit: 1
+A8 disponibilité produit: 1
+A9 nouvelle catégorie: ok
+A10 commande: 1
+A11 autre restaurant (doit 0): 0
+A12 produits autre restaurant (doit 0): 0
+A13 actions journalisées: 11
+A14 après révocation (doit 0): 0
+A15 session après révocation: false
