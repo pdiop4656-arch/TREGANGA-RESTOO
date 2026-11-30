@@ -373,7 +373,7 @@ returns boolean language sql stable security definer set search_path = public as
 $$$m56$;
   execute $m57$revoke all on function public.tr_fonction_valeur_imposee(text) from public, anon, authenticated$m57$;
   execute $m58$create or replace function public.tr_appliquer_parametres_restaurant()
-returns trigger language plpgsql security definer set search_path = public as $$
+returns trigger language plpgsql set search_path = public as $$
 declare
   navigateur boolean := current_user in ('anon', 'authenticated');
   e jsonb; cle text; imposee boolean; avant boolean; apres boolean;

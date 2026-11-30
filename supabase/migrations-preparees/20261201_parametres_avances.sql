@@ -247,8 +247,10 @@ revoke all on function public.tr_fonction_valeur_imposee(text) from public, anon
 -- 5. APPLICATION DANS LA BASE ---------------------------------------------------------------------
 -- 5a. Restaurants : canal et fonctionnalités. Nommé « zz_ » pour passer APRÈS les déclencheurs
 --     existants (ordre alphabétique), notamment trg_default_order_notification_channel.
+-- Exécutée avec les droits de l'appelant (PAS security definer) : current_user distingue ainsi un appel
+-- direct du navigateur (anon / authenticated) d'une fonction serveur (propriétaire postgres / service_role).
 create or replace function public.tr_appliquer_parametres_restaurant()
-returns trigger language plpgsql security definer set search_path = public as $$
+returns trigger language plpgsql set search_path = public as $$
 declare
   navigateur boolean := current_user in ('anon', 'authenticated');
   e jsonb; cle text; imposee boolean; avant boolean; apres boolean;
