@@ -7,6 +7,7 @@
 'use strict';
 
 const TR_PA_PAGES = [
+  {id:'pilotage', label:'Centre de pilotage'},
   {id:'vue', label:'Vue générale'},
   {id:'canaux', label:'Canaux et fonctionnalités'},
   {id:'messages', label:'Messages et notifications'},
@@ -29,7 +30,7 @@ const TR_PA_ETATS = {
   fonctionnel:['Fonctionnel','good'], degrade:['Dégradé','warn'], desactive_volontairement:['Désactivé volontairement','blue'],
   indisponible:['Indisponible','bad'], erreur_a_examiner:['Erreur à examiner','bad'], non_teste:['Non testé','warn'], non_verifiable_ici:['Non vérifiable ici','']
 };
-const trPa = {page:'vue', token:0, reglages:null, rest:{page:1, q:'', statut:'', formule:'', tri:'creation_desc', selection:new Map()},
+const trPa = {page:'pilotage', token:0, reglages:null, rest:{page:1, q:'', statut:'', formule:'', tri:'creation_desc', selection:new Map()},
   modeles:{liste:null, courant:null, mode:'visuel', type:''}, journal:{page:1, cat:'', q:''}, assistance:{q:''}};
 
 function trPaE(v){ return trAdminEscape(v==null?'':v); }
@@ -53,17 +54,60 @@ function trPaNav(){
   return `<nav class="tr-admin-filters" aria-label="Sous-rubriques des paramètres avancés" style="flex-wrap:wrap;gap:6px;margin-bottom:14px">${TR_PA_PAGES.map(p=>
     `<button type="button" class="tr-admin-btn ${trPa.page===p.id?'tr-admin-btn-gold':'tr-admin-btn-light'}" aria-current="${trPa.page===p.id?'page':'false'}" onclick="trPaAller('${p.id}')">${trPaE(p.label)}</button>`).join('')}</nav>`;
 }
-function trPaAller(page){ trPa.page = TR_PA_PAGES.some(p=>p.id===page) ? page : 'vue'; void trPaCharger(trAdminLoadToken); }
+function trPaAller(page){ trPa.page = TR_PA_PAGES.some(p=>p.id===page) ? page : 'pilotage'; void trPaCharger(trAdminLoadToken); }
 async function trPaCharger(token){
   const el = document.getElementById('trAdminContent'); if(!el) return;
   const t = ++trPa.token;
   el.innerHTML = trPaNav() + '<div class="tr-admin-loading"><span class="tr-admin-spinner"></span><p>Chargement des réglages vérifiés par le serveur…</p></div>';
   let corps;
-  try{ corps = await ({vue:trPaVue, canaux:trPaCanaux, messages:trPaMessages, modeles:trPaModeles, restaurants:trPaRestaurants,
+  try{ corps = await ({pilotage:trPaPilotage, vue:trPaVue, canaux:trPaCanaux, messages:trPaMessages, modeles:trPaModeles, restaurants:trPaRestaurants,
       assistance:trPaAssistance, collectifs:trPaCollectifs, journal:trPaJournal, diagnostics:trPaDiagnostics, sauvegardes:trPaSauvegardes}[trPa.page])(); }
   catch(error){ corps = trPaErreurHtml(error); }
   if(t !== trPa.token || (token && token !== trAdminLoadToken)) return;
   el.innerHTML = trPaNav() + corps;
+}
+
+/* 0. CENTRE DE PILOTAGE ------------------------------------------------------------------------------
+   Synthèse en lecture seule calculée par la base (tr_admin_pilotage) : chaque chiffre provient d'une table ou
+   d'une mesure réelle (restaurants, paiements, journaux d'envoi, tâches planifiées, contrôles de santé, journal). */
+const TR_PA_NIVEAUX = {important:['Important','bad'], attention:['À surveiller','warn'], info:['Information','blue']};
+function trPaTuile(titre, etat, lignes, rubrique){
+  return `<section class="tr-admin-panel" style="margin:0"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:8px"><h3 style="font-size:14px;margin:0">${trPaE(titre)}</h3>${etat}</div>
+    <dl style="margin:0;display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:12.5px">${lignes.filter(Boolean).map(([k,v])=>`<dt class="tr-admin-muted" style="margin:0">${trPaE(k)}</dt><dd style="margin:0;font-weight:700;text-align:right">${trPaE(v==null?'—':v)}</dd>`).join('')}</dl>
+    ${rubrique?`<button type="button" class="tr-admin-inline-link" style="margin-top:8px" onclick="trPaAller('${rubrique}')">Voir le détail <span aria-hidden="true">→</span></button>`:''}</section>`;
+}
+function trPaEtatTuile(ok, attention, texteOk, texteAtt, texteKo){ return ok ? trPaChip(texteOk||'Normal','good') : attention ? trPaChip(texteAtt||'À surveiller','warn') : trPaChip(texteKo||'À traiter','bad'); }
+async function trPaPilotage(){
+  const p = await trPaRpc('tr_admin_pilotage');
+  const d = v => v ? trAdminDate(v) : 'Jamais';
+  const iv = p.interventions||[];
+  const services = p.services||[], taches = p.taches||[], q = p.quotas||{}, a = p.abonnements||{}, pay = p.paiements||{}, n = p.notifications||{}, s = p.securite||{}, inh = p.inhabituel||{}, perf = p.performance||{}, sv = p.sauvegardes||{}, dom = p.domaines||{}, camp = p.campagnes||{};
+  const servKo = services.filter(x=>['erreur_a_examiner','indisponible'].includes(x.etat)), servDeg = services.filter(x=>['degrade','non_teste'].includes(x.etat));
+  const tachesKo = taches.filter(t=>t.echecs_24h>0), tachesInactives = taches.filter(t=>t.active===false);
+  const ec = n.emails_commande_7j||{}, wa = n.whatsapp_7j||{};
+  const pctBase = q.base_limite_octets ? Math.round(100*q.base_octets/q.base_limite_octets) : null, pctSto = q.stockage_limite_octets ? Math.round(100*q.stockage_octets/q.stockage_limite_octets) : null;
+  const sante = p.sante||{}, santeKo = (sante.services||[]).filter(x=>x.statut && x.statut!=='healthy');
+  const canaux = p.canaux||[];
+  const interventions = iv.length ? `<div style="display:flex;flex-direction:column;gap:8px">${iv.map(i=>{ const nv=TR_PA_NIVEAUX[i.niveau]||[i.niveau,'']; return `<div class="tr-admin-callout" style="display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin:0"><div><p style="margin:0 0 3px">${trPaChip(nv[0],nv[1])} <strong>${trPaE(i.titre)}</strong></p><p class="tr-admin-muted" style="margin:0">${trPaE(i.detail||'')}</p></div>${i.rubrique?`<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPaAller('${trPaE(i.rubrique)}')">Ouvrir</button>`:''}</div>`; }).join('')}</div>` : '<p class="tr-admin-muted">Aucune intervention requise d’après les mesures actuelles.</p>';
+  const tuiles = [
+    trPaTuile('Abonnements', trPaEtatTuile(!a.expirent_7j, true, 'Stable', `${a.expirent_7j} expire(nt) bientôt`), [['Restaurants', a.total], ['Abonnements actifs', a.actifs], ['Essais en cours', a.essais], ['Expirés', a.expires], ['Expirent sous 7 jours', a.expirent_7j], ['Vitrines publiées', a.publies]], 'restaurants'),
+    trPaTuile('Paiements PayTech', trPaEtatTuile(pay.confirmes_30j>0 && !pay.echecs_7j && !pay.en_attente_plus_1h, !pay.echecs_7j, 'Paiements confirmés', 'Aucun paiement récent', 'Échecs ou blocages'), [['Confirmés (30 j)', pay.confirmes_30j], ['Montant (30 j)', (Number(pay.montant_30j)||0).toLocaleString('fr-FR')+' FCFA'], ['Dernier paiement confirmé', d(pay.dernier_confirme)], ['En attente > 1 h', pay.en_attente_plus_1h], ['Échecs (7 j)', pay.echecs_7j]], 'diagnostics'),
+    trPaTuile('Notifications de commande', trPaEtatTuile(!ec.echecs && canaux.some(c=>c.utilisable&&c.utilisent>0), !ec.echecs, 'Fonctionnelles', 'Aucun restaurant abonné'), [...canaux.map(c=>[`${c.libelle} — ${c.utilisable?'disponible':'bloqué'}`, `${c.utilisent} restaurant(s)`]), ['E-mails envoyés (7 j)', ec.envoyes], ['E-mails en échec (7 j)', ec.echecs], ['WhatsApp en échec (7 j)', wa.echecs_7j]], 'canaux'),
+    trPaTuile('Intégrations', trPaEtatTuile(!servKo.length && !servDeg.length, !servKo.length, 'Toutes fonctionnelles', `${servDeg.length} à vérifier`, `${servKo.length} en erreur`), services.filter(x=>x.etat!=='non_verifiable_ici').map(x=>[x.service, (TR_PA_ETATS[x.etat]||[x.etat])[0]]), 'diagnostics'),
+    trPaTuile('Contrôles de santé', trPaEtatTuile(!santeKo.length && (p.incidents||[]).length===0, !(p.incidents||[]).length, 'Aucun incident', `${santeKo.length} service(s) à vérifier`, `${(p.incidents||[]).length} incident(s) ouvert(s)`), [['Dernière mesure', d(sante.derniere_mesure)], ['Services mesurés', (sante.services||[]).length], ['Non sains', santeKo.length], ['Incidents ouverts', (p.incidents||[]).length]], 'diagnostics'),
+    trPaTuile('Tâches automatiques', trPaEtatTuile(!tachesKo.length, false, 'Sans échec', '', `${tachesKo.length} en échec`), [['Tâches planifiées', taches.length], ['Désactivées', tachesInactives.length], ['En échec (24 h)', tachesKo.length], ...tachesKo.slice(0,3).map(t=>[t.tache, t.echecs_24h+' échec(s)'])], 'diagnostics'),
+    trPaTuile('Sécurité et accès', trPaEtatTuile(!s.assistances_actives, true, 'Aucun accès ouvert', `${s.assistances_actives} assistance(s) en cours`), [['Administrateurs', s.administrateurs], ['Assistances en cours', s.assistances_actives], ['Demandes en attente', s.assistances_en_attente], ['Actions sous assistance (7 j)', s.actions_assistance_7j], ['Actions sensibles (7 j)', s.actions_sensibles_7j], s.derniere_action_sensible?['Dernière', `${d(s.derniere_action_sensible.le)} · ${s.derniere_action_sensible.element}`]:null], 'journal'),
+    trPaTuile('Quotas', trPaEtatTuile((pctBase||0)<70 && (pctSto||0)<70, (pctBase||0)<85 && (pctSto||0)<85, 'Marge suffisante', 'Plus de 70 %', 'Plus de 85 %'), [['Base de données', `${trPaOctets(q.base_octets)} / ${trPaOctets(q.base_limite_octets)} (${pctBase??'—'} %)`], ['Stockage', `${trPaOctets(q.stockage_octets)} / ${trPaOctets(q.stockage_limite_octets)} (${pctSto??'—'} %)`], ['Historique des tâches', trPaOctets(q.historique_taches_octets)], ['E-mails collectifs envoyés aujourd’hui', (p.quota_mail&&p.quota_mail.aujourdhui)?p.quota_mail.aujourdhui.accepted_count:0]], 'diagnostics'),
+    trPaTuile('Sauvegardes', trPaEtatTuile(sv.derniere_declaree && sv.derniere_declaree.restauration_testee_le, (sv.points_de_restauration||[]).length>0, 'Restauration testée', 'Point interne seulement', 'Aucune sauvegarde'), [['Sauvegarde automatique Supabase', 'Non (offre gratuite)'], ['Dernière sauvegarde déclarée', sv.derniere_declaree?d(sv.derniere_declaree.le):'Aucune'], ['Restauration testée', sv.derniere_declaree&&sv.derniere_declaree.restauration_testee_le?d(sv.derniere_declaree.restauration_testee_le):'Jamais'], ['Points de restauration internes', (sv.points_de_restauration||[]).join(', ')||'Aucun']], 'sauvegardes'),
+    trPaTuile('Évènements inhabituels', trPaEtatTuile(!inh.restaurants_supprimes_7j, true, 'Rien d’inhabituel', 'Suppressions récentes'), [['Commandes (24 h)', inh.commandes_24h], ['Moyenne par jour (30 j)', inh.moyenne_jour_30j], ['Restaurants créés (24 h)', inh.restaurants_crees_24h], ['Restaurants supprimés (7 j)', inh.restaurants_supprimes_7j]], 'journal'),
+    trPaTuile('Performance et volumes', trPaChip('Mesuré','blue'), (perf.plus_grosses_tables||[]).map(t=>[t.table, trPaOctets(t.octets)]), 'diagnostics'),
+    trPaTuile('Fonctionnalités verrouillées', ((p.fonctionnalites_restreintes||[]).length+canaux.filter(c=>!c.utilisable).length)?trPaChip(((p.fonctionnalites_restreintes||[]).length+canaux.filter(c=>!c.utilisable).length)+' restreint(s)','warn'):trPaChip('Aucune','good'), [...(p.fonctionnalites_restreintes||[]).map(f=>[f.libelle, f.etat==='desactivee'?'Désactivée':'Verrouillée']), ...canaux.filter(c=>!c.utilisable).map(c=>['Canal '+c.libelle, 'Bloqué'])], 'canaux'),
+    trPaTuile('Domaines personnalisés', trPaEtatTuile(!dom.echecs_30j && !dom.paiement_en_attente_30j, !dom.echecs_30j, 'Normal', 'Paiements en attente', 'Échecs'), [['Domaines enregistrés', dom.enregistres], ['Paiements en attente (30 j)', dom.paiement_en_attente_30j], ['Échecs (30 j)', dom.echecs_30j], ['Expirent sous 30 jours', dom.expirent_30j]], null),
+    trPaTuile('Rappels et campagnes', trPaChip('Mesuré','blue'), [['Rappels d’abonnement (7 j)', n.rappels_abonnement_7j], ['Dernier rappel envoyé', d(n.dernier_rappel)], ['Campagnes non archivées en cours ou en pause', camp.en_cours], camp.derniere_campagne?['Dernière campagne', `${d(camp.derniere_campagne.le)} · ${camp.derniere_campagne.statut}`]:null], 'collectifs')
+  ];
+  return trAdminPanel('Interventions requises', interventions, `Déduites automatiquement des mesures — ${trAdminDate(p.mesure_le)}.`)
+    + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin-top:14px">${tuiles.join('')}</div>`
+    + `<p class="tr-admin-muted" style="margin-top:12px">Sources : restaurants, payments, domain_orders, tr_envois_email_commande, order_notification_deliveries, cron.job_run_details, tr_system_health_checks/incidents, tr_journal_plateforme, tr_sauvegardes. Vercel et les journaux des fonctions Edge ne sont pas lisibles depuis la base.</p>`;
 }
 
 /* 1. VUE GÉNÉRALE ------------------------------------------------------------------------------- */
