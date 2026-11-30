@@ -49,17 +49,17 @@
   res := res || 'S3 apercu: phrase="' || (j->>'phrase') || '" elements r1=' || (j->'restaurants'->0->'elements')::text || ' | ';
   -- S4 : la sélection ne peut pas être élargie après l'aperçu (3 au lieu de 2)
   begin perform tr_admin_supprimer_restaurants((j->>'jeton')::uuid, ids, j->>'phrase', true); res := res || 'S4 ECHEC selection elargie | ';
-  exception when others then res := res || 'S4 selection elargie refusee | '; end;
+  exception when others then res := res || 'S4 selection elargie refusee: ' || left(sqlerrm, 90) || ' | '; end;
   -- S5 : phrase incorrecte
   begin perform tr_admin_supprimer_restaurants((j->>'jeton')::uuid, ids[1:2], 'SUPPRIMER 3 RESTAURANTS', true); res := res || 'S5 ECHEC phrase | ';
-  exception when others then res := res || 'S5 phrase incorrecte refusee | '; end;
+  exception when others then res := res || 'S5 phrase incorrecte refusee: ' || left(sqlerrm, 90) || ' | '; end;
   reset role;
   -- S6 : session ancienne (identité non revérifiée)
   update auth.sessions set created_at = now() - interval '2 hours' where id = u_new;
   perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated', 'session_id', u_new)::text, true);
   set local role authenticated;
   begin perform tr_admin_supprimer_restaurants((j->>'jeton')::uuid, ids[1:2], j->>'phrase', true); res := res || 'S6 ECHEC sans reverification | ';
-  exception when others then res := res || 'S6 reverification exigee | '; end;
+  exception when others then res := res || 'S6 reverification exigee: ' || left(sqlerrm, 90) || ' | '; end;
   reset role;
   update auth.sessions set created_at = now() where id = u_new;
   -- S7 : suppression réelle (dans la transaction) des 2 restaurants confirmés
@@ -70,7 +70,7 @@
          || ' comptes=' || (select string_agg(x->>'compte_proprietaire', ',') from jsonb_array_elements(v->'resultats') x) || ' | ';
   -- S8 : jeton déjà utilisé
   begin perform tr_admin_supprimer_restaurants((j->>'jeton')::uuid, ids[1:2], j->>'phrase', true); res := res || 'S8 ECHEC rejeu | ';
-  exception when others then res := res || 'S8 rejeu refuse | '; end;
+  exception when others then res := res || 'S8 rejeu refuse: ' || left(sqlerrm, 90) || ' | '; end;
   reset role;
 
   -- S9 : plus aucune donnée des 2 restaurants supprimés ; le 3e est intact

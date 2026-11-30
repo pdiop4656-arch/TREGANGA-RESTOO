@@ -187,7 +187,7 @@ begin
   end if;
   -- Nouvelle vérification d'identité : la session doit avoir été ouverte il y a moins de 10 minutes.
   select s.created_at into session_cree from auth.sessions s
-   where s.id = nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'session_id' and s.user_id = auth.uid();
+   where s.id = (nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'session_id')::uuid and s.user_id = auth.uid();
   if session_cree is null or session_cree < now() - interval '10 minutes' then
     raise exception 'Vérification d''identité requise : reconnectez-vous (mot de passe) puis relancez la suppression.' using errcode = '42501';
   end if;
