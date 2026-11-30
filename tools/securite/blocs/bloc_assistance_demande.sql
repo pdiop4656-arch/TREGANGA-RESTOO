@@ -245,8 +245,14 @@ end $g$$m36$;
   res := res || 'MIGRATION APPLIQUEE (' || 37 || ' instructions) | ';
   select user_id into id_tmp from tr_admins_plateforme order by ajoute_le limit 1;
   -- Trois restaurants réels dont le propriétaire n'est pas administrateur de la plateforme, avec des produits
-  select array_agg(id) into ids from (select r.id from restaurants r where r.owner_id not in (select user_id from tr_admins_plateforme)
-     and exists (select 1 from products p where p.restaurant_id = r.id) order by r.created_at desc limit 3) x;
+  -- A : le restaurant (non administrateur) qui a le plus de commandes ; B et C : deux autres restaurants avec produits
+  select array_agg(id order by rang) into ids from (
+    (select r.id, 1 as rang from restaurants r where r.owner_id not in (select user_id from tr_admins_plateforme)
+       and exists (select 1 from products p where p.restaurant_id = r.id)
+       order by (select count(*) from orders o where o.restaurant_id = r.id) desc limit 1)
+    union all
+    (select r.id, 2 from restaurants r where r.owner_id not in (select user_id from tr_admins_plateforme)
+       and exists (select 1 from products p where p.restaurant_id = r.id) order by r.created_at desc limit 2)) x;
   select * into a from restaurants where id = ids[1];
   select * into adm from restaurants where id = ids[2];
   select * into c from restaurants where id = ids[3];
@@ -313,7 +319,7 @@ end $g$$m36$;
   reset role;
   -- I13 : journal avant/après
   select count(*) into n from tr_actions_assistance where acces_id = u_new and action = 'update:products' and (avant->>'price') is not null and (apres->>'price') = '4321';
-  res := res || 'I13 journal avant/apres prix=' || n || ' refus_journalises=' || (select count(*) from tr_actions_assistance where acces_id = u_new and resultat = 'refuse') || ' | ';
+  res := res || 'I13 journal avant/apres prix=' || n || ' commande_journalisee=' || (select count(*) from tr_actions_assistance where acces_id = u_new and action = 'update:orders') || ' | ';
   -- I14 : le restaurant voit le journal et révoque immédiatement
   perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true); set local role authenticated;
   j := tr_assistance_etat(a.id); res := res || 'I14 A voit statut=' || (j->'demande'->>'statut') || ' journal=' || jsonb_array_length(j->'journal') || ' | ';
