@@ -91,7 +91,7 @@ begin
     when 'orders' then 'commandes' when 'reviews' then 'commandes'
     when 'staff' then 'personnel'
     when 'restaurant_order_whatsapp_recipients' then 'parametres'
-    when 'restaurants' then case when tg_op = 'UPDATE' and new.payment_toggles is distinct from old.payment_toggles then 'paiements' else 'parametres' end
+    when 'restaurants' then case when tg_op = 'UPDATE' and (to_jsonb(new)->'payment_toggles') is distinct from (to_jsonb(old)->'payment_toggles') then 'paiements' else 'parametres' end
     else 'parametres' end;
   avant := case when tg_op in ('UPDATE', 'DELETE') then to_jsonb(old) - 'photo' - 'gallery_photos' - 'logo_data_url' - 'cover_data_url' end;
   apres := case when tg_op in ('UPDATE', 'INSERT') then to_jsonb(new) - 'photo' - 'gallery_photos' - 'logo_data_url' - 'cover_data_url' end;
