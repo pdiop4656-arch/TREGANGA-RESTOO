@@ -4,6 +4,7 @@
   select s.*, r.owner_id as resto_owner into c from staff s join restaurants r on r.id = s.restaurant_id
     where s.status = 'Actif' and s.user_id is not null and s.user_id <> r.owner_id limit 1;
   select id into s_auth from products where restaurant_id = adm.id order by created_at limit 1;
+  select array_agg(id) into u_new_ids from products where restaurant_id = adm.id;
   -- A1 : l'administrateur ne peut rien ouvrir sans autorisation
   perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true);
   set local role authenticated;
@@ -27,7 +28,7 @@
   set local role authenticated;
   v := tr_admin_assistance_ouvrir(ids[1]);
   res := res || 'A4 ouverture: restaurant=' || ((v->'restaurant'->>'id')::uuid = adm.id) || ' produits=' || jsonb_array_length(v->'produits')
-         || ' produits_autres_restaurants=' || (select count(*) from jsonb_array_elements(v->'produits') x where (x->>'id')::uuid not in (select id from products where restaurant_id = adm.id))
+         || ' produits_autres_restaurants=' || (select count(*) from jsonb_array_elements(v->'produits') x where not ((x->>'id')::uuid = any (u_new_ids)))
          || ' liens_paiement_visibles=' || ((v->'restaurant')::text like '%wave_link%') || ' | ';
   -- A5 : modification refusée en lecture seule
   begin perform tr_admin_assistance_modifier(ids[1], 'produits', s_auth, '{"prix": 1}'); res := res || 'A5 ECHEC modif en lecture | ';

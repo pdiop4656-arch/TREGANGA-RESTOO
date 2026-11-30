@@ -1,5 +1,5 @@
 do $banc$
-declare res text := ''; n int; ok boolean; v jsonb; pay record; a record; c record; u_new uuid; u_auth uuid; s_auth uuid; adm record; res_tmp text; id_tmp uuid; ids uuid[]; j jsonb; k int;
+declare res text := ''; n int; ok boolean; v jsonb; pay record; a record; c record; u_new uuid; u_auth uuid; s_auth uuid; adm record; res_tmp text; id_tmp uuid; ids uuid[]; u_new_ids uuid[]; j jsonb; k int;
 begin
   execute $m0$create or replace function public.tr_restaurant_can(r_id uuid, p_section text)
 returns boolean
@@ -1407,8 +1407,9 @@ begin
                          'detail', jsonb_array_length(taches) || ' tâches planifiées'),
       jsonb_build_object('service', 'Gmail (e-mails collectifs)', 'etat',
           case when gm.status is null then 'indisponible' when gm.status <> 'connected' then 'erreur_a_examiner'
-               when gm.last_verified_at < now() - interval '7 days' then 'non_teste' else 'fonctionnel' end,
-          'detail', coalesce('Statut enregistré : ' || gm.status || coalesce(', erreur : ' || gm.last_error_code, '') || ', dernière vérification : ' || to_char(gm.last_verified_at, 'DD/MM/YYYY HH24:MI'), 'Aucune connexion')),
+               when gm.last_verified_at is null or gm.last_verified_at < now() - interval '7 days' then 'erreur_a_examiner' else 'fonctionnel' end,
+          'detail', coalesce('Statut enregistré : ' || gm.status || coalesce(', erreur : ' || gm.last_error_code, '') || ', dernière vérification réussie : ' || to_char(gm.last_verified_at, 'DD/MM/YYYY HH24:MI')
+                    || case when gm.last_verified_at < now() - interval '7 days' then ' — autorisation Google probablement expirée : reconnectez Gmail.' else '' end, 'Aucune connexion')),
       jsonb_build_object('service', 'WhatsApp et son fournisseur', 'etat', case when (wa->>'utilisable')::boolean then 'fonctionnel'
           when wa->>'etat_force' = 'desactive' then 'desactive_volontairement' else 'indisponible' end, 'detail', coalesce(wa->>'message', 'Canal utilisable')),
       jsonb_build_object('service', 'E-mail des commandes (Resend)', 'etat', case when (em->>'utilisable')::boolean then 'fonctionnel' else 'indisponible' end,
@@ -1468,6 +1469,7 @@ end $grants$$m155$;
   select s.*, r.owner_id as resto_owner into c from staff s join restaurants r on r.id = s.restaurant_id
     where s.status = 'Actif' and s.user_id is not null and s.user_id <> r.owner_id limit 1;
   select id into s_auth from products where restaurant_id = adm.id order by created_at limit 1;
+  select array_agg(id) into u_new_ids from products where restaurant_id = adm.id;
   -- A1 : l'administrateur ne peut rien ouvrir sans autorisation
   perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true);
   set local role authenticated;
@@ -1491,7 +1493,7 @@ end $grants$$m155$;
   set local role authenticated;
   v := tr_admin_assistance_ouvrir(ids[1]);
   res := res || 'A4 ouverture: restaurant=' || ((v->'restaurant'->>'id')::uuid = adm.id) || ' produits=' || jsonb_array_length(v->'produits')
-         || ' produits_autres_restaurants=' || (select count(*) from jsonb_array_elements(v->'produits') x where (x->>'id')::uuid not in (select id from products where restaurant_id = adm.id))
+         || ' produits_autres_restaurants=' || (select count(*) from jsonb_array_elements(v->'produits') x where not ((x->>'id')::uuid = any (u_new_ids)))
          || ' liens_paiement_visibles=' || ((v->'restaurant')::text like '%wave_link%') || ' | ';
   -- A5 : modification refusée en lecture seule
   begin perform tr_admin_assistance_modifier(ids[1], 'produits', s_auth, '{"prix": 1}'); res := res || 'A5 ECHEC modif en lecture | ';

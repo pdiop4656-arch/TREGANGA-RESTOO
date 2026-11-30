@@ -237,8 +237,9 @@ begin
                          'detail', jsonb_array_length(taches) || ' tâches planifiées'),
       jsonb_build_object('service', 'Gmail (e-mails collectifs)', 'etat',
           case when gm.status is null then 'indisponible' when gm.status <> 'connected' then 'erreur_a_examiner'
-               when gm.last_verified_at < now() - interval '7 days' then 'non_teste' else 'fonctionnel' end,
-          'detail', coalesce('Statut enregistré : ' || gm.status || coalesce(', erreur : ' || gm.last_error_code, '') || ', dernière vérification : ' || to_char(gm.last_verified_at, 'DD/MM/YYYY HH24:MI'), 'Aucune connexion')),
+               when gm.last_verified_at is null or gm.last_verified_at < now() - interval '7 days' then 'erreur_a_examiner' else 'fonctionnel' end,
+          'detail', coalesce('Statut enregistré : ' || gm.status || coalesce(', erreur : ' || gm.last_error_code, '') || ', dernière vérification réussie : ' || to_char(gm.last_verified_at, 'DD/MM/YYYY HH24:MI')
+                    || case when gm.last_verified_at < now() - interval '7 days' then ' — autorisation Google probablement expirée : reconnectez Gmail.' else '' end, 'Aucune connexion')),
       jsonb_build_object('service', 'WhatsApp et son fournisseur', 'etat', case when (wa->>'utilisable')::boolean then 'fonctionnel'
           when wa->>'etat_force' = 'desactive' then 'desactive_volontairement' else 'indisponible' end, 'detail', coalesce(wa->>'message', 'Canal utilisable')),
       jsonb_build_object('service', 'E-mail des commandes (Resend)', 'etat', case when (em->>'utilisable')::boolean then 'fonctionnel' else 'indisponible' end,
