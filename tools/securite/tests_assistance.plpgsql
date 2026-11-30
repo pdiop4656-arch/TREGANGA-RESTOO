@@ -1,0 +1,87 @@
+  select user_id into id_tmp from tr_admins_plateforme order by ajoute_le limit 1;
+  select r.* into adm from restaurants r where r.owner_id not in (select user_id from tr_admins_plateforme)
+    and exists (select 1 from products p where p.restaurant_id = r.id) order by r.created_at desc limit 1;
+  select s.*, r.owner_id as resto_owner into c from staff s join restaurants r on r.id = s.restaurant_id
+    where s.status = 'Actif' and s.user_id is not null and s.user_id <> r.owner_id limit 1;
+  select id into s_auth from products where restaurant_id = adm.id order by created_at limit 1;
+  -- A1 : l'administrateur ne peut rien ouvrir sans autorisation
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v := tr_admin_assistance_liste();
+  res := res || 'A1 acces actifs avant=' || jsonb_array_length(v->'actifs') || ' | ';
+  reset role;
+  -- A2 : un employé ne peut pas accorder l'accès ; le propriétaire accorde une LECTURE de 30 min
+  perform set_config('request.jwt.claims', json_build_object('sub', c.user_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform tr_assistance_accorder(c.restaurant_id, 30, 'modification', array['produits'], 'x'); res := res || 'A2 ECHEC employe accorde | ';
+  exception when others then res := res || 'A2 employe refuse ' || sqlstate || ' | '; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', adm.owner_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v := tr_assistance_accorder(adm.id, 30, 'lecture', null, 'Je ne trouve pas comment changer mes horaires');
+  ids := array[(v->'acces'->>'id')::uuid];
+  res := res || 'A3 lecture accordee jusqu''a +' || round(extract(epoch from ((v->'acces'->>'expire_le')::timestamptz - now())) / 60) || ' min | ';
+  reset role;
+  -- A4 : l'administrateur ouvre en lecture : données de CE restaurant uniquement, paiements masqués
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v := tr_admin_assistance_ouvrir(ids[1]);
+  res := res || 'A4 ouverture: restaurant=' || ((v->'restaurant'->>'id')::uuid = adm.id) || ' produits=' || jsonb_array_length(v->'produits')
+         || ' produits_autres_restaurants=' || (select count(*) from jsonb_array_elements(v->'produits') x where (x->>'id')::uuid not in (select id from products where restaurant_id = adm.id))
+         || ' liens_paiement_visibles=' || ((v->'restaurant')::text like '%wave_link%') || ' | ';
+  -- A5 : modification refusée en lecture seule
+  begin perform tr_admin_assistance_modifier(ids[1], 'produits', s_auth, '{"prix": 1}'); res := res || 'A5 ECHEC modif en lecture | ';
+  exception when others then res := res || 'A5 modification refusee (lecture seule) | '; end;
+  reset role;
+  -- A6 : le propriétaire autorise la modification des produits seulement
+  perform set_config('request.jwt.claims', json_build_object('sub', adm.owner_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v := tr_assistance_accorder(adm.id, 120, 'modification', array['produits', 'paiements', 'abonnement'], 'Changer un prix');
+  ids := array[(v->'acces'->>'id')::uuid];
+  res := res || 'A6 modification accordee domaines=' || (v->'acces'->>'domaines') || ' | ';
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v := tr_admin_assistance_modifier(ids[1], 'produits', s_auth, '{"prix": 4321}');
+  res := res || 'A7 prix modifie: ' || (v->'avant'->>'price') || ' -> ' || (v->'apres'->>'price') || ' | ';
+  begin perform tr_admin_assistance_modifier(ids[1], 'horaires', null, '{"horaires": {}}'); res := res || 'A8 ECHEC horaires hors perimetre | ';
+  exception when others then res := res || 'A8 horaires hors perimetre refuse | '; end;
+  begin perform tr_admin_assistance_modifier(ids[1], 'paiements', null, '{"wave_link":"https://pirate"}'); res := res || 'A8b ECHEC paiements | ';
+  exception when others then res := res || 'A8b paiements refuses | '; end;
+  begin perform tr_admin_assistance_modifier(ids[1], 'produits', (select id from products where restaurant_id <> adm.id limit 1), '{"prix": 1}');
+    res := res || 'A8c ECHEC produit autre restaurant | ';
+  exception when others then res := res || 'A8c produit d''un autre restaurant refuse | '; end;
+  reset role;
+  -- A9 : expiration automatique
+  update tr_acces_assistance set expire_le = now() - interval '1 minute' where id = ids[1];
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform tr_admin_assistance_ouvrir(ids[1]); res := res || 'A9 ECHEC acces expire ouvert | ';
+  exception when others then res := res || 'A9 acces expire refuse | '; end;
+  reset role;
+  -- A10 : le propriétaire ferme immédiatement un nouvel accès
+  perform set_config('request.jwt.claims', json_build_object('sub', adm.owner_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v := tr_assistance_accorder(adm.id, 1440, 'lecture', null, null); ids := array[(v->'acces'->>'id')::uuid];
+  v := tr_assistance_revoquer(adm.id);
+  j := tr_assistance_etat(adm.id);
+  res := res || 'A10 ferme=' || (v->>'fermes') || ' journal_vu_par_proprietaire=' || jsonb_array_length(j->'journal') || ' | ';
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform tr_admin_assistance_ouvrir(ids[1]); res := res || 'A11 ECHEC acces ferme ouvert | ';
+  exception when others then res := res || 'A11 acces ferme refuse | '; end;
+  v := tr_admin_assistance_liste();
+  res := res || 'A12 journal admin=' || jsonb_array_length(v->'journal') || ' actions (' || (select string_agg(distinct x->>'action', ',') from jsonb_array_elements(v->'journal') x) || ') | ';
+  -- D1 : diagnostics (administrateur)
+  v := tr_admin_diagnostics();
+  res := res || 'D1 diagnostics: ' || (select string_agg((x->>'service') || '=' || (x->>'etat'), '; ') from jsonb_array_elements(v->'services') x)
+         || ' | base=' || pg_size_pretty((v->'quotas'->>'base_octets')::bigint) || ' stockage=' || pg_size_pretty((v->'quotas'->>'stockage_octets')::bigint) || ' | ';
+  v := tr_admin_sauvegardes(null);
+  res := res || 'D2 sauvegardes declarees=' || jsonb_array_length(v->'sauvegardes') || ' | ';
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', adm.owner_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform tr_admin_diagnostics(); res := res || 'D3 ECHEC diagnostics restaurant | ';
+  exception when others then res := res || 'D3 diagnostics refuses au restaurant ' || sqlstate || ' | '; end;
+  reset role;
