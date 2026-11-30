@@ -11,3 +11,8 @@ notify pgrst, 'reload config';
 -- 4) Migration des images (tr-migrer-images v2, mode execution, lots de 1 à 3) : 48/48 migrées,
 --    48 sauvegardes (tr_media_migration_backup, SHA-256 + original privé dans restaurant-media-originaux).
 --    53,6 Mo → 4,3 Mo ; ligne restaurant moyenne 1 092 → 2 Ko. Retour : tr-migrer-images mode « retour ».
+-- 5) tr_20261130_restaurants_colonnes_publiques (13:20 UTC, audit) : prototypes/supabase-corrections/01-colonnes-publiques.sql.
+--    anon ne lit plus owner_id, created, order_notification_email* (dont le hash du code) ; vérifié : 42501 sur ces
+--    colonnes, 200 sur la requête de la vitrine ; vitrine de production testée dans Chrome ; Realtime filtre les colonnes
+--    (realtime.apply_rls utilise has_column_privilege).
+--    Retour : grant select on public.restaurants to anon; grant truncate, trigger, references on all tables in schema public to anon, authenticated;
