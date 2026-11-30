@@ -776,12 +776,56 @@ function openOrderDetail(i){
             <div style="display:flex;align-items:center;gap:8px;margin-top:10px;">${paymentMark(o.pay,21)}<span style="font-size:12.5px;color:#C9D2E2;">${orderDisplayPayment(o.pay)}</span><span class="pill" style="margin-left:auto;${o.payStatus==='paid'?'background:#234B32;color:#8DE0A8;':'background:rgba(232,135,30,.16);color:#F5B24E;'}">${escapeHtml(PAY_STATUS_LABELS[o.payStatus]||o.payStatus||'Statut inconnu')}</span></div>
           </div>
         </div>
+        ${orderWhatsappSecoursHtml(o)}
         ${action?`<button type="button" onclick="changeOrderStatus(${i},'${action.next}',event)" class="btn btn-secondary btn-lg w-full" style="margin-top:2px;">${ic(action.icon,16)} ${action.label}</button>`:''}
         ${!isTerminal?`<button type="button" onclick="if(confirm('Annuler cette commande ?'))changeOrderStatus(${i},'cancelled',event)" style="margin-top:10px;font-size:12px;color:#F07A63;text-align:center;width:100%;padding:8px;background:transparent;border:0;">Annuler la commande</button>`:''}
       </div>
     </div>`;
   hydrateIcons(document.getElementById('orderDetailPanel'));
   document.getElementById('orderDetailOverlay').classList.remove('hidden');
+  chargerEtatNotificationWhatsapp(o);
+}
+
+/* Secours WhatsApp (30/11) — dans la fiche commande du gestionnaire :
+   - l'état réel de la notification automatique (envoyée / en échec / en cours / aucune) ;
+   - « Écrire au client » : ouvre WhatsApp SUR L'APPAREIL DU RESTAURANT vers le numéro du client ;
+   - « Partager la commande » : ouvre WhatsApp sans destinataire (cuisine, livreur, groupe…).
+   Aucun envoi automatique : la personne choisit le contact et appuie sur « Envoyer ». */
+function orderWhatsappSecoursHtml(o){
+  const client = trNumeroWhatsappClient(o.phone);
+  const details = {num:o.num, client:o.client||'', phone:o.phone||'', items:o.items, total:o.total,
+    typeLabel:orderDisplayType(o), address:o.address||'', paymentLabel:orderDisplayPayment(o.pay), notes:o.notes||''};
+  const texteClient = trTexteCommandeWhatsapp(details, `Bonjour ${o.client||''}, ${RESTAURANT.name||'le restaurant'} a bien reçu votre commande.`);
+  const textePartage = trTexteCommandeWhatsapp(details, `Nouvelle commande — ${RESTAURANT.name||'TerangaResto'}`);
+  const bouton = 'flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:12px;border:1px solid #1FA855;border-radius:10px;color:#5BD68A;font-weight:600;font-size:13px;text-decoration:none;';
+  const etat = RESTAURANT.orderNotificationChannel === 'whatsapp'
+    ? `<p id="waNotifEtat" data-order-id="${escapeAttr(o.id||'')}" style="font-size:12px;color:#B8C2D5;margin-bottom:8px;">Notification WhatsApp automatique : vérification…</p>`
+    : '';
+  return `<div style="background:#18233D;border-radius:16px;padding:14px 15px;margin-bottom:12px;">
+      <p style="font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#B8C2D5;margin-bottom:9px;">WhatsApp</p>
+      ${etat}
+      <div style="display:flex;gap:9px;">
+        ${client?`<a data-wa-client="1" href="${escapeAttr(trLienWhatsapp(client, texteClient))}" target="_blank" rel="noopener" style="${bouton}">${ic('phone',15)} Écrire au client</a>`:''}
+        <a data-wa-partage="1" href="${escapeAttr(trLienWhatsapp('', textePartage))}" target="_blank" rel="noopener" style="${bouton}">${ic('receipt',15)} Partager la commande</a>
+      </div>
+      <p style="font-size:11px;color:#8F9BB0;margin-top:8px;">Ouvre WhatsApp avec le message prêt ; rien n'est envoyé tant que vous n'appuyez pas sur « Envoyer ».</p>
+    </div>`;
+}
+async function chargerEtatNotificationWhatsapp(o){
+  const zone = document.getElementById('waNotifEtat');
+  if(!zone || !o || !o.id || typeof supabaseClient === 'undefined') return;
+  const libelle = t => { if(zone.dataset.orderId===String(o.id)) zone.textContent = 'Notification WhatsApp automatique : ' + t; };
+  try{
+    const {data, error} = await supabaseClient.from('order_notification_deliveries')
+      .select('status,attempts,sent_at,error').eq('order_id', o.id).eq('channel','whatsapp');
+    if(error) return libelle('état indisponible — utilisez « Partager la commande » si besoin.');
+    const rows = data || [];
+    if(!rows.length) return libelle('aucune trace d\'envoi pour l\'instant (la commande reste enregistrée ici).');
+    if(rows.some(r=>r.status==='sent')) return libelle('envoyée ✓');
+    if(rows.some(r=>r.status==='processing' || r.status==='pending')) return libelle('en cours…');
+    const err = String((rows.find(r=>r.error)||{}).error||'').slice(0,90);
+    libelle('en échec' + (err ? ` (${err})` : '') + ' — utilisez « Partager la commande ».');
+  }catch(e){ libelle('état indisponible.'); }
 }
 function closeOrderDetail(){
   document.getElementById('orderDetailOverlay').classList.add('hidden');

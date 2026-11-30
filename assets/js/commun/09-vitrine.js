@@ -956,7 +956,9 @@ async function submitOrderInternal(){
     firstName:c.firstName,
     phone:c.phone,
     address:orderSnapshot.address,
-    deliveryZone:orderSnapshot.deliveryZone
+    deliveryZone:orderSnapshot.deliveryZone,
+    typeLabel:orderSnapshot.type,
+    notes:orderSnapshot.notes
   };
 
   state.cart=[];
@@ -1005,6 +1007,23 @@ async function submitOrderInternal(){
   }
 }
 
+/* Secours WhatsApp : bouton facultatif côté client, affiché seulement si le restaurant reçoit ses
+   commandes par WhatsApp et a un numéro. La commande est DÉJÀ enregistrée ; le bouton ouvre WhatsApp
+   sur le téléphone du client, vers le numéro du restaurant, avec le récapitulatif ; le client doit
+   appuyer sur « Envoyer ». Rien n'est envoyé automatiquement. */
+function confirmationWhatsappHtml(o){
+  if(RESTAURANT.orderNotificationChannel !== 'whatsapp') return '';
+  const numero = trNumeroWhatsappRestaurant();
+  if(!numero) return '';
+  const texte = trTexteCommandeWhatsapp(
+    {num:o.num, client:o.firstName||'', phone:o.phone||'', items:o.items, total:o.total, typeLabel:o.typeLabel||'',
+     address:o.address||'', paymentLabel:PAYMENT_LABELS[o.payment]||'', notes:o.notes||''},
+    `Bonjour ${RESTAURANT.name||''}, je viens de passer commande sur votre site TerangaResto.`
+  );
+  return `<a class="btn w-full" data-wa-confirmation="1" style="margin-top:16px;background:#1FA855;color:#fff;" href="${escapeAttr(trLienWhatsapp(numero, texte))}" target="_blank" rel="noopener">${ic('phone',15)} Prévenir le restaurant sur WhatsApp</a>
+    <p style="font-size:11.5px;color:var(--ink-soft);margin-top:6px;text-align:center;">Facultatif : votre commande est déjà enregistrée. WhatsApp s'ouvre avec le message prêt — appuyez sur « Envoyer ».</p>`;
+}
+
 function renderConfirmation(){
   const o = state.lastOrder;
   document.getElementById('confirmationBody').innerHTML = `
@@ -1026,6 +1045,7 @@ function renderConfirmation(){
         ${paymentMark(o.payment,24)}<span style="font-size:13px;color:var(--ink-soft);">${PAYMENT_LABELS[o.payment]}</span><span class="pill pill-amber">En attente</span>
       </div>
     </div>
+    ${confirmationWhatsappHtml(o)}
     <button class="btn btn-ghost w-full" style="margin-top:20px;" onclick="document.getElementById('confirmationOverlay').classList.add('hidden');">Retourner au menu</button>
     <div class="grid order-action-tabs" style="grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;">
       <button type="button" class="btn" style="background:var(--ink);color:var(--cream);" data-track-order-num="${escapeAttr(o.num)}" data-track-order-phone="${escapeAttr(o.phone||'')}" data-close-confirmation="1">${ic('receipt',15)} Suivre ma commande</button>

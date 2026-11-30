@@ -341,6 +341,46 @@ function whatsappLink(){
   return phone ? `https://wa.me/${phone.replace(/^\+/,'')}` : '#';
 }
 
+/* Secours WhatsApp (30/11) — liens « wa.me » : ils n'envoient RIEN automatiquement. WhatsApp s'ouvre
+   sur l'appareil de la personne qui clique, avec un message prérempli ; elle doit appuyer sur « Envoyer ».
+   Ces liens n'interviennent qu'APRÈS l'enregistrement de la commande dans TerangaResto. */
+function trNumeroWhatsappRestaurant(){
+  const social = RESTAURANT.social && RESTAURANT.social.whatsapp && RESTAURANT.social.whatsapp.value;
+  const n = normalizeTerangaPhoneValue(social || RESTAURANT.phone || '');
+  return n ? n.replace(/^\+/,'') : '';
+}
+function trNumeroWhatsappClient(phone){
+  const n = normalizeTerangaPhoneValue(phone || '');
+  return n ? n.replace(/^\+/,'') : '';
+}
+function trLienWhatsapp(numero, texte){
+  const t = encodeURIComponent(String(texte || '').slice(0, 1500));
+  return numero ? `https://wa.me/${numero}?text=${t}` : `https://wa.me/?text=${t}`;
+}
+function trTexteCommandeWhatsapp(o, entete){
+  const items = Array.isArray(o && o.items) ? o.items : [];
+  const lignes = items.map(it => {
+    const ancien = Array.isArray(it);
+    const nom = String(ancien ? it[0] : (it && it.name) || 'Produit');
+    const qte = Math.max(1, Number(ancien ? it[1] : it && it.qty) || 1);
+    const variante = !ancien && it && it.variant ? ` (${it.variant})` : '';
+    return `• ${nom}${variante} × ${qte}`;
+  });
+  const champs = [
+    entete || '',
+    `Commande #${o.num}`,
+    o.client ? `Client : ${o.client}` : '',
+    o.phone ? `Téléphone : ${o.phone}` : '',
+    ...lignes,
+    `Total : ${fmt(Number(o.total) || 0)}`,
+    o.typeLabel ? `Type : ${o.typeLabel}` : '',
+    o.address ? `Adresse : ${o.address}` : '',
+    o.paymentLabel ? `Paiement : ${o.paymentLabel}` : '',
+    o.notes ? `Notes : ${o.notes}` : ''
+  ];
+  return champs.filter(Boolean).join('\n');
+}
+
 /* Applique les couleurs de thème choisies aux variables CSS globales —
    c'est ce qui fait que changer de thème change RÉELLEMENT le site public,
    pas seulement une case colorée dans les paramètres. */
