@@ -12,6 +12,89 @@ Rapport rédigé le 30/11/2026 à 23:30 UTC.
 - ⑤ validé de bout en bout par une action réelle ;
 - ⑥ impossible sans une action de votre part.
 
+
+## 0. Mise à jour du 30/11 à 23:45 UTC — tests réels validés
+- **Notification réelle de commande : ⑤ VALIDÉE.**
+  - Restaurant « Pape Diop » : canal `email` activé par le restaurant, adresse pdiop4656@gmail.com vérifiée.
+  - Commande n° 1037 enregistrée à 23:32:38, total 1 000 FCFA.
+  - Ligne `tr_envois_email_commande` au statut **`envoye`** à 23:32:40, soit 2,4 s plus tard.
+  - Réception dans la boîte confirmée par l'administrateur.
+  - Seul ce restaurant a activé l'e-mail ; les 31 autres n'ont pas été touchés.
+- **E-mail de test d'un modèle : ⑤ VALIDÉ** (voir le tableau ci-dessous).
+- **PayTech :** aucun nouveau paiement à 23:45 (0 paiement depuis 48 h). La vérification aura lieu dès que le paiement est fait (section 6).
+
+## 6. PayTech — ce qui sera contrôlé dès le paiement
+1. Ligne `payments` : montant de 3 000 FCFA (Starter mensuel), statut passé de `pending` à `confirmed`, `confirmed_at` renseigné.
+2. Journaux de `paytech-webhook` : réponse 200, « IPN authentifiée » (HMAC ou SHA256), « paiement finalisé ».
+3. Restaurant : `subscription_status = active`, `plan = starter`, `last_renewed_at` égal à l'heure de confirmation.
+4. Nouvelle échéance :
+   - si vous payez avant le 01/12 à 16:54, elle doit être l'**ancienne échéance + 30 jours**, soit le 31/12 à 16:54 ;
+   - si vous payez après, elle doit être l'heure du paiement + 30 jours.
+5. Pas de double activation : un seul paiement `confirmed` pour cette référence.
+6. Centre de pilotage : « Paiements confirmés (30 j) : 1 », et l'alerte « paiement non vérifié » disparaît.
+
+## 7. Supabase — peut-il supporter 20 restaurants pendant 30 jours ?
+
+### Mesures réelles (journaux Supabase des dernières 24 h, base et stockage)
+| Ressource | Mesure réelle | Limite de l'offre gratuite |
+|---|---|---|
+| Base PostgreSQL | 308 Mo (dont 279 Mo d'historique des tâches pour 36 Mo de données vivantes) ; commandes ≈ 225 octets chacune | 500 Mo |
+| Stockage de fichiers | 77 Mo (images 3,3 Mo, originaux de migration 64 Mo, avatars 9 Mo) | 1 Go |
+| Images servies par Supabase (24 h) | 60 requêtes, 4,8 Mo, dont seulement 22 % depuis le cache du CDN | trafic : 5 Go non mis en cache + 5 Go en cache par mois |
+| Une image de produit ou de logo | 78 Ko en moyenne (WebP) ; vignettes 640 px seulement pour 3 images sur 44 | — |
+| Appels de l'API base de données (24 h) | 2 319 requêtes, réponses de quelques Ko (texte) | compris dans le trafic |
+| Connexions (Auth, 24 h) | 685 requêtes | 50 000 utilisateurs actifs par mois |
+| Fonctions Edge (24 h) | environ 1 000 appels (dont ambassadeurs 338, console 188) | 500 000 par mois |
+| Notification de commande | 1 appel par commande ; l'e-mail passe par Resend et ne compte pas dans le trafic Supabase | — |
+
+Le compteur cumulé du mois n'est lisible que dans Supabase › Usage, que je ne peux pas consulter. Le blocage s'est levé le 30/11 entre 02:05 et 03:01, ce qui laisse penser que le compteur a été remis à zéro à ce moment-là.
+
+### Estimation pour 20 restaurants sur 30 jours
+Hypothèse principale : une première visite de vitrine charge environ 0,8 Mo d'images (logo, couverture et une dizaine de photos à 78 Ko). Les visites suivantes passent par le cache du navigateur (1 an). On compte aussi environ 40 Ko d'API par visite et 0,5 Mo par session de gestionnaire.
+
+| Scénario | Hypothèse | Trafic sur 30 jours | Le premier quota dépassé | Blocage estimé |
+|---|---|---|---|---|
+| Utilisation normale | 25 visiteurs par jour et par restaurant, la moitié nouveaux ; 3 sessions de gestionnaire par jour | ≈ 7,5 Go (≈ 250 Mo/jour) | trafic sortant | **vers le 18e–22e jour** |
+| Plusieurs commandes par jour | identique, plus 10 commandes par jour et par restaurant (6 000 commandes) | ≈ 7,6 Go : les commandes ajoutent moins de 0,1 Go ; c'est la visite de la vitrine qui coûte | trafic sortant | vers le 18e–20e jour |
+| Forte activité | 80 visiteurs par jour et par restaurant | ≈ 22 Go | trafic sortant | **vers le 6e–7e jour** |
+| Campagne publicitaire | environ 3 000 visiteurs par jour au total | ≈ 70 Go | trafic sortant | **en 2 à 3 jours** |
+
+Les autres ressources gardent de la marge sur 30 jours dans tous les scénarios :
+- base : environ +10 Mo ;
+- stockage : environ +35 Mo pour 20 nouveaux menus ;
+- fonctions Edge : moins de 10 % du quota ;
+- comptes : moins de 1 %.
+
+### Réponses
+- **Les quotas actuels peuvent-ils supporter 20 restaurants pendant 30 jours ? Non, pas de façon fiable.** Même en activité normale, l'estimation dépasse le quota de trafic avant la fin du mois. Il ne reste aucune marge de sécurité : on est à environ 150 % du quota.
+- **Le premier quota dépassé est le trafic sortant**, à cause des images des vitrines. C'est lui qui a provoqué le blocage 402 du 29/11.
+- **Que se passe-t-il quand il est dépassé ?** Supabase répond 402 sur tout le projet : vitrines, commandes, paiements PayTech et e-mails. C'est exactement le blocage du 29/11.
+- **Faut-il passer à Supabase Pro avant le BOOSTER ? Oui, obligatoirement.**
+  - Pro coûte 25 $ par mois et comprend 250 Go de trafic, une base de 8 Go, 100 Go de stockage et des sauvegardes quotidiennes.
+  - Pour une campagne publicitaire, gardez le plafond de dépenses activé, car il évite toute facture surprise. Avec ce plafond, Pro laisse encore plus de 3 fois de marge dans le scénario « campagne ».
+  - C'est votre décision, depuis Supabase › Billing. Je n'ai rien modifié.
+
+## 8. Vercel — usage commercial
+Aucune facturation n'existe pour l'équipe « JAWLINER SENEGAL » (l'API Vercel répond « costs_not_found » pour octobre et novembre). L'équipe est donc **très probablement sur l'offre gratuite Hobby**. Les conditions de Vercel réservent cette offre à un usage personnel et non commercial.
+**Vendre des abonnements TerangaResto demande l'offre Vercel Pro (20 $ par mois et par membre).** C'est votre décision, dans Vercel › Settings › Billing.
+
+## 9. Verdict final BOOSTER : **PRÊT AVEC QUELQUES CONDITIONS — GO différé**
+| Condition fixée | État |
+|---|---|
+| Sécurité validée | ✅ ③ ④ |
+| Inscription et création de restaurant | ✅ ⑤ |
+| Commandes fonctionnelles | ✅ ⑤ (commande n° 1037) |
+| Notification de commande reçue réellement | ✅ ⑤ |
+| Administration opérationnelle | ✅ ④ ; test des modèles ⑤ |
+| Aucun incident critique non résolu | ✅ (droits du déclencheur, permissions et affichage du canal corrigés) |
+| Paiement PayTech récent de bout en bout | ⏳ en attente de votre paiement |
+| Quotas suffisants pour l'activité prévue | ❌ offre gratuite insuffisante → **Supabase Pro** |
+| Hébergement compatible avec un usage commercial | ❌ très probablement Hobby → **Vercel Pro** |
+| Sauvegarde externe restaurée avec succès | ❌ en attente des secrets GitHub (le flux est prêt) |
+
+**Réponse à votre question :** aujourd'hui, TerangaResto **ne peut pas** faire tourner 20 restaurants pendant un mois sans interruption évitable. La seule cause est le quota de trafic de l'offre gratuite de Supabase ; le code n'est pas en cause.
+Avec Supabase Pro, Vercel Pro, un paiement PayTech validé et une sauvegarde restaurée, toutes les conditions seront remplies et je donnerai le GO.
+
 ## 1. Ce qui a été corrigé ou complété pendant la mission
 Toutes ces opérations sont réversibles. Aucune donnée de restaurant n'a été modifiée.
 
@@ -21,7 +104,7 @@ Toutes ces opérations sont réversibles. Aucune donnée de restaurant n'a été
 | Droit manquant sur le déclencheur des restaurants | Les enregistrements du gestionnaire échouaient depuis 18:28 (journaux) | `permission denied for function tr_fonction_valeur_imposee` | Droit d'exécution ajouté | `20261201_correctif_droits_declencheur.sql`, `37d1e84` | ③ | ④ plus aucune erreur depuis 20:55 | révocation documentée |
 | Affichage du canal e-mail | « aucun canal » était traité comme « e-mail » | Le gestionnaire affichait « Gmail actif » à tort | Le site affiche ce que contient la base ; le serveur vérifie le choix du restaurant | `22d2f9b`, fonction `send-order-email` v62 | ② ③ | ④ | version 61 conservée dans le fichier |
 | Verrous de canaux pendant l'assistance | L'administrateur pouvait activer WhatsApp en contournant le blocage | Reproduit | Règles du restaurant appliquées pendant l'assistance | `20261201_assistance_regles_canaux.sql` | ③ 15 contrôles | ④ | `…_retour.sql` |
-| Test d'envoi des modèles | Absent | — | Fonction `admin-modele-test` : envoi uniquement à l'administrateur connecté, 10 par heure au maximum, inscrit au journal | `acd4cf7` | ③ ④ | ⑤ partiel : Resend a accepté l'envoi (`01a22ec2-…`) ; les variables sont bien remplacées (« Chez Fatou… dans 1 jour ») ; le journal contient l'envoi. **Réception dans votre boîte à confirmer** ⑥ | fonction supprimable |
+| Test d'envoi des modèles | Absent | — | Fonction `admin-modele-test` : envoi uniquement à l'administrateur connecté, 10 par heure au maximum, inscrit au journal | `acd4cf7` | ③ ④ | **⑤ VALIDÉ** : envoi accepté par Resend (`01a22ec2-…`) à 23:20:29, variables remplacées, journal `modele_email · test:f34840c5…` ; **réception confirmée par l'administrateur** | fonction supprimable |
 | Journal centralisé | 3 journaux séparés | — | Vue unique sur 6 sources réelles | `20261201_journal_sauvegardes_alertes.sql` | ③ | ④ | `…_retour.sql` |
 | Alertes préventives | Absentes | — | 10 contrôles réels : refus 402, appels en erreur, tâches arrêtées, contrôle de santé, paiement non confirmé après 20 min, abonnements échus, rappels manquants, commandes sans e-mail, adresses non confirmées, volume de la base | même migration | ③ | ④ 3 alertes réelles affichées | idem |
 | Sauvegardes | La console renvoyait vers des scripts `tools/sauvegarde/` **qui n'existaient pas** | Vérifié dans l'historique git | Scripts manuels + flux GitHub Actions automatique (sauvegarde chiffrée, restauration dans une base isolée, comparaison avec la production, inscription dans le journal) ; vérification réelle du point de restauration interne | `aa243b6`, `e225ca7` | ① YAML valide | **Jamais exécuté : les secrets manquent** ⑥ | fichiers supprimables |
