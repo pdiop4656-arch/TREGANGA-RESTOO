@@ -1,0 +1,71 @@
+# Sauvegarde automatique chiffrée de la base TerangaResto + test de restauration dans une base isolée.
+# Secrets à créer par l'administrateur (GitHub › Settings › Secrets and variables › Actions) — jamais dans le code :
+#   SUPABASE_DB_URL   chaîne « Session pooler » de Supabase (Connect), mot de passe inclus
+#   AGE_RECIPIENT     clé publique age (age1…)
+#   AGE_IDENTITY      clé privée age correspondante (sert uniquement au test de restauration dans ce flux)
+# Le fichier chiffré est conservé 30 jours comme artefact ; sans la clé privée il est illisible.
+name: Sauvegarde chiffrée et test de restauration
+on:
+  schedule: [{ cron: "17 3 * * *" }]
+  workflow_dispatch: {}
+permissions: { contents: read }
+concurrency: { group: sauvegarde, cancel-in-progress: false }
+jobs:
+  sauvegarde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs: { fichier: "${{ steps.dump.outputs.fichier }}", sha: "${{ steps.dump.outputs.sha }}", taille: "${{ steps.dump.outputs.taille }}" }
+    steps:
+      - name: Vérifier les secrets
+        env: { DB: "${{ secrets.SUPABASE_DB_URL }}", REC: "${{ secrets.AGE_RECIPIENT }}" }
+        run: |
+          [ -n "$DB" ] && [ -n "$REC" ] || { echo "::error::Secrets SUPABASE_DB_URL et AGE_RECIPIENT absents : aucune sauvegarde réalisée."; exit 1; }
+      - name: Installer pg_dump 17 et age
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-common age >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-17 >/dev/null
+      - id: dump
+        name: Exporter et chiffrer
+        env: { DB: "${{ secrets.SUPABASE_DB_URL }}", REC: "${{ secrets.AGE_RECIPIENT }}" }
+        run: |
+          set -euo pipefail
+          f="terangaresto-$(date -u +%Y%m%d-%H%M).dump.age"
+          /usr/lib/postgresql/17/bin/pg_dump "$DB" --format=custom --no-owner --no-privileges \
+            --schema=public --schema=auth --schema=storage --exclude-table-data='cron.job_run_details' | age -r "$REC" -o "$f"
+          echo "fichier=$f" >> "$GITHUB_OUTPUT"; echo "sha=$(sha256sum "$f" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"; echo "taille=$(wc -c < "$f")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with: { name: sauvegarde-chiffree, path: "*.dump.age", retention-days: 30, if-no-files-found: error }
+  restauration:
+    needs: sauvegarde
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      pg: { image: "postgres:17", env: { POSTGRES_PASSWORD: test }, ports: ["5432:5432"], options: "--health-cmd pg_isready --health-interval 5s --health-retries 20" }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: sauvegarde-chiffree }
+      - name: Installer les outils
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-common age >/dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-17 >/dev/null
+      - name: Restaurer dans une base isolée et comparer avec la production
+        env: { DB: "${{ secrets.SUPABASE_DB_URL }}", ID: "${{ secrets.AGE_IDENTITY }}", SHA: "${{ needs.sauvegarde.outputs.sha }}", TAILLE: "${{ needs.sauvegarde.outputs.taille }}", F: "${{ needs.sauvegarde.outputs.fichier }}" }
+        run: |
+          set -euo pipefail
+          [ -n "$ID" ] || { echo "::error::Secret AGE_IDENTITY absent : restauration non testée."; exit 1; }
+          echo "$(sha256sum "$F" | cut -d' ' -f1)" | grep -qx "$SHA" || { echo "::error::Empreinte différente"; exit 1; }
+          printf '%s\n' "$ID" > /tmp/id.txt; chmod 600 /tmp/id.txt
+          age -d -i /tmp/id.txt -o /tmp/r.dump "$F"; rm -f /tmp/id.txt
+          L="postgresql://postgres:test@localhost:5432/postgres"; P=/usr/lib/postgresql/17/bin
+          $P/psql "$L" -q -c "create role authenticated; create role anon; create role service_role; create role supabase_auth_admin; create role supabase_storage_admin; create schema extensions;" || true
+          $P/pg_restore -d "$L" --no-owner --no-privileges /tmp/r.dump 2> /tmp/err.log || true
+          Q="select 'restaurants:'||count(*) from public.restaurants union all select 'products:'||count(*) from public.products union all select 'orders:'||count(*) from public.orders union all select 'payments:'||count(*) from public.payments union all select 'staff:'||count(*) from public.staff union all select 'comptes:'||count(*) from auth.users"
+          $P/psql "$L" -At -c "$Q" > /tmp/copie.txt; $P/psql "$DB" -At -c "$Q" > /tmp/prod.txt
+          echo "## Restauration testée" >> "$GITHUB_STEP_SUMMARY"; paste -d' ' /tmp/copie.txt /tmp/prod.txt | sed 's/^/- copie | production : /' >> "$GITHUB_STEP_SUMMARY"
+          if diff -q /tmp/copie.txt /tmp/prod.txt >/dev/null; then ok=true; else ok=false; fi
+          note="Run $GITHUB_RUN_ID — artefact GitHub Actions (30 j) — restauration $( $ok && echo réussie || echo 'ÉCARTS (activité pendant la sauvegarde ?)' ) — erreurs pg_restore: $(grep -c -i error /tmp/err.log || true)"
+          $P/psql "$DB" -q -c "insert into public.tr_sauvegardes (faite_le, type, taille_octets, empreinte_sha256, emplacement, restauration_testee_le, note) values (now(), 'automatique', $TAILLE, '$SHA', 'GitHub Actions — artefact chiffré age', $( $ok && echo 'now()' || echo 'null' ), '$note')"
+          $ok || { echo "::warning::Nombres différents entre copie et production."; }
+          rm -f /tmp/r.dump
