@@ -4,6 +4,10 @@
 async function resolveRealAccess(restaurantId, knownUserId=null){
   const userId = knownUserId || (await supabaseClient.auth.getUser()).data?.user?.id;
   if(!userId || !restaurantId) return null;
+  if(typeof TR_ASSISTANCE!=='undefined' && TR_ASSISTANCE && String(TR_ASSISTANCE.restaurantId)===String(restaurantId)){
+    realAccessKind = 'owner'; realAccessRole = 'Administrateur'; realAccessPermissions = null; simulatedRole = null; simulatedPermissions = null;
+    return {kind:'assistance', role:'Administrateur', permissions:null, restaurantId};
+  }
 
   const {data:staffRow, error:staffErr} = await supabaseClient
     .from('staff')

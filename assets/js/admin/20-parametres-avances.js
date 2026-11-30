@@ -30,7 +30,7 @@ const TR_PA_ETATS = {
   indisponible:['Indisponible','bad'], erreur_a_examiner:['Erreur à examiner','bad'], non_teste:['Non testé','warn'], non_verifiable_ici:['Non vérifiable ici','']
 };
 const trPa = {page:'vue', token:0, reglages:null, rest:{page:1, q:'', statut:'', formule:'', tri:'creation_desc', selection:new Map()},
-  modeles:{liste:null, courant:null, mode:'visuel', type:''}, journal:{page:1, cat:'', q:''}, assistance:{vue:null}};
+  modeles:{liste:null, courant:null, mode:'visuel', type:''}, journal:{page:1, cat:'', q:''}, assistance:{q:''}};
 
 function trPaE(v){ return trAdminEscape(v==null?'':v); }
 function trPaChip(texte, ton){ return `<span class="tr-admin-chip ${ton||''}">${trPaE(texte)}</span>`; }
@@ -331,31 +331,52 @@ async function trPaSuppressionExecuter(){
   }catch(error){ el.innerHTML = trPaErreurHtml(error); }
 }
 
-/* 6. ASSISTANCE ------------------------------------------------------------------------------------ */
+/* 6. ASSISTANCE (sur demande de l'administration ; consentement explicite du restaurant) ------------------ */
+const TR_PA_PERIMETRES = [['catalogue','Produits, catégories, variantes, prix, images, stocks'],['commandes','Commandes, statuts et avis'],['parametres','Paramètres généraux, vitrine, horaires, notifications'],['personnel','Employés et permissions'],['paiements','Moyens de paiement (Wave, Orange Money…)']];
+const TR_PA_STATUTS_ASS = {en_attente:['En attente du restaurant','warn'], acceptee:['Acceptée — accès ouvert','good'], refusee:['Refusée','bad'], expiree:['Expirée',''], revoquee:['Révoquée par le restaurant',''], terminee:['Terminée',''], annulee:['Annulée','']};
 async function trPaAssistance(){
+  const s = trPa.assistance;
   const l = await trPaRpc('tr_admin_assistance_liste');
-  const v = trPa.assistance.vue;
-  const actifs = (l.actifs||[]).map(a=>`<tr><td><strong>${trPaE(a.restaurant)}</strong><div class="tr-admin-muted" style="margin:0">${trPaE(a.motif||'')}</div></td><td>${a.perimetre==='modification'?trPaChip('Modification : '+(a.domaines||[]).join(', '),'warn'):trPaChip('Lecture seule','blue')}</td><td>${trPaE(trAdminDate(a.expire_le))}</td>
-    <td><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trPaOuvrirAssistance('${a.id}')">Ouvrir en mode assistance</button> <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPaFermerAssistance('${a.id}')">Fermer l’accès</button></td></tr>`).join('');
-  return (v?trPaVueAssistanceHtml(v):'') + trAdminPanel('Autorisations en cours', actifs?`<div class="tr-admin-table-wrap"><table><thead><tr><th>Restaurant</th><th>Périmètre</th><th>Expire le</th><th></th></tr></thead><tbody>${actifs}</tbody></table></div>`:'<p class="tr-admin-muted">Aucune autorisation en cours. Le restaurant l’accorde depuis Paramètres › Assistance TerangaResto de son gestionnaire ; aucun mot de passe n’est échangé.</p>')
-    + trAdminPanel('Journal de l’assistance', (l.journal||[]).length?`<div class="tr-admin-table-wrap"><table><thead><tr><th>Date</th><th>Restaurant</th><th>Par</th><th>Action</th><th>Élément</th><th>Résultat</th></tr></thead><tbody>${l.journal.map(x=>`<tr><td>${trPaE(trAdminDate(x.le))}</td><td>${trPaE(x.restaurant)}</td><td>${trPaE(x.admin||'Restaurant')}</td><td>${trPaE(x.action)}</td><td>${trPaE(x.cible||'—')}</td><td>${trPaE(x.resultat)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="tr-admin-muted">Aucune action.</p>');
+  let resultats = '';
+  if(s.q){
+    const g = await trPaRpc('tr_admin_restaurants_gestion', {p_page:1, p_recherche:s.q});
+    resultats = (g.lignes||[]).length ? `<div class="tr-admin-table-wrap"><table><thead><tr><th>Restaurant</th><th>Propriétaire</th><th>Adresse</th><th>Abonnement</th><th></th></tr></thead><tbody>${g.lignes.map(r=>`<tr><td><strong>${trPaE(r.nom)}</strong><div class="tr-admin-muted" style="margin:0;font-size:11px">${trPaE(r.id)}</div></td><td>${trPaE(r.proprietaire_email||'—')}</td><td>${trPaE(r.slug||'—')}</td><td>${trAdminStatus(r.abonnement)}</td><td><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trPaFormulaireDemande('${r.id}', ${trPaE(JSON.stringify(r.nom))})">Demander un accès d’assistance</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="tr-admin-muted">Aucun restaurant ne correspond.</p>';
+  }
+  const lignes = (l.demandes||[]).map(d=>{ const e=TR_PA_STATUTS_ASS[d.statut]||[d.statut,''];
+    return `<tr><td><strong>${trPaE(d.restaurant)}</strong><div class="tr-admin-muted" style="margin:0;font-size:11px">${trPaE(d.motif)}</div></td><td>${trPaChip(e[0],e[1])}</td>
+      <td style="font-size:12px">${(d.perimetres||[]).length?trPaE(d.perimetres.join(', ')):'Lecture seule'}</td><td style="font-size:12px">Demandée le ${trPaE(trAdminDate(d.demande_le))}${d.statut==='acceptee'?`<br>Accès jusqu’au ${trPaE(trAdminDate(d.expire_le))}`:d.statut==='en_attente'?`<br>Valable jusqu’au ${trPaE(trAdminDate(d.demande_expire_le))}`:''}</td>
+      <td>${d.statut==='acceptee'?`<button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trPaOuvrirCentreAssistance('${d.id}')">Ouvrir le gestionnaire</button> `:''}${['acceptee','en_attente'].includes(d.statut)?`<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPaFermerAssistance('${d.id}', '${d.statut}')">${d.statut==='en_attente'?'Annuler la demande':'Fermer l’accès'}</button>`:''}</td></tr>`; }).join('');
+  const court = v => v==null ? '—' : trPaE(JSON.stringify(v).slice(0,160));
+  return `<div id="trPaFormDemande"></div>`
+    + trAdminPanel('Rechercher un restaurant', `<div class="tr-admin-filters"><input id="trPaAssQ" class="tr-admin-input" style="min-width:320px" placeholder="Nom, identifiant, e-mail du propriétaire ou sous-domaine" value="${trPaE(s.q||'')}" onkeydown="if(event.key==='Enter'){trPa.assistance.q=trPaVal('trPaAssQ');void trPaCharger(trAdminLoadToken)}"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPa.assistance.q=trPaVal('trPaAssQ');void trPaCharger(trAdminLoadToken)">Rechercher</button></div>${resultats}`,
+      'La demande n’apparaît que dans les paramètres généraux du restaurant choisi. Aucun autre restaurant ne voit l’assistance.')
+    + trAdminPanel('Demandes et accès', lignes?`<div class="tr-admin-table-wrap"><table><thead><tr><th>Restaurant</th><th>Statut</th><th>Périmètre</th><th>Dates</th><th></th></tr></thead><tbody>${lignes}</tbody></table></div>`:'<p class="tr-admin-muted">Aucune demande envoyée.</p>',
+      'Le gestionnaire ne s’ouvre qu’après l’accord explicite du restaurant ; l’accès expire automatiquement et le restaurant peut le révoquer à tout moment.')
+    + trAdminPanel('Journal des interventions', (l.journal||[]).length?`<div class="tr-admin-table-wrap"><table><thead><tr><th>Date</th><th>Restaurant</th><th>Par</th><th>Action</th><th>Élément</th><th>Avant</th><th>Après</th><th>Résultat</th></tr></thead><tbody>${l.journal.map(x=>`<tr><td>${trPaE(trAdminDate(x.le))}</td><td>${trPaE(x.restaurant)}</td><td>${trPaE(x.admin||'Restaurant')}</td><td>${trPaE(x.action)}</td><td style="font-size:11px">${trPaE(x.cible||'—')}</td><td style="font-size:11px;max-width:200px;overflow-wrap:anywhere">${court(x.avant)}</td><td style="font-size:11px;max-width:200px;overflow-wrap:anywhere">${court(x.apres)}</td><td>${trPaE(x.resultat)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="tr-admin-muted">Aucune intervention.</p>');
 }
-function trPaVueAssistanceHtml(v){
-  const a=v.acces||{}, r=v.restaurant||{}, modif = a.perimetre==='modification' && (a.domaines||[]).includes('produits');
-  return `<div role="status" style="position:sticky;top:0;z-index:5;background:#9a5b12;color:#fff;border-radius:10px;padding:10px 14px;margin-bottom:12px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><strong>MODE ASSISTANCE — ${trPaE(r.nom)}</strong><span>${a.perimetre==='modification'?'Modification autorisée : '+trPaE((a.domaines||[]).join(', ')):'Lecture seule'} · expire le ${trPaE(trAdminDate(a.expire_le))}</span><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPa.assistance.vue=null;void trPaCharger(trAdminLoadToken)">Quitter</button></div>`
-    + trAdminPanel('Restaurant', `<div class="tr-admin-detail-grid">${[['Adresse publique',r.slug],['Abonnement',r.abonnement+' · '+trAdminPlanLabel(r.formule)],['Publié',r.publie?'Oui':'Non'],['Canal',r.canal||'aucun'],['Adresse',[r.adresse,r.ville].filter(Boolean).join(', ')],['Paiements actifs',(r.paiements_actifs||[]).join(', ')||'aucun'],['Titre d’accueil',r.titre_accueil||'—']].map(([k,x])=>`<div class="tr-admin-detail-item"><span>${trPaE(k)}</span><strong>${trPaE(x)}</strong></div>`).join('')}</div>`, 'Coordonnées de paiement masquées.')
-    + trAdminPanel(`Produits (${(v.produits||[]).length})`, `<div class="tr-admin-table-wrap"><table><thead><tr><th>Produit</th><th>Catégorie</th><th>Prix</th><th>Disponible</th><th>Stock</th>${modif?'<th></th>':''}</tr></thead><tbody>${(v.produits||[]).map(p=>`<tr><td>${trPaE(p.nom)}</td><td>${trPaE(p.categorie)}</td><td>${modif?`<input id="trPaAP_${p.id}" class="tr-admin-input" type="number" min="0" value="${trPaE(p.prix)}" style="max-width:110px">`:trAdminMoney(p.prix)}</td><td>${modif?`<input type="checkbox" id="trPaAD_${p.id}" ${p.disponible?'checked':''}>`:(p.disponible?'Oui':'Non')}</td><td>${trPaE(p.stock??'—')}</td>${modif?`<td><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPaModifierProduitAssistance('${p.id}')">Enregistrer</button></td>`:''}</tr>`).join('')}</tbody></table></div>`)
-    + trAdminPanel('Commandes récentes', `<div class="tr-admin-table-wrap"><table><thead><tr><th>N°</th><th>Date</th><th>Statut</th><th>Type</th><th>Paiement</th><th>Total</th></tr></thead><tbody>${(v.commandes_recentes||[]).map(o=>`<tr><td>#${trPaE(o.num)}</td><td>${trPaE(trAdminDate(o.le))}</td><td>${trPaE(o.statut)}</td><td>${trPaE(o.type)}</td><td>${trPaE(o.paiement)}</td><td>${trAdminMoney(o.total)}</td></tr>`).join('')}</tbody></table></div>`)
-    + trAdminPanel('Personnel', (v.personnel||[]).map(s=>`<span class="tr-admin-chip" style="margin:2px">${trPaE(s.nom)} · ${trPaE(s.role)} · ${trPaE(s.statut)}</span>`).join('')||'<p class="tr-admin-muted">Aucun employé.</p>');
+function trPaFormulaireDemande(id, nom){
+  const el=document.getElementById('trPaFormDemande'); if(!el) return;
+  el.innerHTML = trAdminPanel(`Demande d’assistance — ${nom}`, `
+    <label style="font-size:12px;font-weight:700">Motif (visible par le restaurant)</label><input id="trPaDMotif" class="tr-admin-input" maxlength="300" style="width:100%" placeholder="Ex. : mise à jour de votre carte et de vos prix">
+    <label style="font-size:12px;font-weight:700;margin-top:8px;display:block">Problème signalé</label><textarea id="trPaDProbleme" class="tr-admin-input" rows="3" maxlength="1000" style="width:100%"></textarea>
+    <div class="tr-admin-filters" style="margin-top:8px"><label class="tr-admin-muted" style="margin:0">Type d’intervention</label>${trPaSelect('trPaDType','Assistance technique',[['Assistance technique','Assistance technique'],['Modification demandée par le restaurant','Modification demandée par le restaurant'],['Diagnostic d’un problème','Diagnostic d’un problème'],['Configuration initiale','Configuration initiale']])}
+      <label class="tr-admin-muted" style="margin:0">Durée de l’accès</label>${trPaSelect('trPaDDuree','60',[['30','30 minutes'],['60','1 heure'],['120','2 heures'],['240','4 heures'],['1440','24 heures']])}</div>
+    <p style="font-size:12px;font-weight:700;margin-top:8px">Ce que vous pourrez modifier (aucune case = consultation seule)</p>
+    ${TR_PA_PERIMETRES.map(([k,lib])=>trPaCase('trPaDP_'+k, k==='catalogue', lib)).join('')}
+    <div class="tr-admin-filters" style="margin-top:10px"><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trPaEnvoyerDemande('${id}')">Envoyer la demande au restaurant</button><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="document.getElementById('trPaFormDemande').innerHTML=''">Annuler</button></div>`,
+    'Le restaurant verra ce motif, le périmètre et la durée, puis choisira d’autoriser ou de refuser. Demande valable 48 heures.');
+  el.scrollIntoView({behavior:'smooth'});
 }
-async function trPaOuvrirAssistance(id){ try{ trPa.assistance.vue = await trPaRpc('tr_admin_assistance_ouvrir', {p_acces:id}); void trPaCharger(trAdminLoadToken); } catch(error){ trAdminSetNotice(error.message, true); } }
-async function trPaFermerAssistance(id){ if(!confirm('Fermer immédiatement cet accès d’assistance ?')) return;
-  try{ await trPaRpc('tr_admin_assistance_fermer', {p_acces:id}); trPa.assistance.vue=null; toast('Accès fermé.'); void trPaCharger(trAdminLoadToken); } catch(error){ trAdminSetNotice(error.message, true); } }
-async function trPaModifierProduitAssistance(pid){
-  const v=trPa.assistance.vue; if(!v) return;
-  try{ await trPaRpc('tr_admin_assistance_modifier', {p_acces:v.acces.id, p_domaine:'produits', p_cible:pid, p_valeurs:{prix:Number(trPaVal('trPaAP_'+pid)), disponible:!!trPaVal('trPaAD_'+pid)}});
-    toast('Modification enregistrée et tracée.'); trPa.assistance.vue = await trPaRpc('tr_admin_assistance_ouvrir', {p_acces:v.acces.id}); void trPaCharger(trAdminLoadToken); }
+async function trPaEnvoyerDemande(id){
+  const perimetres = TR_PA_PERIMETRES.map(([k])=>k).filter(k=>trPaVal('trPaDP_'+k));
+  try{ await trPaRpc('tr_admin_assistance_demander', {p_restaurant_id:id, p_motif:trPaVal('trPaDMotif'), p_probleme:trPaVal('trPaDProbleme'), p_type:trPaVal('trPaDType'), p_perimetres:perimetres, p_duree_minutes:Number(trPaVal('trPaDDuree'))});
+    toast('Demande envoyée : elle apparaît dans les paramètres de ce restaurant uniquement.'); trPa.assistance.q=''; void trPaCharger(trAdminLoadToken); }
   catch(error){ trAdminSetNotice(error.message, true); }
+}
+function trPaOuvrirCentreAssistance(id){ window.open('/?page=overview&assistance='+encodeURIComponent(id), '_blank', 'noopener'); }
+async function trPaFermerAssistance(id, statut){
+  if(!confirm(statut==='en_attente'?'Annuler cette demande ?':'Fermer immédiatement cet accès d’assistance ?')) return;
+  try{ await trPaRpc('tr_admin_assistance_fermer', {p_acces:id}); toast('Fait.'); void trPaCharger(trAdminLoadToken); } catch(error){ trAdminSetNotice(error.message, true); }
 }
 
 /* 7. E-MAILS COLLECTIFS (le système existant « Mail collectif » est conservé) ------------------------- */

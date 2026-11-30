@@ -1106,6 +1106,12 @@ async function restoreSession(){
       const desiredSection=requestedDashSection()||'overview';
       viewerIsStaff=true;state.dashSection=desiredSection;
       try{
+        // CENTRE D'ASSISTANCE : ?assistance=<demande acceptée> — la base décide (administrateur + accord valide).
+        const assistanceId=trAssistanceDemandeeDansUrl();
+        if(assistanceId){
+          const ouvert=await trOuvrirAssistance(assistanceId,desiredSection);
+          if(ouvert){hideAuthCheckSplash();hideRestoSplash();return;}
+        }
         const rows=await loadAccessibleRestaurants(currentUser.id);
         if(trConsumePublicNavigationDuringSessionCheck())return;
         if(rows.length){
@@ -1167,4 +1173,50 @@ async function restoreSession(){
     hideAuthCheckSplash();
     hideRestoSplash();
   }
+}
+
+
+/* ================= CENTRE D'ASSISTANCE — TERANGARESTO =================
+   L'administrateur ouvre le VRAI gestionnaire d'un restaurant qui a accepté sa demande. Les droits ne viennent pas
+   de ce code : les règles de la base (is_restaurant_staff / is_restaurant_admin / tr_restaurant_can) ne les donnent
+   que pour CE restaurant, pendant la durée acceptée, et chaque écriture est contrôlée et journalisée. */
+let TR_ASSISTANCE = null, trAssistanceMinuteur = null;
+function trAssistanceDemandeeDansUrl(){
+  try{ const v=new URLSearchParams(location.search).get('assistance'); return /^[0-9a-f-]{36}$/i.test(v||'') ? v : null; }catch(e){ return null; }
+}
+async function trOuvrirAssistance(id, section){
+  const {data, error} = await supabaseClient.rpc('tr_assistance_session', {p_acces:id, p_journaliser:true});
+  if(error || !data || !data.valide){
+    toast(error ? (error.message||'Accès refusé.') : 'Cet accès d’assistance n’est pas (ou plus) autorisé par le restaurant.');
+    return false;
+  }
+  TR_ASSISTANCE = {id, restaurantId:String(data.restaurant_id), nom:data.restaurant, perimetres:data.perimetres||[], expire:data.expire_le};
+  accessibleRestaurants = [{id:data.restaurant_id, name:data.restaurant, access_kind:'assistance'}];
+  const ok = await switchActiveRestaurant(data.restaurant_id, section||'overview');
+  if(!ok){ TR_ASSISTANCE = null; return false; }
+  trAfficherBandeauAssistance();
+  clearInterval(trAssistanceMinuteur);
+  trAssistanceMinuteur = setInterval(trVerifierAssistance, 60000);
+  return true;
+}
+async function trVerifierAssistance(){
+  if(!TR_ASSISTANCE) return;
+  const {data} = await supabaseClient.rpc('tr_assistance_session', {p_acces:TR_ASSISTANCE.id, p_journaliser:false});
+  if(!data || !data.valide) trQuitterAssistance('L’accès d’assistance a expiré ou a été révoqué par le restaurant.');
+}
+function trQuitterAssistance(message){
+  clearInterval(trAssistanceMinuteur); TR_ASSISTANCE = null;
+  const b=document.getElementById('trBandeauAssistance'); if(b) b.remove();
+  if(message) alert(message);
+  location.href = '/?admin=1';
+}
+function trAfficherBandeauAssistance(){
+  if(!TR_ASSISTANCE) return;
+  let b=document.getElementById('trBandeauAssistance');
+  if(!b){ b=document.createElement('div'); b.id='trBandeauAssistance'; b.setAttribute('role','status'); document.body.prepend(b); document.body.style.paddingTop='44px'; }
+  const fin = (()=>{ try{ return new Date(TR_ASSISTANCE.expire).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; } })();
+  const lib = {catalogue:'catalogue', commandes:'commandes', parametres:'paramètres', personnel:'personnel', paiements:'paiements'};
+  const perim = TR_ASSISTANCE.perimetres.length ? 'Modification : '+TR_ASSISTANCE.perimetres.map(p=>lib[p]||p).join(', ') : 'Lecture seule';
+  b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#9a5b12;color:#fff;font:600 13px/1.3 system-ui,sans-serif;padding:10px 14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;';
+  b.innerHTML = `<span>CENTRE D’ASSISTANCE — TERANGARESTO · ${escapeHtml(TR_ASSISTANCE.nom||'')} · ${escapeHtml(perim)} · jusqu’à ${escapeHtml(fin)}</span><button type="button" style="background:#fff;color:#9a5b12;border:0;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer;" onclick="trQuitterAssistance()">Terminer l’assistance</button>`;
 }

@@ -800,7 +800,8 @@ function renderRestaurantSwitcher(){
 async function switchActiveRestaurant(rid,section=null){
   const target=accessibleRestaurants.find(r=>String(r.id)===String(rid));if(!target){toast('Restaurant inaccessible.');return false;}
   activeRestaurantId=String(rid);
-  if(currentUser?.id){try{localStorage.setItem('tg_last_restaurant_'+String(currentUser.id),String(rid));}catch(e){}}
+  if(currentUser?.id && !(typeof TR_ASSISTANCE!=='undefined' && TR_ASSISTANCE)){try{localStorage.setItem('tg_last_restaurant_'+String(currentUser.id),String(rid));}catch(e){}}
+  if(typeof trAssistanceEtat!=='undefined') trAssistanceEtat=null;
   const dc=document.getElementById('dashContent');if(dc)dc.innerHTML=`<div class="empty-state" style="max-width:460px;margin:40px auto;text-align:center;">${ic('loader',28,{className:'spin',stroke:'var(--amber-deep)'})}<h2 class="font-display" style="font-size:18px;margin-top:14px;">Chargement du restaurant…</h2><p style="font-size:13px;color:var(--ink-soft);margin-top:6px;">Les données sont en cours de chargement.</p></div>`;
   PRODUCTS.length=0;DEMO_ORDERS.length=0;staffState.length=0;REVIEWS.length=0;catsState={};catsHomeVisible={};
   let access=null, ok=false;
