@@ -1210,10 +1210,24 @@ function trQuitterAssistance(message){
 function trAfficherBandeauAssistance(){
   if(!TR_ASSISTANCE) return;
   let b=document.getElementById('trBandeauAssistance');
-  if(!b){ b=document.createElement('div'); b.id='trBandeauAssistance'; b.setAttribute('role','status'); document.body.prepend(b); document.body.style.paddingTop='44px'; }
+  if(!b){ b=document.createElement('div'); b.id='trBandeauAssistance'; b.setAttribute('role','status'); document.body.prepend(b); }
   const fin = (()=>{ try{ return new Date(TR_ASSISTANCE.expire).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}); }catch(e){ return ''; } })();
   const lib = {catalogue:'catalogue', commandes:'commandes', parametres:'paramètres', personnel:'personnel', paiements:'paiements'};
   const perim = TR_ASSISTANCE.perimetres.length ? 'Modification : '+TR_ASSISTANCE.perimetres.map(p=>lib[p]||p).join(', ') : 'Lecture seule';
   b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#9a5b12;color:#fff;font:600 13px/1.3 system-ui,sans-serif;padding:10px 14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;';
   b.innerHTML = `<span>CENTRE D’ASSISTANCE — TERANGARESTO · ${escapeHtml(TR_ASSISTANCE.nom||'')} · ${escapeHtml(perim)} · jusqu’à ${escapeHtml(fin)}</span><button type="button" style="background:#fff;color:#9a5b12;border:0;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer;" onclick="trQuitterAssistance()">Terminer l’assistance</button>`;
+  // Le bandeau est fixe en haut : le menu latéral (lui aussi fixe) et la page commencent sous lui, quelle que
+  // soit sa hauteur (il passe sur deux lignes sur mobile).
+  if(!document.getElementById('trBandeauAssistanceStyle')){
+    const st=document.createElement('style'); st.id='trBandeauAssistanceStyle';
+    st.textContent='body.tr-assistance-actif{padding-top:var(--tr-bandeau-h,48px)!important}body.tr-assistance-actif #dashSidebar{top:var(--tr-bandeau-h,48px)!important;height:calc(100vh - var(--tr-bandeau-h,48px))!important;height:calc(100dvh - var(--tr-bandeau-h,48px))!important}';
+    document.head.appendChild(st);
+    window.addEventListener('resize', trAjusterBandeauAssistance);
+  }
+  document.body.classList.add('tr-assistance-actif');
+  trAjusterBandeauAssistance();
+}
+function trAjusterBandeauAssistance(){
+  const b=document.getElementById('trBandeauAssistance'); if(!b) return;
+  document.documentElement.style.setProperty('--tr-bandeau-h', Math.ceil(b.getBoundingClientRect().height)+'px');
 }
