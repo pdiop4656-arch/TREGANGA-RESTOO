@@ -108,8 +108,8 @@
   -- I20 : le propriétaire travaille normalement (aucun effet de l'assistance sur son propre accès)
   perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true); set local role authenticated;
   update products set price = price where id = pay.id; get diagnostics n = row_count;
-  res := res || 'I20 proprietaire A modifie son produit=' || n || ' journal_assistance_ajoute=' || (select count(*) from tr_actions_assistance where action = 'update:products' and admin_id = a.owner_id) || ' | ';
   reset role;
+  res := res || 'I20 proprietaire A modifie son produit=' || n || ' journal_assistance_ajoute=' || (select count(*) from tr_actions_assistance where action = 'update:products' and admin_id = a.owner_id) || ' | ';
   set local role anon;
   select count(*) into n from products where restaurant_id = a.id;
   res := res || 'I21 vitrine anonyme produits A=' || n || ' | ';
