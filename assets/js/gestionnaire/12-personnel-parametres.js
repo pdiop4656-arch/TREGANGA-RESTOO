@@ -293,7 +293,7 @@ function libraryCardsHtml(){
   if(libraryTab!=='brand'){
     PRODUCTS.forEach(p=>{
       cards.push(libCardShell({
-        imageHtml: p.photo ? `<img src="${escapeAttr(safeImageSrc(p.photo))}" style="width:100%;height:100%;object-fit:cover;">` : `<span style="color:var(--amber-ink);">${ic(CAT_ICON[p.cat]||'utensils',24)}</span>`,
+        imageHtml: p.photo ? `<img ${trImageVignetteAttrs(p.photo)} style="width:100%;height:100%;object-fit:cover;">` : `<span style="color:var(--amber-ink);">${ic(CAT_ICON[p.cat]||'utensils',24)}</span>`,
         name: p.name, meta: (p.photo?'Photo produit':'Aucune image') + ' — ' + (catsState[p.cat]||''),
         actions: `<button onclick="setDashSection('products');openProductForm('${p.id}')">${ic('pencil',13)}</button>`,
       }));

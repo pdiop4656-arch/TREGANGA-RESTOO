@@ -200,6 +200,10 @@ if (SCEN==='unpublished'){ restaurant.is_published=false; }
       await page.click('#tgAiSettingsToggle',{timeout:5000}).catch(e=>r.tErr=String(e)); await new Promise(x=>setTimeout(x,1200)); r.apresDesactivation=await etat();
       await page.click('#tgAiSettingsToggle',{timeout:5000}).catch(e=>r.tErr2=String(e)); await new Promise(x=>setTimeout(x,1200)); r.apresReactivation=await etat();
       log.ai=r; }
+    if (process.env.GVIG_TEST){ log.gvig = await page.evaluate(async()=>{ const base='https://nkbvzfdnhsyyjrwwtjfc.supabase.co/storage/v1/object/public/restaurant-media/r1/product-abc.webp';
+      const d=document.createElement('div'); d.id='gvig'; d.innerHTML=productThumb({photo:base,cat:'x'})+renderLibraryCardProbe(); document.body.appendChild(d);
+      function renderLibraryCardProbe(){ return '<span id=lib>'+(typeof trImageVignetteAttrs==='function'?'<img '+trImageVignetteAttrs('data:image/png;base64,iVBORw0KGgo=')+'>':'')+'</span>'; }
+      await new Promise(r=>setTimeout(r,1500)); const im=[...d.querySelectorAll('img')]; return im.map(i=>({src:i.getAttribute('src').slice(0,120), actuel:(i.currentSrc||'').split('/restaurant-media/')[1]||i.currentSrc.slice(0,30), ok:i.complete&&i.naturalWidth>0})); }).catch(e=>({err:String(e)})); }
     if (process.env.UPLOAD_TEST){ log.upload = await page.evaluate(async()=>{ const c=document.createElement('canvas'); c.width=2400; c.height=1600; const x=c.getContext('2d'); for(let i=0;i<200;i++){x.fillStyle=`hsl(${i*7},60%,50%)`;x.fillRect((i*53)%2400,(i*31)%1600,240,180);} const src=c.toDataURL('image/png');
       const res={}; for(const k of ['produit','galerie','logo']){ res[k]=await trStoreUploadedImage(src,k); } return res; }).catch(e=>({err:String(e)})); }
     const secs = await page.evaluate(()=>typeof NAV_ITEMS!=='undefined'?NAV_ITEMS.map(x=>x[0]):[]).catch(()=>[]);

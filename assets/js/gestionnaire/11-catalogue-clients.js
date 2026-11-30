@@ -326,7 +326,7 @@ function renderLibraryList(){
         const added = isInMyProducts(item);
         return `<div class="flex items-center gap-3" style="padding:9px 0;border-top:1px solid var(--cream-line);">
           <span style="width:44px;height:44px;border-radius:10px;overflow:hidden;flex-shrink:0;background:var(--cream-deep);display:flex;align-items:center;justify-content:center;">
-            ${item.photo ? `<img src="${escapeAttr(safeImageSrc(item.photo))}" alt="" style="width:100%;height:100%;object-fit:cover;" loading="lazy">` : ic(CAT_ICON[item.cat]||'utensils',18,{stroke:'var(--amber-deep)'})}
+            ${item.photo ? `<img ${trImageVignetteAttrs(item.photo)} alt="" style="width:100%;height:100%;object-fit:cover;" loading="lazy">` : ic(CAT_ICON[item.cat]||'utensils',18,{stroke:'var(--amber-deep)'})}
           </span>
           <div style="flex:1;min-width:0;">
             <p style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(item.name)}</p>

@@ -169,7 +169,7 @@ function nextStatusAction(o){
 function productThumb(p,size){
   size = size||44;
   if(p.photo){
-    return `<span style="display:inline-flex;width:${size}px;height:${size}px;border-radius:12px;overflow:hidden;flex-shrink:0;"><img src="${escapeAttr(safeImageSrc(p.photo))}" style="width:100%;height:100%;object-fit:cover;"></span>`;
+    return `<span style="display:inline-flex;width:${size}px;height:${size}px;border-radius:12px;overflow:hidden;flex-shrink:0;"><img ${trImageVignetteAttrs(p.photo)} style="width:100%;height:100%;object-fit:cover;"></span>`;
   }
   return icBadge(CAT_ICON[p.cat]||'utensils', {size, bg:'var(--cream-deep)', color:'var(--amber-deep)', round:false});
 }

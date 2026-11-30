@@ -111,3 +111,9 @@ prévisualisation Vercel de ce projet et seulement avec `?demo=vitrine|gestionna
   chargeur, l'entrée porte `"d":true` (différée). Tableau de bord : environ 19 Ko compressés de
   moins à la première visite. Vérifié : 23 parcours identiques et sonde `AI_TEST` (bouton, ouverture,
   fermeture, désactivation, réactivation, bascule avant tout chargement) identique à l'original.
+- **Vignettes dans le gestionnaire (30/11)** : les listes de produits du tableau de bord
+  (`productThumb`), la médiathèque (Paramètres) et la bibliothèque de plats utilisent aussi
+  `trImageVignetteAttrs` : `…-v640.webp` pour les photos du compartiment `restaurant-media`, repli
+  automatique sur l'image complète (vérifié avec la vignette absente, sonde `GVIG_TEST`). Images
+  base64 ou externes : balise inchangée.
+
