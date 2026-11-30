@@ -681,7 +681,11 @@ end $$$m83$;
     where s.role = 'Cuisine' and s.status = 'Actif' and s.user_id is not null limit 1;
   select user_id into id_tmp from tr_admins_plateforme order by ajoute_le limit 1;
   select count(*) into k from tr_admins_plateforme;
-  res := res || 'admins_plateforme=' || k || ' | ';
+  -- Propriétaire ordinaire (jamais un compte administrateur de la plateforme)
+  select r.* into adm from restaurants r where r.owner_id not in (select user_id from tr_admins_plateforme)
+    and r.slug is not null order by r.created_at desc limit 1;
+  select name, price into pay from products where restaurant_id = a.id and coalesce(price, 0) > 0 limit 1;
+  res := res || 'admins_plateforme=' || k || ' proprietaire_ordinaire_admin=' || (adm.owner_id in (select user_id from tr_admins_plateforme)) || ' | ';
   select u.id into u_new from auth.users u
     where not exists (select 1 from restaurants x where x.owner_id = u.id)
       and not exists (select 1 from staff x where x.user_id = u.id)
@@ -690,7 +694,7 @@ end $$$m83$;
     order by u.created_at limit 1;
 
   -- P1/P2 : un restaurant (propriétaire) et un employé ne peuvent ni lire ni modifier les réglages globaux
-  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', adm.owner_id, 'role', 'authenticated')::text, true);
   set local role authenticated;
   begin perform tr_admin_pa_reglages(); res := res || 'P1 ECHEC proprietaire lit | ';
   exception when others then res := res || 'P1 proprietaire refuse ' || sqlstate || ' | '; end;
@@ -731,9 +735,9 @@ end $$$m83$;
   res := res || 'P3b restaurants encore sur whatsapp=' || n || ' | ';
 
   -- P4 : un restaurant ne peut pas contourner (requête directe du navigateur)
-  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', adm.owner_id, 'role', 'authenticated')::text, true);
   set local role authenticated;
-  begin update restaurants set order_notification_channel = 'whatsapp' where id = a.id;
+  begin update restaurants set order_notification_channel = 'whatsapp' where id = adm.id;
     res := res || 'P4 ECHEC reactivation acceptee | ';
   exception when others then res := res || 'P4 reactivation refusee ' || sqlstate || ' msg="' || sqlerrm || '" | '; end;
   reset role;
@@ -744,9 +748,9 @@ end $$$m83$;
   exception when others then res := res || 'P4b envoi serveur bloque ' || sqlstate || ' | '; end;
 
   -- P5 : l'e-mail reste disponible et modifiable
-  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', adm.owner_id, 'role', 'authenticated')::text, true);
   set local role authenticated;
-  begin update restaurants set order_notification_channel = 'email' where id = a.id; get diagnostics n = row_count;
+  begin update restaurants set order_notification_channel = 'email' where id = adm.id; get diagnostics n = row_count;
     res := res || 'P5 email choisi: ' || n || ' | ';
   exception when others then res := res || 'P5 ECHEC ' || sqlstate || ' ' || left(sqlerrm, 60) || ' | '; end;
   reset role;
@@ -755,7 +759,7 @@ end $$$m83$;
   perform set_config('request.jwt.claims', json_build_object('sub', u_new, 'role', 'authenticated')::text, true);
   set local role authenticated;
   begin
-    select to_jsonb(f) into v from create_my_restaurant(p_name => 'AUDIT DEFAUT', p_slug => 'audit-defaut-' || substr(md5(random()::text), 1, 6)) f;
+    select to_jsonb(f) into v from create_my_restaurant(p_name => 'AUDIT DEFAUT', p_plan => 'free', p_slug => 'audit-defaut-' || substr(md5(random()::text), 1, 6)) f;
     res := res || 'P6 nouveau restaurant: canal=' || coalesce(v->>'order_notification_channel', 'aucun')
            || ' adresse=' || case when coalesce(v->>'order_notification_email', '') <> '' then 'renseignee' else 'vide' end
            || ' wave=' || coalesce(v->'payment_toggles'->>'wave', '?') || ' | ';
@@ -774,19 +778,19 @@ end $$$m83$;
     res := res || 'P7x ECHEC forcage actif paiement accepte | ';
   exception when others then res := res || 'P7x forcage actif paiement refuse ' || sqlstate || ' | '; end;
   reset role;
-  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', adm.owner_id, 'role', 'authenticated')::text, true);
   set local role authenticated;
-  begin update restaurants set payment_toggles = jsonb_set(coalesce(payment_toggles, '{}'), '{wave}', 'true') where id = a.id;
+  begin update restaurants set payment_toggles = jsonb_set(coalesce(payment_toggles, '{}'), '{wave}', 'true') where id = adm.id;
     res := res || 'P7b ECHEC wave reactive | ';
   exception when others then res := res || 'P7b wave refuse msg="' || sqlerrm || '" | '; end;
   reset role;
   set local role anon;
   begin perform save_public_order_idem(a.id, jsonb_build_object('client','Client Test','phone','+221770000000','type','pickup',
-        'items','[{"name":"Test","qty":1,"price":500}]'::jsonb,'total',500,'pay','wave'), gen_random_uuid()::text);
+        'items',jsonb_build_array(jsonb_build_object('name',pay.name,'qty',1,'price',pay.price)),'total',pay.price,'pay','wave'), gen_random_uuid()::text);
     res := res || 'P7c ECHEC commande wave acceptee | ';
   exception when others then res := res || 'P7c commande wave refusee ' || sqlstate || ' msg="' || left(sqlerrm, 70) || '" | '; end;
   begin perform save_public_order_idem(a.id, jsonb_build_object('client','Client Test','phone','+221770000000','type','pickup',
-        'items','[{"name":"Test","qty":1,"price":500}]'::jsonb,'total',500,'pay','cash'), gen_random_uuid()::text);
+        'items',jsonb_build_array(jsonb_build_object('name',pay.name,'qty',1,'price',pay.price)),'total',pay.price,'pay','cash'), gen_random_uuid()::text);
     res := res || 'P7d commande especes acceptee | ';
   exception when others then res := res || 'P7d commande especes: ' || sqlstate || ' ' || left(sqlerrm, 70) || ' | '; end;
   reset role;
