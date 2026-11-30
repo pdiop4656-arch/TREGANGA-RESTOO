@@ -583,7 +583,8 @@ function settingsBodyHtml(){
       <span style="font-size:13.5px;font-weight:500;display:flex;align-items:center;gap:8px;">${ic('bell',15)}Notifications de nouvelles commandes</span>
       <div class="toggle ${RESTAURANT.notificationsEnabled?'on':''}" onclick="RESTAURANT.notificationsEnabled=!RESTAURANT.notificationsEnabled;renderDashSection('settings');refreshNotifDot();persistRestaurant();"><div class="dot"></div></div>
     </div>
-    ${orderNotificationSettingsHtml()}`;
+    ${orderNotificationSettingsHtml()}
+    ${trAssistanceCarteHtml()}`;
 
   if(settingsTab==='Horaires & IA') return `${DAY_LABELS_FULL.map((d,i)=>{
     const h = RESTAURANT.hours[i];
@@ -1101,6 +1102,50 @@ function trCanalVerrouHtml(etat, actif){
 }
 function trBoutonCanalVerrouille(etat, actif, libelle){
   return `<button type="button" class="toggle ${actif?'on':''}" role="switch" aria-checked="${actif?'true':'false'}" aria-disabled="true" disabled data-canal-verrouille="1" aria-label="${escapeAttr(libelle)} : réglage verrouillé par TerangaResto" title="${escapeAttr(etat.message||'Réglage verrouillé par TerangaResto')}" style="opacity:.45;cursor:not-allowed;"><span class="dot"></span></button>`;
+}
+/* Assistance TerangaResto : le propriétaire autorise une intervention limitée dans le temps, sans jamais
+   communiquer son mot de passe. Lecture seule par défaut ; la modification se limite aux domaines cochés.
+   Paiements, abonnement, personnel et mots de passe restent hors de portée (contrôlé par la base). */
+let trAssistanceEtat = null;
+function trAssistanceCarteHtml(){
+  if(typeof realAccessKind!=='undefined' && realAccessKind!=='owner') return '';
+  if(trAssistanceEtat===null){
+    trAssistanceEtat = {chargement:true};
+    supabaseClient.rpc('tr_assistance_etat', {p_restaurant_id: RESTAURANT.id}).then(({data, error})=>{
+      trAssistanceEtat = error ? {indisponible:true} : data;
+      const card=document.getElementById('trAssistanceCarte'); if(card) card.outerHTML = trAssistanceCarteHtml();
+    });
+  }
+  if(trAssistanceEtat && trAssistanceEtat.indisponible) return '';
+  const acces = trAssistanceEtat && trAssistanceEtat.acces;
+  const journal = (trAssistanceEtat && trAssistanceEtat.journal) || [];
+  const fmtDate = v => { try{ return new Date(v).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'}); }catch(e){ return ''; } };
+  return `<div class="card" id="trAssistanceCarte" style="padding:16px;margin-top:16px;border:1px solid var(--cream-line);background:var(--surface);">
+    <p style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-faint);">ASSISTANCE TERANGARESTO</p>
+    <p style="font-size:11.8px;color:var(--ink-soft);margin:4px 0 10px;">Autorisez notre équipe à consulter votre espace pour vous aider, sans communiquer votre mot de passe. L’accès expire automatiquement et chaque action est enregistrée.</p>
+    ${acces ? `<div style="padding:10px 12px;border-radius:10px;background:rgba(232,135,30,.09);margin-bottom:10px;"><p style="font-size:13px;font-weight:700;">Accès ouvert jusqu’au ${escapeHtml(fmtDate(acces.expire_le))}</p><p style="font-size:12px;color:var(--ink-soft);">${acces.perimetre==='modification'?'Modification autorisée : '+escapeHtml((acces.domaines||[]).join(', ')):'Lecture seule'}</p>
+      <button type="button" class="btn btn-outline btn-sm" style="margin-top:8px;" onclick="trAssistanceFermer()">Fermer l’accès maintenant</button></div>`
+    : `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+      <select id="trAssDuree" class="field-input" style="max-width:150px;"><option value="30">30 minutes</option><option value="120">2 heures</option><option value="1440">24 heures</option></select>
+      <select id="trAssPerimetre" class="field-input" style="max-width:190px;" onchange="document.getElementById('trAssDomaines').style.display=this.value==='modification'?'':'none'"><option value="lecture">Lecture seule</option><option value="modification">Lecture et modification</option></select></div>
+      <div id="trAssDomaines" style="display:none;margin-top:8px;font-size:12.5px;">${[['produits','Produits'],['categories','Catégories'],['horaires','Horaires'],['vitrine','Textes et adresse de la vitrine'],['livraison','Zones et frais de livraison']].map(([k,l])=>`<label style="display:inline-flex;gap:5px;margin-right:12px;"><input type="checkbox" value="${k}"> ${l}</label>`).join('')}<p style="font-size:11px;color:var(--ink-faint);margin-top:4px;">Jamais modifiables par l’assistance : paiements, abonnement, personnel, mots de passe.</p></div>
+      <input id="trAssMotif" class="field-input" maxlength="300" placeholder="Votre demande (facultatif)" style="margin-top:8px;">
+      <button type="button" class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="trAssistanceAccorder()">Autoriser l’assistance</button>`}
+    ${journal.length ? `<details style="margin-top:10px;"><summary style="font-size:12px;cursor:pointer;">Historique des interventions (${journal.length})</summary>${journal.map(j=>`<p style="font-size:11.5px;color:var(--ink-soft);margin-top:4px;">${escapeHtml(fmtDate(j.le))} · ${escapeHtml(j.par)} · ${escapeHtml(j.action)}${j.cible?' · '+escapeHtml(j.cible):''}</p>`).join('')}</details>` : ''}
+  </div>`;
+}
+async function trAssistanceAccorder(){
+  const perimetre = document.getElementById('trAssPerimetre').value;
+  const domaines = Array.from(document.querySelectorAll('#trAssDomaines input:checked')).map(i=>i.value);
+  const {data, error} = await supabaseClient.rpc('tr_assistance_accorder', {p_restaurant_id: RESTAURANT.id, p_minutes: Number(document.getElementById('trAssDuree').value),
+    p_perimetre: perimetre, p_domaines: domaines, p_motif: document.getElementById('trAssMotif').value});
+  if(error){ toast(error.message || 'Autorisation impossible.'); return; }
+  toast('Assistance autorisée.'); trAssistanceEtat = null; const card=document.getElementById('trAssistanceCarte'); if(card) card.outerHTML = trAssistanceCarteHtml();
+}
+async function trAssistanceFermer(){
+  const {error} = await supabaseClient.rpc('tr_assistance_revoquer', {p_restaurant_id: RESTAURANT.id});
+  if(error){ toast(error.message || 'Fermeture impossible.'); return; }
+  toast('Accès d’assistance fermé.'); trAssistanceEtat = null; const card=document.getElementById('trAssistanceCarte'); if(card) card.outerHTML = trAssistanceCarteHtml();
 }
 function orderNotificationSettingsHtml(){
   if(!TR_PARAMETRES_PLATEFORME){

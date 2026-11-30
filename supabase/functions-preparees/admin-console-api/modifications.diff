@@ -1,0 +1,42 @@
+421c421,425
+<   return [...unique.values()].sort((a, b) => a.email.localeCompare(b.email));
+---
+>   // Adresses désabonnées (réponse « STOP » ou demande enregistrée par l'administration) : jamais destinataires.
+>   const { data: optOuts, error: optOutError } = await client.from("tr_desabonnements_email").select("email");
+>   if (optOutError) throw new ApiError(503, "OPT_OUT_LIST_UNAVAILABLE", "La liste des désabonnements est indisponible : aucune campagne ne peut être préparée sans elle.");
+>   const blocked = new Set((optOuts ?? []).map((row: { email: string }) => String(row.email).toLowerCase()));
+>   return [...unique.values()].filter((row) => !blocked.has(row.email)).sort((a, b) => a.email.localeCompare(b.email));
+725a730,731
+>       // Correctif 01/12 : l'expiration était seulement renvoyée à l'écran ; la base gardait « connected ».
+>       await client.from("tr_admin_gmail_connections").update({ status: "authorization_expired", last_error_code: error.code, updated_at: new Date().toISOString() }).eq("connection_key", "primary");
+912c918,919
+<   const bodyHtml = buildCampaignHtml(bodyText, templateSnapshot);
+---
+>   const bodyWithFooter = testOnly ? bodyText : `${bodyText}\n\n—\nPour ne plus recevoir ces messages de TerangaResto, répondez simplement « STOP » à cet e-mail.`;
+>   const bodyHtml = buildCampaignHtml(bodyWithFooter, templateSnapshot);
+914c921
+<     created_by: userId, actor_email: actorEmail, subject, body_text: bodyText, body_html: bodyHtml,
+---
+>     created_by: userId, actor_email: actorEmail, subject, body_text: bodyWithFooter, body_html: bodyHtml,
+1371c1378
+<     const actions = new Set(["session", "overview", "users_count", "restaurants", "subscriptions", "payments", "domains", "channels", "restaurant_detail", "audit_log", "gmail_status", "gmail_verify", "gmail_oauth_start", "gmail_disconnect", "campaign_recipients", "campaign_preflight", "campaign_create_draft", "campaign_create_test_draft", "campaigns_list", "campaign_detail", "campaign_archive", "campaign_quota_status", "campaign_begin", "campaign_process", "campaign_resume_deferred", "reminder_summary", "reminders_list", "reminder_detail", "order_analytics", "notifications", "email_template_get", "email_template_save", "email_template_reset"]);
+---
+>     const actions = new Set(["session", "overview", "users_count", "restaurants", "subscriptions", "payments", "domains", "channels", "restaurant_detail", "audit_log", "gmail_status", "gmail_verify", "gmail_oauth_start", "gmail_disconnect", "campaign_recipients", "campaign_preflight", "campaign_create_draft", "campaign_create_test_draft", "campaigns_list", "campaign_detail", "campaign_archive", "campaign_quota_status", "campaign_begin", "campaign_process", "campaign_resume_deferred", "reminder_summary", "reminders_list", "reminder_detail", "order_analytics", "notifications", "email_template_get", "email_template_save", "email_template_reset", "desabonnements_liste", "desabonnement_ajouter", "desabonnement_retirer"]);
+1488a1496,1512
+>           break;
+>         }
+>         case "desabonnements_liste": {
+>           const { data, error } = await client.from("tr_desabonnements_email").select("email,source,cree_le").order("cree_le", { ascending: false }).limit(500);
+>           if (error) throw new ApiError(503, "OPT_OUT_LIST_UNAVAILABLE", "Liste des désabonnements indisponible (migration à appliquer).");
+>           result = { rows: data ?? [] };
+>           break;
+>         }
+>         case "desabonnement_ajouter":
+>         case "desabonnement_retirer": {
+>           const target = String(body.email ?? "").trim().toLowerCase();
+>           if (!EMAIL_RE.test(target)) throw new ApiError(400, "INVALID_EMAIL", "Adresse e-mail invalide.");
+>           const { error } = action === "desabonnement_ajouter"
+>             ? await client.from("tr_desabonnements_email").upsert({ email: target, source: String(body.source ?? "reponse_stop").slice(0, 40), par: user.id })
+>             : await client.from("tr_desabonnements_email").delete().eq("email", target);
+>           if (error) throw new ApiError(503, "OPT_OUT_SAVE_FAILED", "Enregistrement impossible (migration à appliquer).");
+>           result = { ok: true, email: target };

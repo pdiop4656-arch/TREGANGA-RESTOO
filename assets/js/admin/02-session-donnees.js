@@ -1039,6 +1039,7 @@ async function trAdminLoadSection(section){
   try{
     let result;
     if(section==='system-health'){await trAdminLoadSystemHealth(token);return;}
+    if(section==='advanced'){if(typeof trPaCharger==='function')await trPaCharger(token);else trAdminRenderUnsupported(section);return;}
     if(['notifications','reminders','campaigns','settings'].includes(section)){
       if(token!==trAdminLoadToken)return;
       if(section==='reminders'){await trAdminLoadReminderSection(token);return;}
