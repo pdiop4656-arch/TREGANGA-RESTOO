@@ -34,7 +34,6 @@
   -- E2 : propriétaire — adresse + textes d'accueil via la fonction dédiée
   begin
     v := tr_enregistrer_identite_restaurant(a.id, 'pape-diop-test-annule', 'Bienvenue chez Pape', 'Cuisine sénégalaise');
-    select slug || ' / ' || hero_title || ' / ' || hero_subtitle into v from restaurants where id = a.id and false;
     res := res || 'E2 identite: ' || (v->>'modifie') || ' | ';
   exception when others then res := res || 'E2 ECHEC ' || sqlstate || ' ' || left(sqlerrm, 80) || ' | ';
   end;
