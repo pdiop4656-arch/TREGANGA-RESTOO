@@ -247,6 +247,30 @@ function renderSidebarLogo(){
 function trialDurationForPlan(plan){
   return plan==='free' ? FREE_TRIAL_DAYS : 14;
 }
+/* Messages de la plateforme (Paramètres avancés › Messages) : seulement ceux qui visent CE restaurant, décidés par la
+   base (tr_messages_restaurant). Masquables pour la session. */
+let trMessagesPlateforme = {restaurant:null, liste:[], chargement:false};
+function trMessagesCharger(){
+  const rid = RESTAURANT && RESTAURANT.id; if(!rid || typeof supabaseClient==='undefined' || !supabaseClient) return;
+  if(trMessagesPlateforme.restaurant===rid || trMessagesPlateforme.chargement) return;
+  trMessagesPlateforme.chargement = true;
+  Promise.resolve(supabaseClient.rpc('tr_messages_restaurant', {p_restaurant_id: rid})).then(({data, error})=>{
+    trMessagesPlateforme = {restaurant:rid, liste: (!error && Array.isArray(data)) ? data : [], chargement:false};
+    if(trMessagesPlateforme.liste.length){ try{ renderPlanBadgeAndBanner(); if(state.view==='dashboard' && state.dashSection==='overview') renderDashSection('overview'); }catch(e){} }
+  }).catch(()=>{ trMessagesPlateforme = {restaurant:rid, liste:[], chargement:false}; });
+}
+function trMessagesHtml(emplacement){
+  trMessagesCharger();
+  const rid = RESTAURANT && RESTAURANT.id; if(trMessagesPlateforme.restaurant!==rid) return '';
+  const couleurs = {info:['#28599e','rgba(40,89,158,.10)'], attention:['#875b0c','rgba(232,135,30,.13)'], important:['#a82f3a','rgba(195,59,50,.10)']};
+  let masques = []; try{ masques = JSON.parse(sessionStorage.getItem('tr_messages_masques')||'[]'); }catch(e){}
+  return trMessagesPlateforme.liste.filter(m=>m.emplacement===emplacement && !masques.includes(m.id)).map(m=>{ const c=couleurs[m.niveau]||couleurs.info;
+    return `<div data-message-plateforme="${escapeAttr(m.id)}" style="background:${c[1]};color:${c[0]};padding:9px 20px;font-size:13px;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;${emplacement==='vue_ensemble'?'border-radius:12px;margin-bottom:12px;':''}"><span>${ic('info',15)} <strong>${escapeHtml(m.titre)}</strong> — ${escapeHtml(m.texte)}</span><button type="button" aria-label="Masquer ce message" onclick="trMessageMasquer('${escapeAttr(m.id)}')" style="background:none;border:0;color:inherit;cursor:pointer;font-size:16px;line-height:1;">×</button></div>`; }).join('');
+}
+function trMessageMasquer(id){
+  try{ const l=JSON.parse(sessionStorage.getItem('tr_messages_masques')||'[]'); l.push(id); sessionStorage.setItem('tr_messages_masques', JSON.stringify(l)); }catch(e){}
+  document.querySelectorAll(`[data-message-plateforme="${CSS.escape(id)}"]`).forEach(e=>e.remove());
+}
 function renderPlanBadgeAndBanner(){
   const badge = document.getElementById('planBadgeTop');
   const status = computeEffectiveSubscriptionStatus();
@@ -274,6 +298,7 @@ function renderPlanBadgeAndBanner(){
   } else {
     banner.innerHTML = `<div style="background:var(--forest-soft);color:var(--forest);padding:9px 20px;font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${ic('checkCircle',15)}Abonnement actif — Plan ${planLabel}. Accès valide encore ${periodLeft} jour${periodLeft>1?'s':''}.</div>`;
   }
+  const annonces = trMessagesHtml('bandeau'); if(annonces) banner.insertAdjacentHTML('beforeend', annonces);
 }
 function startPasswordRecoveryResendCountdown(seconds=30){
   passwordRecoveryResendTimer = Math.max(0, Number(seconds)||0);

@@ -1,0 +1,22 @@
+Tests annulés (transaction rejetée) — base de production, 30/11 soir.
+
+MESSAGES AUX RESTAURANTS (20261201_messages_plateforme)
+S0 sélection vide refusée: Choisissez au moins un restaurant.
+L1 états: Pour tous=en_cours/32, Pour A seulement=en_cours/1, Programmé=programme/32
+A voit: Pour tous, Pour A seulement
+A lit B (doit vide): []
+A liste admin refusée / A table refusée
+B voit: Pour tous            (ne voit ni le message de A ni le message programmé)
+B après désactivation: rien
+ANON refusé
+journal: 4 entrées (3 créations + 1 désactivation)
+
+CANAUX (20261201_canaux_detail + correctif droits)
+T0 enregistrement ordinaire par le propriétaire: 1 (échouait avant le correctif : 42501 tr_fonction_valeur_imposee)
+T1 activer e-mail: 1 · T2 statut: actif · T3 désactiver: 1 · T4 autre restaurant: 0
+T5 WhatsApp refusé (bloqué) · T6 e-mail bloqué globalement: activation refusée
+Vue admin : 32 restaurants, e-mail désactivé par les 32 restaurants, WhatsApp bloqué pour 32 ; propriétaire et anonyme refusés.
+
+CENTRE DE PILOTAGE (20261201_centre_pilotage)
+Administrateur : 2,3 s, 5 interventions déduites (Gmail, aucun canal activé, paiement non vérifié depuis 30 j, 1 expiration sous 7 j, aucune restauration testée).
+Propriétaire et anonyme refusés.

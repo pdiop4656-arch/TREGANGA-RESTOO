@@ -248,9 +248,58 @@ async function trPaAjouterCanal(){
 }
 
 /* 3. MESSAGES ET NOTIFICATIONS --------------------------------------------------------------------- */
+const TR_PA_MSG_ETATS = {en_cours:['Affiché en ce moment','good'], programme:['Programmé','blue'], termine:['Terminé',''], desactive:['Désactivé','bad']};
+const TR_PA_MSG_NIVEAUX = {info:['Information','#28599e','#eaf1ff'], attention:['Attention','#875b0c','#fff4d9'], important:['Important','#a82f3a','#fdeced']};
+function trPaApercuAnnonceHtml(titre, texte, niveau){ const n=TR_PA_MSG_NIVEAUX[niveau]||TR_PA_MSG_NIVEAUX.info;
+  return `<div style="background:${n[2]};color:${n[1]};padding:9px 14px;border-radius:9px;font-size:13px;max-width:640px"><strong>${trPaE(titre||'(titre)')}</strong> — ${trPaE(texte||'(texte)')}</div>`; }
+function trPaDateLocale(v){ if(!v) return ''; const d=new Date(v); if(isNaN(d)) return ''; const z=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; }
+function trPaFormulaireMessage(m){
+  m = m || {niveau:'info', emplacement:'bandeau', cible:'tous', restaurants:[]};
+  trPa.msgEdition = m; trPa.msgSelection = new Set(m.restaurants||[]);
+  const restos = (trPa.msgRestos||[]);
+  const el = document.getElementById('trPaMsgForm'); if(!el) return;
+  el.innerHTML = `<div class="tr-admin-callout" style="margin:0">
+    <div class="tr-admin-filters"><input id="trPaMsgTitre" class="tr-admin-input" maxlength="120" placeholder="Titre" value="${trPaE(m.titre||'')}" style="min-width:260px" oninput="trPaMsgApercu()">
+      ${trPaSelect('trPaMsgNiveau', m.niveau, [['info','Information'],['attention','Attention'],['important','Important']])}
+      ${trPaSelect('trPaMsgEmpl', m.emplacement, [['bandeau','Bandeau en haut de toutes les pages'],['vue_ensemble','Page « Vue d’ensemble »']])}</div>
+    <textarea id="trPaMsgTexte" class="tr-admin-input" rows="3" maxlength="800" style="width:100%" placeholder="Texte affiché aux restaurants" oninput="trPaMsgApercu()">${trPaE(m.texte||'')}</textarea>
+    <div class="tr-admin-filters"><label class="tr-admin-muted" style="margin:0">Début</label><input id="trPaMsgDebut" type="datetime-local" class="tr-admin-input" value="${trPaDateLocale(m.debut)}">
+      <label class="tr-admin-muted" style="margin:0">Fin (facultative)</label><input id="trPaMsgFin" type="datetime-local" class="tr-admin-input" value="${trPaDateLocale(m.fin)}">
+      ${trPaSelect('trPaMsgCible', m.cible, [['tous','Tous les restaurants'],['selection','Restaurants choisis']])}</div>
+    <details ${m.cible==='selection'?'open':''}><summary style="cursor:pointer;font-size:13px">Restaurants choisis (${trPa.msgSelection.size})</summary>
+      <input class="tr-admin-input" placeholder="Filtrer" oninput="document.querySelectorAll('#trPaMsgListe label').forEach(l=>l.hidden=!l.textContent.toLowerCase().includes(this.value.toLowerCase()))" style="margin:6px 0">
+      <div id="trPaMsgListe" style="max-height:200px;overflow:auto;columns:2">${restos.map(r=>`<label style="display:block;font-size:12.5px"><input type="checkbox" value="${trPaE(r.id)}" ${trPa.msgSelection.has(r.id)?'checked':''} onchange="this.checked?trPa.msgSelection.add(this.value):trPa.msgSelection.delete(this.value)"> ${trPaE(r.nom||r.slug)}</label>`).join('')}</div></details>
+    <p class="tr-admin-muted" style="margin:8px 0 4px">Aperçu dans le gestionnaire :</p><div id="trPaMsgApercu">${trPaApercuAnnonceHtml(m.titre, m.texte, m.niveau)}</div>
+    <div class="tr-admin-filters" style="margin-top:8px"><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trPaEnregistrerMessage()">${m.id?'Enregistrer les modifications':'Publier le message'}</button><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="document.getElementById('trPaMsgForm').innerHTML=''">Annuler</button></div></div>`;
+  document.getElementById('trPaMsgNiveau').onchange = trPaMsgApercu;
+}
+function trPaMsgApercu(){ const a=document.getElementById('trPaMsgApercu'); if(a) a.innerHTML = trPaApercuAnnonceHtml(trPaVal('trPaMsgTitre'), trPaVal('trPaMsgTexte'), trPaVal('trPaMsgNiveau')); }
+async function trPaEnregistrerMessage(){
+  const m = trPa.msgEdition||{}, iso = v => v ? new Date(v).toISOString() : '';
+  const p = {id:m.id||'', titre:trPaVal('trPaMsgTitre'), texte:trPaVal('trPaMsgTexte'), niveau:trPaVal('trPaMsgNiveau'), emplacement:trPaVal('trPaMsgEmpl'),
+    debut:iso(trPaVal('trPaMsgDebut')), fin:iso(trPaVal('trPaMsgFin')), cible:trPaVal('trPaMsgCible'), restaurants:[...(trPa.msgSelection||[])]};
+  const n = p.cible==='tous' ? (trPa.msgRestos||[]).length : p.restaurants.length;
+  if(!confirm(`${m.id?'Modifier':'Publier'} ce message pour ${n} restaurant(s) ?\n\n« ${p.titre} »\n${p.debut?'À partir du '+new Date(p.debut).toLocaleString('fr-FR'):'Dès maintenant'}${p.fin?' jusqu’au '+new Date(p.fin).toLocaleString('fr-FR'):''}`)) return;
+  try{ await trPaRpc('tr_admin_message_enregistrer', {p}); toast('Message enregistré.'); void trPaCharger(trAdminLoadToken); }
+  catch(error){ trAdminSetNotice(error.message, true); }
+}
+async function trPaActiverMessage(id, actif){
+  if(!confirm(actif?'Réactiver ce message ?':'Désactiver ce message ? Il disparaît immédiatement des gestionnaires.')) return;
+  try{ await trPaRpc('tr_admin_message_activer', {p_id:id, p_actif:actif}); toast(actif?'Message réactivé.':'Message désactivé.'); void trPaCharger(trAdminLoadToken); }
+  catch(error){ trAdminSetNotice(error.message, true); }
+}
 async function trPaMessages(){
-  const r = trPa.reglages = await trPaRpc('tr_admin_pa_reglages');
-  return (r.canaux||[]).map(k=>trAdminPanel(`Messages — ${k.libelle}`, TR_PA_MESSAGES.map(([cle, lib])=>{ const id=`trPaM_${k.canal}_${cle}`;
+  const [r, l, det] = await Promise.all([trPaRpc('tr_admin_pa_reglages'), trPaRpc('tr_admin_messages_liste'), trPaRpc('tr_admin_pa_canaux_detail')]);
+  trPa.reglages = r; trPa.msgRestos = det.restaurants||[]; trPa.msgListe = l.messages||[];
+  const lignes = (l.messages||[]).map(m=>{ const e=TR_PA_MSG_ETATS[m.etat]||[m.etat,''];
+    return `<tr><td><strong>${trPaE(m.titre)}</strong><div class="tr-admin-muted" style="margin:2px 0 0">${trPaE(m.texte.length>120?m.texte.slice(0,120)+'…':m.texte)}</div></td><td>${trPaChip(e[0],e[1])}</td>
+      <td>${trPaE(m.emplacement==='bandeau'?'Bandeau (toutes les pages)':'Vue d’ensemble')}</td><td>${trPaE(trAdminDate(m.debut))}${m.fin?'<br>→ '+trPaE(trAdminDate(m.fin)):''}</td>
+      <td>${m.cible==='tous'?`Tous (${m.restaurants_cibles})`:trPaE((m.noms_cibles||[]).join(', '))}</td>
+      <td><button type="button" class="tr-admin-inline-link" onclick="trPaFormulaireMessage(trPa.msgListe.find(x=>x.id==='${m.id}'))">Modifier</button> · <button type="button" class="tr-admin-inline-link" onclick="trPaActiverMessage('${m.id}', ${!m.actif})">${m.actif?'Désactiver':'Réactiver'}</button></td></tr>`; }).join('');
+  return trAdminPanel('Messages aux restaurants', `<button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trPaFormulaireMessage()">Nouveau message</button><div id="trPaMsgForm" style="margin:10px 0"></div>
+      <div class="tr-admin-table-wrap"><table><thead><tr><th>Message</th><th>État</th><th>Emplacement</th><th>Période</th><th>Destinataires</th><th></th></tr></thead><tbody>${lignes||'<tr><td colspan="6">Aucun message créé.</td></tr>'}</tbody></table></div>`,
+      'Affichés dans le gestionnaire des restaurants visés uniquement, pendant la période choisie. Chaque création, modification ou désactivation est inscrite au journal.')
+    + (r.canaux||[]).map(k=>trAdminPanel(`Messages d’indisponibilité — ${k.libelle}`, TR_PA_MESSAGES.map(([cle, lib])=>{ const id=`trPaM_${k.canal}_${cle}`;
     return `<div style="margin-bottom:12px"><label for="${id}" style="font-size:12px;font-weight:700">${trPaE(lib)}</label>
       <textarea id="${id}" class="tr-admin-input" rows="2" maxlength="600" style="width:100%" oninput="trPaApercuMessage('${id}')">${trPaE((k.messages||{})[cle]||'')}</textarea>
       <div id="${id}_apercu" style="margin-top:6px">${trPaApercuMessageHtml((k.messages||{})[cle]||'')}</div></div>`; }).join('')

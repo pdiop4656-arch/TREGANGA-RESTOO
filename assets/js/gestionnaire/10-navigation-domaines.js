@@ -523,6 +523,7 @@ function dashOverview(){
   return `
   <div class="tr-overview-flow">
     <div class="tr-overview-main">
+  ${typeof trMessagesHtml==='function' ? trMessagesHtml('vue_ensemble') : ''}
   ${notificationBlockedBannerHtml()}
   <div class="flex items-center justify-between" style="margin-bottom:14px;flex-wrap:wrap;gap:10px;">
     <div><h1 class="font-display" style="font-size:22px;">Vue d'ensemble</h1><p style="font-size:13px;color:var(--ink-soft);">Suivez l'activité de <span class="resto-name">${escapeHtml(RESTO_NAME)}</span> en un coup d'œil.</p></div>
