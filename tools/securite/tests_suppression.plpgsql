@@ -94,7 +94,7 @@
   -- S11 : historique sans données personnelles
   select resultat::text into res_tmp from tr_operations_suppression order by cree_le desc limit 1;
   res := res || 'S11 historique contient nom=' || (res_tmp ilike '%TEST SUPPRESSION%') || ' email=' || (res_tmp ilike '%@invalid%')
-         || ' archives contiennent nom=' || exists (select 1 from tr_archives_comptables a where to_jsonb(a)::text ilike '%TEST SUPPRESSION%') || ' | ';
+         || ' archives contiennent nom=' || exists (select 1 from tr_archives_comptables ac where to_jsonb(ac)::text ilike '%TEST SUPPRESSION%') || ' | ';
   -- S12 : compteur « supprimés »
   perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated', 'session_id', u_new)::text, true);
   set local role authenticated;
