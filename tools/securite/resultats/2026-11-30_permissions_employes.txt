@@ -21,3 +21,24 @@ E[settings] horaires+couleur: 1
 Employé Administrateur produits: 20
 Propriétaire produits: 20 · paramètres: 1 · catégorie: ok
 Anonyme lecture produits publiés: 15
+
+=== APPLICATION EN PRODUCTION — 30/11 ~22:57 (autorisation de l'administrateur, 22:53) ===
+Avant : products_staff_write et categories_staff_write (ALL, is_restaurant_staff) ; aucune fonction tr_restaurant_peut_un / tr_garde_permissions_restaurant.
+Après : products_staff_read/insert/update/delete, categories_staff_read/insert/update/delete, déclencheur tr_garde_permissions_restaurant.
+Données : 192 produits / 80 catégories / 32 restaurants — empreintes identiques avant et après
+  (produits 56e519d1c7710a8c45519de55f12d8a6, restaurants 93162695add19ea2557be46383b84244). Permissions du personnel inchangées.
+
+Tests après application (production, transaction annulée) :
+Cuisine (réel: orders,customers,variants) → produit:1 catégorie:non paramètres:non couleur:non commandes:181 lecture:20
+Caissier (pos,orders,inventory,overview) → produit:1 catégorie:non paramètres:non couleur:non commandes:181 lecture:20
+Commandes seulement → produit:0 catégorie:non paramètres:non couleur:non commandes:181 lecture:20
+Catalogue (products,categories) → produit:1 catégorie:oui paramètres:non couleur:non commandes:181 lecture:20
+Paramètres (settings) → produit:0 catégorie:non paramètres:oui couleur:oui commandes:181 lecture:20
+Bibliothèque (library) → produit:1 catégorie:oui paramètres:non couleur:oui commandes:181 lecture:20
+Contournements par requête directe (employé « Commandes ») : insertion produit refusée ; suppression 0 ; déplacement vers un autre restaurant 0 ;
+  nom+adresse refusé ; publication refusée ; abonnement refusé ; s'auto-attribuer des permissions 0 ; RPC identité refusée.
+Propriétaire → produits:20 paramètres+couleur:1 catégorie:oui
+Employé Administrateur → produits:20 paramètres+couleur:1 catégorie:oui
+Assistance autorisée (catalogue+paramètres) → produit:1 paramètres:1 ; sur un autre restaurant : 0
+Isolation (toutes les tables avec restaurant_id) : employé 0, propriétaire 0 ligne d'un autre restaurant modifiée.
+Visiteur anonyme : 15 produits de vitrines publiées lisibles ; modification refusée.

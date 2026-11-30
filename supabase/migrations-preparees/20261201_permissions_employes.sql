@@ -1,3 +1,4 @@
+-- APPLIQUÉE en production le 30/11/2026 vers 22:57 avec l'autorisation écrite de l'administrateur (message de 22:53).
 -- TerangaResto — Permissions des employés appliquées par la base (et plus seulement par l'interface).
 -- Avant : tout employé actif pouvait modifier produits, catégories et paramètres généraux du restaurant,
 -- même sans la section correspondante. Après :
