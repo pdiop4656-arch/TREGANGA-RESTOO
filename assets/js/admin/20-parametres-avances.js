@@ -358,7 +358,7 @@ async function trPaModifierProduitAssistance(pid){
 
 /* 7. E-MAILS COLLECTIFS (le système existant « Mail collectif » est conservé) ------------------------- */
 async function trPaCollectifs(){
-  const [d, des] = await Promise.all([trPaRpc('tr_admin_diagnostics'), trAdminRequest('desabonnements_liste').catch(e=>({erreur:e.message}))]);
+  const [d, des] = await Promise.all([trPaRpc('tr_admin_diagnostics'), trPaRpc('tr_admin_desabonnements', {p_action:'liste'}).catch(e=>({erreur:e.message}))]);
   const gm = (d.services||[]).find(s=>/Gmail/.test(s.service))||{};
   const e = TR_PA_ETATS[gm.etat]||[gm.etat,''];
   return trAdminPanel(`Envoi des campagnes (Gmail) ${trPaChip(e[0], e[1])}`, `<p style="font-size:13px">${trPaE(gm.detail||'')}</p>
@@ -371,7 +371,7 @@ async function trPaCollectifs(){
 }
 async function trPaDesabonnement(email, ajouter){
   if(!ajouter && !confirm('Réautoriser les campagnes pour '+email+' ? À faire uniquement si la personne l’a demandé.')) return;
-  try{ await trAdminRequest(ajouter?'desabonnement_ajouter':'desabonnement_retirer', {email}); toast('Enregistré.'); void trPaCharger(trAdminLoadToken); }
+  try{ await trPaRpc('tr_admin_desabonnements', {p_action:ajouter?'ajouter':'retirer', p_email:email}); toast('Enregistré.'); void trPaCharger(trAdminLoadToken); }
   catch(error){ trAdminSetNotice(error.message, true); }
 }
 
