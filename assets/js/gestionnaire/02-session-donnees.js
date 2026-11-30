@@ -102,6 +102,7 @@ async function loadRestaurantCore(restaurantId, fastDashboard=false, deferCatalo
   RESTAURANT.isPublished = !!r.is_published;
   RESTAURANT.heroTitle = r.hero_title || '';
   RESTAURANT.heroSubtitle = r.hero_subtitle || '';
+  trIdentiteEnregistree = trEmpreinteIdentite();
   RESTAURANT.subscriptionStatus = r.subscription_status || 'trialing';
   RESTAURANT.billingCycle = r.billing_cycle || 'monthly';
   RESTAURANT.trialEndsAt = r.trial_ends_at ? new Date(r.trial_ends_at).getTime() : null;
@@ -464,7 +465,7 @@ async function persistRestaurant(){
     // Supabase. Les champs d'e-mail de notification et les champs hero sont
     // gérés par leurs mécanismes dédiés / le patch SQL associé.
     const payload = {
-      name:RESTAURANT.name, slug:RESTAURANT.slug, type:RESTAURANT.type,
+      name:RESTAURANT.name, type:RESTAURANT.type,
       logo_data_url:RESTAURANT.logoDataUrl, cover_data_url:RESTAURANT.coverDataUrl,
       primary_color:RESTAURANT.primary, secondary_color:RESTAURANT.secondary, text_color:RESTAURANT.textColor,
       address:RESTAURANT.address, city:RESTAURANT.city, phone:RESTAURANT.phone,
@@ -472,7 +473,6 @@ async function persistRestaurant(){
       payment_toggles:state.toggles, show_map:RESTAURANT.showMap, maps_link:RESTAURANT.mapsLink,
       notifications_enabled:RESTAURANT.notificationsEnabled,
       plan:state.plan, is_published:RESTAURANT.isPublished,
-      hero_title:RESTAURANT.heroTitle||null, hero_subtitle:RESTAURANT.heroSubtitle||null,
     };
 
     const {data,error} = await supabaseClient
@@ -490,6 +490,22 @@ async function persistRestaurant(){
       console.error('TerangaResto — sauvegarde:', error || 'Aucune ligne confirmée après enregistrement');
       setRestaurantSaveState('error');
       return false;
+    }
+    // Adresse publique et textes d'accueil : fonction serveur dédiée (droits vérifiés côté base).
+    if(trEmpreinteIdentite() !== trIdentiteEnregistree){
+      const envoi = trEmpreinteIdentite();
+      const {data:idt, error:idErr} = await supabaseClient.rpc('tr_enregistrer_identite_restaurant', {
+        p_restaurant_id: RESTAURANT.id, p_slug: RESTAURANT.slug || '',
+        p_hero_title: RESTAURANT.heroTitle || '', p_hero_subtitle: RESTAURANT.heroSubtitle || ''
+      });
+      if(idErr || !idt?.ok){
+        console.error('TerangaResto — adresse / textes d’accueil :', idErr || idt);
+        if(idErr?.message) toast(idErr.message);
+        setRestaurantSaveState('error');
+        return false;
+      }
+      if(idt.slug) RESTAURANT.slug = idt.slug;
+      trIdentiteEnregistree = envoi;
     }
     setRestaurantSaveState('saved');
     setTimeout(()=>{
@@ -510,6 +526,11 @@ async function persistRestaurant(){
       restaurantSaveTimer = setTimeout(()=>persistRestaurant(),120);
     }
   }
+}
+/* Empreinte des champs enregistrés par tr_enregistrer_identite_restaurant (slug, textes d'accueil). */
+let trIdentiteEnregistree = null;
+function trEmpreinteIdentite(){
+  return JSON.stringify([String(RESTAURANT.slug||''), String(RESTAURANT.heroTitle||'').trim(), String(RESTAURANT.heroSubtitle||'').trim()]);
 }
 async function togglePublish(){
   if(publishActionInFlight || !RESTAURANT.id) return;

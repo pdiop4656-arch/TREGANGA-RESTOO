@@ -1,0 +1,85 @@
+  -- Fixtures : restaurant de test Pape Diop (propriétaire), employé Cuisine, employé créé avec « settings ».
+  select * into a from restaurants where slug = 'pape-diop-2';
+  select s.*, r.owner_id as resto_owner into c from staff s join restaurants r on r.id = s.restaurant_id
+    where s.role = 'Cuisine' and s.status = 'Actif' and s.user_id is not null limit 1;
+  select u.id into u_auth from auth.users u
+    where not exists (select 1 from restaurants x where x.owner_id = u.id)
+      and not exists (select 1 from staff x where x.user_id = u.id)
+      and not exists (select 1 from ambassador_profiles x where x.user_id = u.id)
+    order by u.created_at limit 1;
+  insert into staff (restaurant_id, user_id, name, email, role, permissions, status, code)
+    values (c.restaurant_id, u_auth, 'Test param', 'param@invalid.test', 'Gestionnaire', '["overview","orders","settings"]'::jsonb, 'Actif', 'TR-AUDIT8')
+    returning id into s_auth;
+
+  select slug into res_tmp from restaurants where id <> a.id and slug is not null order by created_at limit 1;
+  -- E1 : propriétaire — enregistrement général complet tel que l'envoie désormais le gestionnaire
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    update restaurants set name = a.name, type = a.type, logo_data_url = a.logo_data_url, cover_data_url = a.cover_data_url,
+      primary_color = '#123456', secondary_color = a.secondary_color, text_color = a.text_color, address = 'Adresse test',
+      city = 'Dakar', phone = a.phone, hours = a.hours, delivery = a.delivery, social = a.social,
+      payment_toggles = a.payment_toggles, show_map = a.show_map, maps_link = a.maps_link,
+      notifications_enabled = a.notifications_enabled, plan = a.plan, is_published = a.is_published
+      where id = a.id;
+    get diagnostics n = row_count; res := res || 'E1 proprietaire enregistrement general: ' || n || ' | ';
+  exception when others then res := res || 'E1 ECHEC ' || sqlstate || ' ' || left(sqlerrm, 80) || ' | ';
+  end;
+  -- E1b : ancien envoi (avec slug / hero_title) — confirme la cause du bug d'origine
+  begin
+    update restaurants set name = a.name, slug = a.slug, hero_title = 'x' where id = a.id;
+    res := res || 'E1b ancien envoi accepte | ';
+  exception when others then res := res || 'E1b ancien envoi refuse ' || sqlstate || ' (cause du bug) | ';
+  end;
+  -- E2 : propriétaire — adresse + textes d'accueil via la fonction dédiée
+  begin
+    v := tr_enregistrer_identite_restaurant(a.id, 'pape-diop-test-annule', 'Bienvenue chez Pape', 'Cuisine sénégalaise');
+    select slug || ' / ' || hero_title || ' / ' || hero_subtitle into v from restaurants where id = a.id and false;
+    res := res || 'E2 identite: ' || (v->>'modifie') || ' | ';
+  exception when others then res := res || 'E2 ECHEC ' || sqlstate || ' ' || left(sqlerrm, 80) || ' | ';
+  end;
+  -- E3 : rien ne change → aucune écriture
+  begin v := tr_enregistrer_identite_restaurant(a.id, 'pape-diop-test-annule', 'Bienvenue chez Pape', 'Cuisine sénégalaise');
+    res := res || 'E3 sans changement modifie=' || (v->>'modifie') || ' | ';
+  exception when others then res := res || 'E3 ECHEC ' || sqlstate || ' | '; end;
+  -- E4 : adresse déjà prise / réservée / invalide
+  begin perform tr_enregistrer_identite_restaurant(a.id, res_tmp, null, null);
+    res := res || 'E4a ECHEC doublon accepte | ';
+  exception when others then res := res || 'E4a doublon refuse ' || sqlstate || ' | '; end;
+  begin perform tr_enregistrer_identite_restaurant(a.id, 'admin', null, null); res := res || 'E4b ECHEC reserve accepte | ';
+  exception when others then res := res || 'E4b reserve refuse ' || sqlstate || ' | '; end;
+  begin perform tr_enregistrer_identite_restaurant(a.id, 'Pas Valide!', null, null); res := res || 'E4c ECHEC invalide accepte | ';
+  exception when others then res := res || 'E4c invalide refuse ' || sqlstate || ' | '; end;
+  reset role;
+
+  -- E5 : employé Cuisine (sans « settings ») — fonction dédiée refusée, autre restaurant refusé
+  perform set_config('request.jwt.claims', json_build_object('sub', c.user_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform tr_enregistrer_identite_restaurant(c.restaurant_id, 'cuisine-pirate', 'x', 'y'); res := res || 'E5 ECHEC cuisine acceptee | ';
+  exception when others then res := res || 'E5 cuisine refusee ' || sqlstate || ' | '; end;
+  begin perform tr_enregistrer_identite_restaurant(a.id, 'autre-resto', 'x', 'y'); res := res || 'E5b ECHEC autre restaurant | ';
+  exception when others then res := res || 'E5b autre restaurant refuse ' || sqlstate || ' | '; end;
+  reset role;
+
+  -- E6 : employé Gestionnaire avec « settings » — textes d'accueil OK ; formule et paiements refusés
+  perform set_config('request.jwt.claims', json_build_object('sub', u_auth, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin v := tr_enregistrer_identite_restaurant(c.restaurant_id, null, 'Titre par employe', null);
+    res := res || 'E6 employe settings textes: ' || (v->>'modifie') || ' | ';
+  exception when others then res := res || 'E6 ECHEC ' || sqlstate || ' ' || left(sqlerrm, 60) || ' | '; end;
+  begin update restaurants set address = 'Adresse employe', hours = hours where id = c.restaurant_id;
+    get diagnostics n = row_count; res := res || 'E6b employe settings parametres ordinaires: ' || n || ' | ';
+  exception when others then res := res || 'E6b ECHEC ' || sqlstate || ' ' || left(sqlerrm, 60) || ' | '; end;
+  begin update restaurants set plan = case when plan = 'pro' then 'starter' else 'pro' end where id = c.restaurant_id;
+    res := res || 'E6c ECHEC formule changee par employe | ';
+  exception when others then res := res || 'E6c formule refusee ' || sqlstate || ' | '; end;
+  begin update restaurants set payment_toggles = jsonb_set(coalesce(payment_toggles,'{}'), '{wave_link}', '"https://pirate.example"') where id = c.restaurant_id;
+    res := res || 'E6d ECHEC paiements changes | ';
+  exception when others then res := res || 'E6d paiements refuses ' || sqlstate || ' | '; end;
+  reset role;
+
+  -- E7 : anonyme
+  set local role anon;
+  begin perform tr_enregistrer_identite_restaurant(a.id, 'anon', null, null); res := res || 'E7 ECHEC anonyme | ';
+  exception when others then res := res || 'E7 anonyme refuse ' || sqlstate || ' | '; end;
+  reset role;

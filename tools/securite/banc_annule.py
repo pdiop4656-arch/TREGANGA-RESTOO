@@ -34,6 +34,6 @@ for n, s in enumerate(statements(mig)):
     q = f'$m{n}$'
     assert q not in s
     parts.append(f'  execute {q}{s}{q};')
-print('do $banc$\ndeclare res text := \'\'; n int; ok boolean; v jsonb; pay record; a record; c record; u_new uuid; u_auth uuid; s_auth uuid; adm record;\nbegin\n'
+print('do $banc$\ndeclare res text := \'\'; n int; ok boolean; v jsonb; pay record; a record; c record; u_new uuid; u_auth uuid; s_auth uuid; adm record; res_tmp text; id_tmp uuid; ids uuid[]; j jsonb; k int;\nbegin\n'
       + '\n'.join(parts) + "\n  res := res || 'MIGRATION APPLIQUEE (' || " + str(len(parts)) + " || ' instructions) | ';\n"
       + tests + "\n  raise exception 'RESULTATS (transaction annulee) : %', res;\nend $banc$;")
