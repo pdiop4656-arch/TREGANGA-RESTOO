@@ -89,7 +89,8 @@ const TR_PA_PORTEES = [['tous','Restaurants existants et nouveaux'],['existants'
 async function trPaCanaux(){
   const r = trPa.reglages = await trPaRpc('tr_admin_pa_reglages');
   const canaux = (r.canaux||[]).map(k=>{ const id='trPaC_'+k.canal, e=k.effectif||{};
-    return trAdminPanel(`${k.libelle} ${e.utilisable?trPaChip('Utilisable','good'):trPaChip('Inutilisable','bad')}`, `
+    return trAdminPanel(k.libelle, `
+      <p style="margin-bottom:6px">${e.utilisable?trPaChip('Utilisable','good'):trPaChip('Inutilisable','bad')}</p>
       <p class="tr-admin-muted">${trPaE(k.description||'')}</p>
       <div class="tr-admin-detail-grid">
         <div class="tr-admin-detail-item"><span>Restaurants qui l’utilisent</span><strong>${trPaE(k.restaurants_utilisant)}</strong></div>
@@ -202,7 +203,8 @@ async function trPaOuvrirModele(id){
 function trPaAfficherEditeur(versions){
   const m = trPa.modeles.courant, t = (trPa.modeles.liste.types||[]).find(x=>x.type===m.type)||{variables:[]};
   const el = document.getElementById('trPaEditeur'); if(!el) return;
-  el.innerHTML = trAdminPanel(`Modèle — ${trPaE(t.libelle||m.type)} ${m.statut==='actif'?trPaChip('Actif','good'):m.statut==='archive'?trPaChip('Archivé',''):trPaChip('Brouillon','warn')}`, `
+  el.innerHTML = trAdminPanel(`Modèle — ${t.libelle||m.type}`, `
+    <p style="margin-bottom:6px">${m.statut==='actif'?trPaChip('Actif','good'):m.statut==='archive'?trPaChip('Archivé',''):trPaChip('Brouillon','warn')}</p>
     <div class="tr-admin-filters"><input id="trPaMNom" class="tr-admin-input" value="${trPaE(m.nom)}" maxlength="120" aria-label="Nom du modèle"><input id="trPaMSujet" class="tr-admin-input" value="${trPaE(m.sujet)}" maxlength="200" style="min-width:320px" aria-label="Objet de l’e-mail"></div>
     <p class="tr-admin-muted">Variables disponibles (cliquer pour insérer) : ${(t.variables||[]).map(v=>`<button type="button" class="tr-admin-chip blue" style="border:0;cursor:pointer" title="${trPaE(v.libelle)} — ex. ${trPaE(v.exemple)}" onclick="trPaInsererVariable('${v.cle}')">{{${trPaE(v.cle)}}}</button>`).join(' ')}</p>
     <div class="tr-admin-filters"><button type="button" class="tr-admin-btn ${trPa.modeles.mode==='visuel'?'tr-admin-btn-gold':'tr-admin-btn-light'}" onclick="trPaModeEditeur('visuel')">Éditeur visuel</button><button type="button" class="tr-admin-btn ${trPa.modeles.mode==='code'?'tr-admin-btn-gold':'tr-admin-btn-light'}" onclick="trPaModeEditeur('code')">Code HTML</button>
@@ -361,7 +363,7 @@ async function trPaCollectifs(){
   const [d, des] = await Promise.all([trPaRpc('tr_admin_diagnostics'), trPaRpc('tr_admin_desabonnements', {p_action:'liste'}).catch(e=>({erreur:e.message}))]);
   const gm = (d.services||[]).find(s=>/Gmail/.test(s.service))||{};
   const e = TR_PA_ETATS[gm.etat]||[gm.etat,''];
-  return trAdminPanel(`Envoi des campagnes (Gmail) ${trPaChip(e[0], e[1])}`, `<p style="font-size:13px">${trPaE(gm.detail||'')}</p>
+  return trAdminPanel('Envoi des campagnes (Gmail)', `<p style="margin-bottom:6px">${trPaChip(e[0], e[1])}</p><p style="font-size:13px">${trPaE(gm.detail||'')}</p>
     <div class="tr-admin-callout"><strong>Pourquoi les campagnes ne partaient pas</strong>Depuis le 19/10, Google refuse le renouvellement de l’autorisation du compte d’envoi : le serveur refuse donc de créer la campagne (« GMAIL_NOT_READY ») et aucun e-mail ne part. Une application Google OAuth laissée en mode « Test » voit son autorisation expirer tous les 7 jours. Solution : passer l’application en « Production » dans Google Cloud, puis reconnecter Gmail dans Sécurité et paramètres.</div>
     <div class="tr-admin-filters" style="margin-top:10px"><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trAdminOpenSection('settings')">Reconnecter Gmail (Sécurité et paramètres)</button><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trAdminOpenSection('campaigns')">Ouvrir Mail collectif</button></div>`,
     'Les campagnes utilisent Gmail ; les e-mails automatiques restent sur Resend. Les deux systèmes sont distincts.')
@@ -394,7 +396,7 @@ async function trPaDiagnostics(){
   const d = await trPaRpc('tr_admin_diagnostics'), q = d.quotas||{};
   const barre = (n, max) => { const p=Math.min(100, Math.round(100*Number(n)/Number(max))); return `<div style="background:#eef0f4;border-radius:6px;height:10px;overflow:hidden"><div style="width:${p}%;height:100%;background:${p>85?'#c33b32':p>65?'#d99a1e':'#2f8f5b'}"></div></div><p class="tr-admin-muted" style="margin:4px 0 0">${trPaOctets(n)} / ${trPaOctets(max)} (${p} %)</p>`; };
   const lien = 'https://supabase.com/dashboard/project/nkbvzfdnhsyyjrwwtjfc';
-  return trAdminPanel(`Services — mesure du ${trPaE(trAdminDate(d.mesure_le))}`, `<div class="tr-admin-table-wrap"><table><thead><tr><th>Service</th><th>État</th><th>Détail</th></tr></thead><tbody>${(d.services||[]).map(s=>{ const e=TR_PA_ETATS[s.etat]||[s.etat,'']; return `<tr><td><strong>${trPaE(s.service)}</strong></td><td>${trPaChip(e[0],e[1])}</td><td style="font-size:12px">${trPaE(typeof s.detail==='string'?s.detail:JSON.stringify(s.detail))}</td></tr>`; }).join('')}</tbody></table></div>
+  return trAdminPanel(`Services — mesure du ${trAdminDate(d.mesure_le)}`, `<div class="tr-admin-table-wrap"><table><thead><tr><th>Service</th><th>État</th><th>Détail</th></tr></thead><tbody>${(d.services||[]).map(s=>{ const e=TR_PA_ETATS[s.etat]||[s.etat,'']; return `<tr><td><strong>${trPaE(s.service)}</strong></td><td>${trPaChip(e[0],e[1])}</td><td style="font-size:12px">${trPaE(typeof s.detail==='string'?s.detail:JSON.stringify(s.detail))}</td></tr>`; }).join('')}</tbody></table></div>
       <p class="tr-admin-muted">Un service n’est déclaré fonctionnel que sur une mesure réelle. Journaux : <a href="${lien}/logs/edge-functions-logs" target="_blank" rel="noopener">fonctions Edge</a> · <a href="${lien}/logs/postgres-logs" target="_blank" rel="noopener">base de données</a> · <a href="${lien}/settings/billing/usage" target="_blank" rel="noopener">consommation Supabase</a> · <a href="https://vercel.com/jawliner-senegal/treganga-restoo" target="_blank" rel="noopener">Vercel</a></p>`)
     + trAdminPanel('Quotas (offre gratuite Supabase)', `<p style="font-size:12px;font-weight:700">Base de données</p>${barre(q.base_octets, q.base_limite_octets)}<p class="tr-admin-muted">dont historique des tâches automatiques : ${trPaOctets(q.historique_taches_octets)}</p>
       <p style="font-size:12px;font-weight:700;margin-top:10px">Stockage des fichiers</p>${barre(q.stockage_octets, q.stockage_limite_octets)}
