@@ -78,9 +78,10 @@ function trPaTuile(titre, etat, lignes, rubrique){
 }
 function trPaEtatTuile(ok, attention, texteOk, texteAtt, texteKo){ return ok ? trPaChip(texteOk||'Normal','good') : attention ? trPaChip(texteAtt||'À surveiller','warn') : trPaChip(texteKo||'À traiter','bad'); }
 async function trPaPilotage(){
-  const p = await trPaRpc('tr_admin_pilotage');
+  const [p, al] = await Promise.all([trPaRpc('tr_admin_pilotage'), trPaRpc('tr_admin_alertes_preventives').catch(()=>({alertes:[]}))]);
+  const interventionsFusion = [...(al.alertes||[]), ...(p.interventions||[])].sort((x,y)=>({important:0,attention:1,info:2}[x.niveau]??3)-({important:0,attention:1,info:2}[y.niveau]??3));
   const d = v => v ? trAdminDate(v) : 'Jamais';
-  const iv = p.interventions||[];
+  const iv = interventionsFusion;
   const services = p.services||[], taches = p.taches||[], q = p.quotas||{}, a = p.abonnements||{}, pay = p.paiements||{}, n = p.notifications||{}, s = p.securite||{}, inh = p.inhabituel||{}, perf = p.performance||{}, sv = p.sauvegardes||{}, dom = p.domaines||{}, camp = p.campagnes||{};
   const servKo = services.filter(x=>['erreur_a_examiner','indisponible'].includes(x.etat)), servDeg = services.filter(x=>['degrade','non_teste'].includes(x.etat));
   const tachesKo = taches.filter(t=>t.echecs_24h>0), tachesInactives = taches.filter(t=>t.active===false);
@@ -352,7 +353,7 @@ function trPaAfficherEditeur(versions){
     <textarea id="trPaMCode" class="tr-admin-input" rows="14" style="${trPa.modeles.mode==='code'?'':'display:none;'}width:100%;font-family:monospace;font-size:12px">${trPaE(m.html)}</textarea>
     <div class="tr-admin-filters" style="margin-top:10px">
       <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trPaEnregistrerModele()">Enregistrer${m.id?' (nouvelle version)':''}</button>
-      ${m.id?`<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPaApercuModele()">Aperçu fidèle (données de démonstration)</button>`:''}
+      ${m.id?`<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPaApercuModele()">Aperçu fidèle (données de démonstration)</button><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPaTestModele()">Envoyer un test à mon adresse</button>`:''}
       ${m.id&&m.statut!=='actif'&&m.statut!=='archive'?`<button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trPaActiverModele()">Définir comme modèle actif</button>`:''}
       ${m.id?`<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPaDupliquerModele()">Dupliquer</button>`:''}
       ${m.id&&m.statut==='brouillon'?`<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPaArchiverModele()">Archiver</button>`:''}</div>
@@ -386,6 +387,15 @@ async function trPaApercuModele(){
     el.innerHTML = `<h3 style="font-size:12px;margin:16px 0 6px">Aperçu — objet : ${trPaE(r.sujet)}</h3><div class="tr-admin-filters"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="document.getElementById('trPaMFrame').style.width='375px'">Téléphone</button><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="document.getElementById('trPaMFrame').style.width='100%'">Ordinateur</button></div><iframe id="trPaMFrame" title="Aperçu de l’e-mail" sandbox="" style="width:100%;height:520px;border:1px solid #e7e9ef;border-radius:9px;background:#fff"></iframe>`;
     document.getElementById('trPaMFrame').srcdoc = r.html; }
   catch(error){ trAdminSetNotice(error.message, true); }
+}
+async function trPaTestModele(){
+  const m=trPa.modeles.courant; if(!m||!m.id) return;
+  if(!confirm('Envoyer un e-mail de TEST de ce modèle (version enregistrée, données de démonstration) à votre propre adresse d’administrateur ?\n\nAucun restaurant ne le reçoit.')) return;
+  try{
+    const {data, error} = await supabaseClient.functions.invoke('admin-modele-test', {body:{modele_id:m.id}});
+    if(error){ let msg=error.message; try{ const b=await error.context.json(); msg=b.error||msg; }catch(e){} throw new Error(msg); }
+    toast(`Test envoyé à ${data.destinataire}. Vérifiez votre boîte de réception (et les indésirables).`);
+  }catch(error){ trAdminSetNotice('Test non envoyé : '+error.message, true); }
 }
 async function trPaActiverModele(){ const m=trPa.modeles.courant;
   if(!confirm(`Activer « ${m.nom} » ? Le prochain e-mail « ${m.type} » utilisera ce modèle. L’ancien modèle actif redevient un brouillon.`)) return;
@@ -570,20 +580,36 @@ function trPaJournalTable(lignes){
   const court = v => v==null ? '—' : trPaE(JSON.stringify(v).slice(0, 220));
   return `<div class="tr-admin-table-wrap"><table><thead><tr><th>Date et heure</th><th>Administrateur</th><th>Catégorie</th><th>Élément</th><th>Ancienne valeur</th><th>Nouvelle valeur</th><th>Résultat</th></tr></thead><tbody>${lignes.map(l=>`<tr><td>${trPaE(trAdminDate(l.cree_le))}</td><td>${trPaE(l.admin_email||'Système')}</td><td>${trPaE(l.categorie)}</td><td>${trPaE(l.element)}</td><td style="font-size:11px;max-width:240px;overflow-wrap:anywhere">${court(l.ancienne_valeur)}</td><td style="font-size:11px;max-width:240px;overflow-wrap:anywhere">${court(l.nouvelle_valeur)}</td><td>${trAdminStatus(l.resultat==='succes'?'confirmed':l.resultat==='echec'?'failed':'pending')}</td></tr>`).join('')}</tbody></table></div>`;
 }
+const TR_PA_SOURCES = [['','Toutes les sources'],['plateforme','Paramètres avancés'],['assistance','Interventions d’assistance'],['console','Console d’administration'],['email_commande','E-mails de commande'],['rappel_abonnement','Rappels d’abonnement'],['paiement','Paiements PayTech']];
 async function trPaJournal(){
-  const s = trPa.journal; const j = await trPaRpc('tr_admin_pa_journal', {p_page:s.page, p_categorie:s.cat||null, p_recherche:s.q||null});
+  trPa.central = trPa.central || {page:1, source:'', q:'', jours:30};
+  const c = trPa.central, s = trPa.journal;
+  const [g, j] = await Promise.all([trPaRpc('tr_admin_journal_central', {p_page:c.page, p_source:c.source||null, p_q:c.q||null, p_jours:c.jours}),
+    trPaRpc('tr_admin_pa_journal', {p_page:s.page, p_categorie:s.cat||null, p_recherche:s.q||null})]);
+  const gp = Math.max(1, Math.ceil((g.total||0)/(g.taille||50))), lib = Object.fromEntries(TR_PA_SOURCES);
+  const ok = r => ['succes','success','envoye','confirmed','ok'].includes(String(r||'').toLowerCase()), ko = r => ['echec','failed','error','refuse'].includes(String(r||'').toLowerCase());
+  const central = trAdminPanel('Journal centralisé', `<div class="tr-admin-filters">${trPaSelect('trPaGSrc', c.source, TR_PA_SOURCES)}${trPaSelect('trPaGJ', String(c.jours), [['1','24 heures'],['7','7 jours'],['30','30 jours'],['90','90 jours'],['365','1 an']])}<input id="trPaGQ" class="tr-admin-input" placeholder="Restaurant, acteur, action…" value="${trPaE(c.q)}"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="Object.assign(trPa.central,{source:trPaVal('trPaGSrc'),jours:Number(trPaVal('trPaGJ')),q:trPaVal('trPaGQ'),page:1});void trPaCharger(trAdminLoadToken)">Filtrer</button></div>
+    <p class="tr-admin-muted">${trPaE(g.total)} évènement(s) — ${Object.entries(g.par_source||{}).map(([k,v])=>`${lib[k]||k} : ${v}`).join(' · ')||'aucun'}</p>
+    <div class="tr-admin-table-wrap"><table><thead><tr><th>Date</th><th>Source</th><th>Acteur</th><th>Action</th><th>Restaurant</th><th>Résultat</th><th>Détail</th></tr></thead><tbody>${(g.lignes||[]).map(l=>`<tr><td>${trPaE(trAdminDate(l.le))}</td><td>${trPaE(lib[l.source]||l.source)}</td><td>${trPaE(l.acteur)}</td><td>${trPaE(l.action)}</td><td>${trPaE(l.restaurant||'—')}</td><td>${ok(l.resultat)?trPaChip(l.resultat,'good'):ko(l.resultat)?trPaChip(l.resultat,'bad'):trPaChip(l.resultat||'—','')}</td><td style="font-size:11px;max-width:260px;overflow-wrap:anywhere">${l.donnees?trPaE(JSON.stringify(l.donnees).slice(0,200)):'—'}</td></tr>`).join('')||'<tr><td colspan="7">Aucun évènement.</td></tr>'}</tbody></table></div>
+    <div class="tr-admin-filters"><button type="button" class="tr-admin-btn tr-admin-btn-light" ${c.page<=1?'disabled':''} onclick="trPa.central.page--;void trPaCharger(trAdminLoadToken)">←</button><span class="tr-admin-muted" style="margin:0">Page ${c.page} / ${gp}</span><button type="button" class="tr-admin-btn tr-admin-btn-light" ${c.page>=gp?'disabled':''} onclick="trPa.central.page++;void trPaCharger(trAdminLoadToken)">→</button></div>`,
+    'Toutes les sources réelles réunies par ordre chronologique : décisions de l’administration, actions sous assistance, consultations de la console, e-mails de commande, rappels d’abonnement et paiements.');
   const pages = Math.max(1, Math.ceil((j.total||0)/(j.taille||25)));
-  return trAdminPanel('Journal des modifications', `<div class="tr-admin-filters">${trPaSelect('trPaJCat', s.cat, [['','Toutes les catégories'],['canal','Canaux'],['fonctionnalite','Fonctionnalités'],['message','Messages'],['modele_email','Modèles d’e-mail'],['suppression','Suppressions'],['assistance','Assistance'],['configuration','Configuration'],['tache','Tâches automatiques']])}<input id="trPaJQ" class="tr-admin-input" placeholder="Recherche" value="${trPaE(s.q)}"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="Object.assign(trPa.journal,{cat:trPaVal('trPaJCat'),q:trPaVal('trPaJQ'),page:1});void trPaCharger(trAdminLoadToken)">Filtrer</button></div>${trPaJournalTable(j.lignes||[])}
+  return central + trAdminPanel('Journal des modifications (avant / après)', `<div class="tr-admin-filters">${trPaSelect('trPaJCat', s.cat, [['','Toutes les catégories'],['canal','Canaux'],['fonctionnalite','Fonctionnalités'],['message','Messages'],['modele_email','Modèles d’e-mail'],['suppression','Suppressions'],['assistance','Assistance'],['configuration','Configuration'],['tache','Tâches automatiques']])}<input id="trPaJQ" class="tr-admin-input" placeholder="Recherche" value="${trPaE(s.q)}"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="Object.assign(trPa.journal,{cat:trPaVal('trPaJCat'),q:trPaVal('trPaJQ'),page:1});void trPaCharger(trAdminLoadToken)">Filtrer</button></div>${trPaJournalTable(j.lignes||[])}
     <div class="tr-admin-filters"><button type="button" class="tr-admin-btn tr-admin-btn-light" ${s.page<=1?'disabled':''} onclick="trPa.journal.page--;void trPaCharger(trAdminLoadToken)">←</button><span class="tr-admin-muted" style="margin:0">Page ${s.page} / ${pages}</span><button type="button" class="tr-admin-btn tr-admin-btn-light" ${s.page>=pages?'disabled':''} onclick="trPa.journal.page++;void trPaCharger(trAdminLoadToken)">→</button></div>`,
     'Inaltérable : la base refuse toute modification ou suppression, y compris par le serveur.');
 }
 
 /* 9. ÉTAT DES SERVICES ET DIAGNOSTICS ------------------------------------------------------------------- */
+function trPaAlertesHtml(alertes){
+  if(!(alertes||[]).length) return '<p class="tr-admin-muted">Aucune alerte : aucune anomalie détectée par les contrôles préventifs.</p>';
+  return `<div style="display:flex;flex-direction:column;gap:8px">${alertes.map(i=>{ const nv=TR_PA_NIVEAUX[i.niveau]||[i.niveau,'']; return `<div class="tr-admin-callout" style="margin:0"><p style="margin:0 0 3px">${trPaChip(nv[0],nv[1])} <strong>${trPaE(i.titre)}</strong></p><p class="tr-admin-muted" style="margin:0">${trPaE(i.detail||'')}</p></div>`; }).join('')}</div>`;
+}
 async function trPaDiagnostics(){
-  const d = await trPaRpc('tr_admin_diagnostics'), q = d.quotas||{};
+  const [d, al] = await Promise.all([trPaRpc('tr_admin_diagnostics'), trPaRpc('tr_admin_alertes_preventives')]), q = d.quotas||{};
   const barre = (n, max) => { const p=Math.min(100, Math.round(100*Number(n)/Number(max))); return `<div style="background:#eef0f4;border-radius:6px;height:10px;overflow:hidden"><div style="width:${p}%;height:100%;background:${p>85?'#c33b32':p>65?'#d99a1e':'#2f8f5b'}"></div></div><p class="tr-admin-muted" style="margin:4px 0 0">${trPaOctets(n)} / ${trPaOctets(max)} (${p} %)</p>`; };
   const lien = 'https://supabase.com/dashboard/project/nkbvzfdnhsyyjrwwtjfc';
-  return trAdminPanel(`Services — mesure du ${trAdminDate(d.mesure_le)}`, `<div class="tr-admin-table-wrap"><table><thead><tr><th>Service</th><th>État</th><th>Détail</th></tr></thead><tbody>${(d.services||[]).map(s=>{ const e=TR_PA_ETATS[s.etat]||[s.etat,'']; return `<tr><td><strong>${trPaE(s.service)}</strong></td><td>${trPaChip(e[0],e[1])}</td><td style="font-size:12px">${trPaE(typeof s.detail==='string'?s.detail:JSON.stringify(s.detail))}</td></tr>`; }).join('')}</tbody></table></div>
+  return trAdminPanel('Alertes préventives', trPaAlertesHtml(al.alertes), 'Contrôles réels : refus 402 de Supabase, appels en erreur, tâches arrêtées, contrôle de santé, paiements non confirmés, abonnements échus, rappels manquants, commandes sans e-mail, volume de la base.')
+    + trAdminPanel(`Services — mesure du ${trAdminDate(d.mesure_le)}`, `<div class="tr-admin-table-wrap"><table><thead><tr><th>Service</th><th>État</th><th>Détail</th></tr></thead><tbody>${(d.services||[]).map(s=>{ const e=TR_PA_ETATS[s.etat]||[s.etat,'']; return `<tr><td><strong>${trPaE(s.service)}</strong></td><td>${trPaChip(e[0],e[1])}</td><td style="font-size:12px">${trPaE(typeof s.detail==='string'?s.detail:JSON.stringify(s.detail))}</td></tr>`; }).join('')}</tbody></table></div>
       <p class="tr-admin-muted">Un service n’est déclaré fonctionnel que sur une mesure réelle. Journaux : <a href="${lien}/logs/edge-functions-logs" target="_blank" rel="noopener">fonctions Edge</a> · <a href="${lien}/logs/postgres-logs" target="_blank" rel="noopener">base de données</a> · <a href="${lien}/settings/billing/usage" target="_blank" rel="noopener">consommation Supabase</a> · <a href="https://vercel.com/jawliner-senegal/treganga-restoo" target="_blank" rel="noopener">Vercel</a></p>`)
     + trAdminPanel('Quotas (offre gratuite Supabase)', `<p style="font-size:12px;font-weight:700">Base de données</p>${barre(q.base_octets, q.base_limite_octets)}<p class="tr-admin-muted">dont historique des tâches automatiques : ${trPaOctets(q.historique_taches_octets)}</p>
       <p style="font-size:12px;font-weight:700;margin-top:10px">Stockage des fichiers</p>${barre(q.stockage_octets, q.stockage_limite_octets)}
@@ -593,8 +619,13 @@ async function trPaDiagnostics(){
 
 /* 10. SAUVEGARDES ET RÉCUPÉRATION ---------------------------------------------------------------------- */
 async function trPaSauvegardes(){
-  const s = await trPaRpc('tr_admin_sauvegardes', {p_declarer:null});
-  return trAdminPanel('Sauvegardes', `<div class="tr-admin-callout"><strong>Aucune sauvegarde automatique</strong>${trPaE(s.explication)}</div>
+  const [s, v] = await Promise.all([trPaRpc('tr_admin_sauvegardes', {p_declarer:null}), trPaRpc('tr_admin_sauvegardes_verification')]);
+  const points = (v.points||[]).map(pt=>{ const cles=['restaurants','products','categories','orders','payments','staff','reviews','domain_orders'];
+    return `<h3 style="font-size:13px;margin:10px 0 6px">${trPaE(pt.point)} — ${trPaOctets(pt.taille_octets)}</h3>
+      <div class="tr-admin-table-wrap"><table><thead><tr><th>Table</th><th>Lignes dans la copie</th><th>Lignes aujourd’hui</th></tr></thead><tbody>${(pt.tables||[]).filter(t=>cles.includes(t.table)).map(t=>`<tr><td>${trPaE(t.table)}</td><td>${trPaE(t.lignes_copie)}</td><td>${trPaE(t.lignes_actuelles??'—')}</td></tr>`).join('')}</tbody></table></div>
+      <p class="tr-admin-muted">${(pt.tables||[]).length} tables copiées. Non couvertes (créées après la copie) : ${trPaE((pt.non_couvert||[]).join(', ')||'aucune')}.</p>`; }).join('') || '<p class="tr-admin-muted">Aucun point de restauration interne.</p>';
+  return trAdminPanel('Point de restauration interne — vérification réelle', `${points}<div class="tr-admin-callout" style="margin-top:8px"><strong>Limites</strong>${(v.limites||[]).map(l=>trPaE(l)).join('<br>')}</div>`, `Mesuré le ${trAdminDate(v.mesure_le)} : contenu relu dans la base, rien n’est restauré depuis cette page.`)
+    + trAdminPanel('Sauvegardes externes', `<div class="tr-admin-callout"><strong>Aucune sauvegarde automatique</strong>${trPaE(s.explication)}</div>
     <ol style="font-size:13px;line-height:1.7;margin-top:10px"><li>Exporter la base avec <code>tools/sauvegarde/sauvegarde.sh</code> (historique des tâches exclu).</li><li>Le fichier est chiffré avec votre clé publique <code>age</code> ; la clé privée reste hors ligne, chez vous.</li><li>Ranger le fichier dans un dépôt <strong>privé</strong> ou un stockage externe — jamais dans le dépôt public.</li><li>Tester la restauration sur une base séparée (<code>tools/sauvegarde/tester-restauration.sh</code>), jamais sur la production.</li><li>Déclarer la sauvegarde ci-dessous.</li></ol>
     ${(s.sauvegardes||[]).length?`<div class="tr-admin-table-wrap"><table><thead><tr><th>Date</th><th>Taille</th><th>Empreinte</th><th>Emplacement</th><th>Restauration testée</th></tr></thead><tbody>${s.sauvegardes.map(b=>`<tr><td>${trPaE(trAdminDate(b.faite_le))}</td><td>${trPaOctets(b.taille_octets)}</td><td><code>${trPaE(String(b.empreinte_sha256||'').slice(0,16))}</code></td><td>${trPaE(b.emplacement)}</td><td>${trPaE(trAdminDate(b.restauration_testee_le))}</td></tr>`).join('')}</tbody></table></div>`:'<p class="tr-admin-muted">Aucune sauvegarde déclarée.</p>'}
     <div class="tr-admin-filters" style="margin-top:10px"><input id="trPaBDate" class="tr-admin-input" type="datetime-local" aria-label="Date de la sauvegarde"><input id="trPaBTaille" class="tr-admin-input" type="number" placeholder="Taille (octets)"><input id="trPaBSha" class="tr-admin-input" placeholder="Empreinte SHA-256"><input id="trPaBLieu" class="tr-admin-input" placeholder="Emplacement (dépôt privé…)"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trPaDeclarerSauvegarde()">Déclarer</button></div>`,
