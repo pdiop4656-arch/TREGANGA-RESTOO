@@ -1,0 +1,132 @@
+  select * into a from restaurants where slug = 'pape-diop-2';
+  select s.*, r.owner_id as resto_owner into c from staff s join restaurants r on r.id = s.restaurant_id
+    where s.role = 'Cuisine' and s.status = 'Actif' and s.user_id is not null limit 1;
+  select user_id into id_tmp from tr_admins_plateforme order by ajoute_le limit 1;
+  select count(*) into k from tr_admins_plateforme;
+  res := res || 'admins_plateforme=' || k || ' | ';
+  select u.id into u_new from auth.users u
+    where not exists (select 1 from restaurants x where x.owner_id = u.id)
+      and not exists (select 1 from staff x where x.user_id = u.id)
+      and not exists (select 1 from ambassador_profiles x where x.user_id = u.id)
+      and u.email_confirmed_at is not null
+    order by u.created_at limit 1;
+
+  -- P1/P2 : un restaurant (propriétaire) et un employé ne peuvent ni lire ni modifier les réglages globaux
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform tr_admin_pa_reglages(); res := res || 'P1 ECHEC proprietaire lit | ';
+  exception when others then res := res || 'P1 proprietaire refuse ' || sqlstate || ' | '; end;
+  begin perform tr_admin_pa_enregistrer_canal('whatsapp', '{"etat_force":"aucun","disponible":true,"fournisseur_pret":true}', 'tous');
+    res := res || 'P1b ECHEC proprietaire modifie | ';
+  exception when others then res := res || 'P1b proprietaire modif refusee ' || sqlstate || ' | '; end;
+  begin select count(*) into n from tr_journal_plateforme; res := res || 'P1c ECHEC journal lisible | ';
+  exception when others then res := res || 'P1c journal refuse ' || sqlstate || ' | '; end;
+  begin update tr_canaux_plateforme set etat_force = 'aucun'; res := res || 'P1d ECHEC table modifiable | ';
+  exception when others then res := res || 'P1d table refusee ' || sqlstate || ' | '; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', c.user_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin perform tr_admin_pa_enregistrer_fonctionnalite('paiement_wave', '{"autorisee":false}', 'tous'); res := res || 'P2 ECHEC employe | ';
+  exception when others then res := res || 'P2 employe refuse ' || sqlstate || ' | '; end;
+  reset role;
+  set local role anon;
+  begin perform tr_admin_pa_reglages(); res := res || 'P2b ECHEC anonyme | ';
+  exception when others then res := res || 'P2b anonyme refuse ' || sqlstate || ' | '; end;
+  -- La fonction publique ne livre que l'état effectif et les messages
+  v := tr_parametres_publics();
+  res := res || 'P2c public: whatsapp utilisable=' || (select (x->>'utilisable') from jsonb_array_elements(v->'canaux') x where x->>'canal' = 'whatsapp')
+         || ' email utilisable=' || (select (x->>'utilisable') from jsonb_array_elements(v->'canaux') x where x->>'canal' = 'email') || ' | ';
+  reset role;
+
+  -- P3 : l'administrateur désactive WhatsApp pour toute la plateforme et l'applique aux existants
+  select count(*) into k from restaurants where order_notification_channel = 'whatsapp';
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v := tr_admin_pa_reglages();
+  res := res || 'P3a admin lit ' || jsonb_array_length(v->'canaux') || ' canaux, ' || jsonb_array_length(v->'fonctionnalites') || ' fonctionnalites | ';
+  v := tr_admin_pa_enregistrer_canal('whatsapp', jsonb_build_object('etat_force', 'desactive',
+         'messages', jsonb_build_object('desactive_global', 'MESSAGE PERSONNALISE : WhatsApp revient bientot.')), 'tous');
+  res := res || 'P3 whatsapp desactive: avant=' || k || ' bascules=' || (v->>'restaurants_bascules') || ' vers ' || coalesce(v->>'canal_de_repli','aucun')
+         || ' adresses_completees=' || (v->>'adresses_completees') || ' envois_annules=' || (v->>'envois_annules') || ' | ';
+  reset role;
+  select count(*) into n from restaurants where order_notification_channel = 'whatsapp';
+  res := res || 'P3b restaurants encore sur whatsapp=' || n || ' | ';
+
+  -- P4 : un restaurant ne peut pas contourner (requête directe du navigateur)
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin update restaurants set order_notification_channel = 'whatsapp' where id = a.id;
+    res := res || 'P4 ECHEC reactivation acceptee | ';
+  exception when others then res := res || 'P4 reactivation refusee ' || sqlstate || ' msg="' || sqlerrm || '" | '; end;
+  reset role;
+  -- P4b : même un envoi côté serveur est bloqué
+  begin insert into order_notification_deliveries (order_id, recipient_id, channel, status)
+          select o.id, w.id, 'whatsapp', 'pending' from orders o join restaurant_order_whatsapp_recipients w on w.restaurant_id = o.restaurant_id limit 1;
+    res := res || 'P4b ECHEC envoi serveur accepte | ';
+  exception when others then res := res || 'P4b envoi serveur bloque ' || sqlstate || ' | '; end;
+
+  -- P5 : l'e-mail reste disponible et modifiable
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin update restaurants set order_notification_channel = 'email' where id = a.id; get diagnostics n = row_count;
+    res := res || 'P5 email choisi: ' || n || ' | ';
+  exception when others then res := res || 'P5 ECHEC ' || sqlstate || ' ' || left(sqlerrm, 60) || ' | '; end;
+  reset role;
+
+  -- P6 : canal par défaut des nouveaux restaurants (e-mail activé par défaut)
+  perform set_config('request.jwt.claims', json_build_object('sub', u_new, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin
+    select to_jsonb(f) into v from create_my_restaurant(p_name => 'AUDIT DEFAUT', p_slug => 'audit-defaut-' || substr(md5(random()::text), 1, 6)) f;
+    res := res || 'P6 nouveau restaurant: canal=' || coalesce(v->>'order_notification_channel', 'aucun')
+           || ' adresse=' || case when coalesce(v->>'order_notification_email', '') <> '' then 'renseignee' else 'vide' end
+           || ' wave=' || coalesce(v->'payment_toggles'->>'wave', '?') || ' | ';
+  exception when others then res := res || 'P6 ECHEC ' || sqlstate || ' ' || left(sqlerrm, 80) || ' | '; end;
+  reset role;
+
+  -- P7 : verrouiller un bouton (Wave désactivé pour la plateforme)
+  select count(*) into k from restaurants where coalesce((payment_toggles->>'wave')::boolean, false);
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v := tr_admin_pa_impact_fonctionnalite('paiement_wave');
+  res := res || 'P7a impact affiche: ' || (v->>'restaurants_utilisant') || '/' || (v->>'restaurants_total') || ' | ';
+  v := tr_admin_pa_enregistrer_fonctionnalite('paiement_wave', '{"autorisee":false,"message":"Wave suspendu par TerangaResto."}', 'tous');
+  res := res || 'P7 wave verrouille: utilisaient=' || k || ' mis_en_conformite=' || (v->>'restaurants_mis_en_conformite') || ' | ';
+  begin perform tr_admin_pa_enregistrer_fonctionnalite('paiement_wave', '{"etat_force":"active"}', 'tous');
+    res := res || 'P7x ECHEC forcage actif paiement accepte | ';
+  exception when others then res := res || 'P7x forcage actif paiement refuse ' || sqlstate || ' | '; end;
+  reset role;
+  perform set_config('request.jwt.claims', json_build_object('sub', a.owner_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  begin update restaurants set payment_toggles = jsonb_set(coalesce(payment_toggles, '{}'), '{wave}', 'true') where id = a.id;
+    res := res || 'P7b ECHEC wave reactive | ';
+  exception when others then res := res || 'P7b wave refuse msg="' || sqlerrm || '" | '; end;
+  reset role;
+  set local role anon;
+  begin perform save_public_order_idem(a.id, jsonb_build_object('client','Client Test','phone','+221770000000','type','pickup',
+        'items','[{"name":"Test","qty":1,"price":500}]'::jsonb,'total',500,'pay','wave'), gen_random_uuid()::text);
+    res := res || 'P7c ECHEC commande wave acceptee | ';
+  exception when others then res := res || 'P7c commande wave refusee ' || sqlstate || ' msg="' || left(sqlerrm, 70) || '" | '; end;
+  begin perform save_public_order_idem(a.id, jsonb_build_object('client','Client Test','phone','+221770000000','type','pickup',
+        'items','[{"name":"Test","qty":1,"price":500}]'::jsonb,'total',500,'pay','cash'), gen_random_uuid()::text);
+    res := res || 'P7d commande especes acceptee | ';
+  exception when others then res := res || 'P7d commande especes: ' || sqlstate || ' ' || left(sqlerrm, 70) || ' | '; end;
+  reset role;
+
+  -- P8 : messages personnalisés visibles côté restaurant
+  set local role anon;
+  v := tr_parametres_publics();
+  res := res || 'P8 message whatsapp="' || (select x->>'message' from jsonb_array_elements(v->'canaux') x where x->>'canal' = 'whatsapp')
+         || '" wave="' || (select x->>'message' from jsonb_array_elements(v->'fonctionnalites') x where x->>'cle' = 'paiement_wave') || '" | ';
+  reset role;
+
+  -- Journal : entrées créées, inaltérables
+  select count(*) into n from tr_journal_plateforme;
+  res := res || 'J1 journal: ' || n || ' entrees (' || (select string_agg(distinct categorie, ',') from tr_journal_plateforme) || ') | ';
+  begin delete from tr_journal_plateforme; res := res || 'J2 ECHEC journal efface | ';
+  exception when others then res := res || 'J2 journal inalterable ' || sqlstate || ' | '; end;
+  perform set_config('request.jwt.claims', json_build_object('sub', id_tmp, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+  v := tr_admin_pa_journal(1, null, null);
+  res := res || 'J3 admin lit journal: total=' || (v->>'total') || ' | ';
+  reset role;
