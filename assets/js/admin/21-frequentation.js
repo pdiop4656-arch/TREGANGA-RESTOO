@@ -15,7 +15,7 @@ const TR_FREQ_PRESETS = [
   ['semaine','Cette semaine'],['mois','Mois en cours'],['mois_prec','Mois précédent'],
   ['annee','Cette année'],['annee_prec','Année précédente'],['perso','Période personnalisée']
 ];
-const trFreqState = {preset:'7j', debut:'', fin:'', comparer:'precedente', donnees:null, erreur:'', chargement:false};
+const trFreqState = {regroupement:'auto', preset:'7j', debut:'', fin:'', comparer:'precedente', donnees:null, erreur:'', chargement:false};
 const trFreqRequetes = new Map();
 
 /* ---------- utilitaires ---------- */
@@ -114,7 +114,7 @@ function trFreqBarre(d){
   const comp=`<select id="trFreqComparer" class="tr-admin-select" aria-label="Comparer avec" onchange="trFreqChoisirComparaison(this.value)"><option value="precedente" ${s.comparer==='precedente'?'selected':''}>Comparer à la période précédente</option><option value="annee" ${s.comparer==='annee'?'selected':''}>Comparer à la même période l’an dernier</option><option value="aucune" ${s.comparer==='aucune'?'selected':''}>Sans comparaison</option></select>`;
   const lu=d?.vercel?.lu_le?`Données Vercel lues le ${trFreqHeure(d.vercel.lu_le)}${d.vercel.depuis_cache?' (copie serveur, 1 h max.)':''}`:d?.genere_le?`Mis à jour le ${trFreqHeure(d.genere_le)}`:'';
   const actions=`<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trFreqRecharger(true)" ${s.chargement?'disabled':''}>Actualiser</button><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trFreqExporterCsv()" ${d?'':'disabled'}>Exporter en CSV</button>`;
-  return `<div class="tr-admin-filters tr-admin-period-toolbar tr-freq-barre" style="flex-wrap:wrap;gap:8px;align-items:center"><label for="trFreqPreset" class="tr-admin-muted" style="margin:0;font-weight:750">Période</label><select id="trFreqPreset" class="tr-admin-select" onchange="trFreqChoisirPreset(this.value)">${options}</select>${perso}${comp}<span style="flex:1 1 auto"></span>${actions}</div><p class="tr-admin-muted" style="margin:6px 0 16px">Du <strong>${trFreqJourFr(s.debut)}</strong> au <strong>${trFreqJourFr(s.fin)}</strong> inclus (jours civils, heure de Dakar = UTC).${lu?' '+trAdminEscape(lu)+'.':''}</p>`;
+  return `<div class="tr-admin-filters tr-admin-period-toolbar tr-freq-barre" style="flex-wrap:wrap;gap:8px;align-items:center"><label for="trFreqPreset" class="tr-admin-muted" style="margin:0;font-weight:750">Période</label><select id="trFreqPreset" class="tr-admin-select" onchange="trFreqChoisirPreset(this.value)">${options}</select>${perso}${comp}<select id="trFreqRegroupement" class="tr-admin-select" aria-label="Regrouper par" onchange="trFreqChoisirRegroupement(this.value)">${[['auto','Regroupement automatique'],['jour','Par jour'],['semaine','Par semaine'],['mois','Par mois'],['annee','Par année']].map(([k,l])=>`<option value="${k}" ${s.regroupement===k?'selected':''}>${l}</option>`).join('')}</select><span style="flex:1 1 auto"></span>${actions}</div><p class="tr-admin-muted" style="margin:6px 0 16px">Du <strong>${trFreqJourFr(s.debut)}</strong> au <strong>${trFreqJourFr(s.fin)}</strong> inclus (jours civils, heure de Dakar = UTC).${lu?' '+trAdminEscape(lu)+'.':''}</p>`;
 }
 
 /* ---------- graphiques SVG ---------- */
@@ -186,30 +186,43 @@ function trFreqBlocPeriode(v){
   const part=(x)=>t.visites?` (${Math.round(x/t.visites*100)} %)`:'';
   return (note?`<p class="tr-admin-inline-note">${trAdminEscape(note)}</p>`:'')+
     `<div class="tr-admin-grid tr-admin-grid-4" style="margin-bottom:12px">${trAdminStat('Visites (pages vues)',trFreqNombre(t.visites),comp)}${trAdminStat('Visiteurs uniques estimés',trFreqNombre(t.visiteurs),'Estimation anonyme de Vercel : un même visiteur revenu un autre jour peut être compté plusieurs fois')}${trAdminStat('Moyenne par jour mesuré',nbJours?trFreqNombre(Math.round(t.visites/nbJours*10)/10):'—',`${nbJours} jour(s) mesuré(s)`)}${trAdminStat('Pages vues par visiteur',t.visiteurs?trFreqNombre(Math.round(t.visites/t.visiteurs*10)/10):'—','Indicateur d’engagement, estimé')}</div>`+
-    `<div class="tr-admin-grid tr-admin-grid-3">${trAdminStat('Site TerangaResto',trFreqNombre(t.site?.visites)+part(t.site?.visites||0),`${trFreqNombre(t.site?.visiteurs)} visiteur(s) estimé(s) — accueil public, offres`)}${trAdminStat('Menus et vitrines des restaurants',trFreqNombre(t.menus?.visites)+part(t.menus?.visites||0),`${trFreqNombre(t.menus?.visiteurs)} visiteur(s) estimé(s) — ?resto=, sous-domaines et domaines personnalisés`)}${trAdminStat('Démonstration',trFreqNombre(t.demo?.visites)+part(t.demo?.visites||0),`${trFreqNombre(t.demo?.visiteurs)} visiteur(s) estimé(s)`)}</div>`;
+    `<div class="tr-admin-grid tr-admin-grid-3">${trAdminStat('Site TerangaResto',trFreqNombre(t.site?.visites)+part(t.site?.visites||0),`${trFreqNombre(t.site?.visiteurs)} visiteur(s) estimé(s) — accueil public, offres`)}${trAdminStat('Menus et vitrines des restaurants',trFreqNombre(t.menus?.visites)+part(t.menus?.visites||0),`${trFreqNombre(t.menus?.visiteurs)} visiteur(s) estimé(s) — ?resto=, sous-domaines et domaines personnalisés`)}${trAdminStat('Démonstration',trFreqNombre(t.demo?.visites)+part(t.demo?.visites||0),`${trFreqNombre(t.demo?.visiteurs)} visiteur(s) estimé(s) — démos sur les prévisualisations Vercel`)}</div>`;
 }
 
-/* Regroupe une série quotidienne par mois si la période dépasse 62 jours. */
+/* Regroupement choisi (jour, semaine du lundi, mois, année) ; « auto » = jour jusqu'à 62 jours, sinon mois.
+   Les pages vues s'additionnent exactement ; les visiteurs uniques ne s'additionnent pas d'un jour
+   à l'autre et ne sont donc affichés qu'au niveau du jour. */
+function trFreqPas(n){const r=trFreqState.regroupement;return r==='auto'?(n<=62?'jour':'mois'):r;}
+function trFreqCleGroupe(j,pas){if(pas==='mois')return j.slice(0,7);if(pas==='annee')return j.slice(0,4);if(pas==='semaine'){const d=(new Date(j+'T00:00:00Z').getUTCDay()+6)%7;return trFreqAjouter(j,-d);}return j;}
 function trFreqRegrouper(serie,cle){
-  if(serie.length<=62)return {pas:'jour',lignes:serie};
+  const pas=trFreqPas(serie.length);
+  if(pas==='jour')return {pas,lignes:serie};
   const m=new Map();
-  for(const j of serie){const k=j.jour.slice(0,7);const x=m.get(k)||{jour:k,mesure:false,jours_mesures:0};x.mesure=x.mesure||j.mesure;if(j.mesure){x.jours_mesures++;for(const c of cle)x[c]=(x[c]||0)+(Number(j[c])||0);}m.set(k,x);}
-  return {pas:'mois',lignes:[...m.values()].map(x=>{if(!x.mesure)for(const c of cle)x[c]=null;return x;})};
+  for(const j of serie){const k=trFreqCleGroupe(j.jour,pas);const x=m.get(k)||{jour:k,mesure:false,jours_mesures:0,jours:0,en_cours:false};x.jours++;x.en_cours=x.en_cours||!!j.en_cours;x.mesure=x.mesure||j.mesure;if(j.mesure){x.jours_mesures++;for(const c of cle)x[c]=(x[c]||0)+(Number(j[c])||0);}m.set(k,x);}
+  return {pas,lignes:[...m.values()].map(x=>{if(!x.mesure)for(const c of cle)x[c]=null;return x;})};
 }
+function trFreqLibelle(pas,l,court){
+  if(pas==='mois')return trFreqMoisFr(l.jour);
+  if(pas==='annee')return l.jour;
+  if(pas==='semaine')return (court?'':'Semaine du ')+(court?trFreqJourFr(l.jour).slice(0,5):trFreqJourFr(l.jour));
+  return court?trFreqJourFr(l.jour).slice(0,5):trFreqJourFr(l.jour)+(l.en_cours?' (en cours)':'');
+}
+const TR_FREQ_PAS_LIB={jour:['Jour','quotidien'],semaine:['Semaine','hebdomadaire'],mois:['Mois','mensuel'],annee:['Année','annuel']};
+function trFreqChoisirRegroupement(v){trFreqState.regroupement=['auto','jour','semaine','mois','annee'].includes(v)?v:'auto';const z=document.getElementById('trAdminContent');if(z&&trFreqState.donnees)z.innerHTML=trFreqRendreSection(trFreqState.donnees,'');}
 
 function trFreqBlocEvolution(v){
   const serie=v.periode?.serie||[];
   if(!serie.length)return '<div class="tr-admin-empty">Aucune donnée.</div>';
   const g=trFreqRegrouper(serie,['visites','site','menus','demo','visiteurs']);
-  const pts=g.lignes.map(l=>({etiquette:g.pas==='mois'?trFreqMoisFr(l.jour):trFreqJourFr(l.jour)+(l.en_cours?' (en cours)':''),court:g.pas==='mois'?trFreqMoisFr(l.jour):trFreqJourFr(l.jour).slice(0,5),mesure:l.mesure,valeurs:{site:l.site,menus:l.menus,demo:l.demo},info:g.pas==='mois'?'':''}));
+  const pts=g.lignes.map(l=>({etiquette:trFreqLibelle(g.pas,l,false)+(g.pas!=='jour'&&l.mesure&&l.jours_mesures<l.jours?` — ${l.jours_mesures} j mesuré(s) sur ${l.jours}`:''),court:trFreqLibelle(g.pas,l,true),mesure:l.mesure,valeurs:{site:l.site,menus:l.menus,demo:l.demo}}));
   const graph=trFreqBarresEmpilees(pts,[['site','Site TerangaResto',TR_FREQ_COULEURS.site],['menus','Menus des restaurants',TR_FREQ_COULEURS.menus],['demo','Démo',TR_FREQ_COULEURS.demo]],{titre:'Évolution des visites',unite:'visite(s)'});
   const lignes=[...g.lignes].reverse().map(l=>{
-    const lib=g.pas==='mois'?trFreqMoisFr(l.jour)+(l.jours_mesures?` (${l.jours_mesures} j mesurés)`:''):trFreqJourFr(l.jour)+(l.en_cours?' (en cours)':'');
+    const lib=trFreqLibelle(g.pas,l,false)+(g.pas!=='jour'&&l.mesure&&l.jours_mesures<l.jours?` (${l.jours_mesures} j mesuré(s) sur ${l.jours})`:'');
     if(!l.mesure)return `<tr><td>${trAdminEscape(lib)}</td><td colspan="5" class="tr-admin-muted">Non mesuré</td></tr>`;
-    return `<tr><td>${trAdminEscape(lib)}</td><td><strong>${trFreqNombre(l.visites)}</strong></td><td>${trFreqNombre(l.site)}</td><td>${trFreqNombre(l.menus)}</td><td>${trFreqNombre(l.demo)}</td><td>${g.pas==='mois'?'<span class="tr-admin-muted" title="Les visiteurs uniques ne s’additionnent pas d’un jour à l’autre">—</span>':trFreqNombre(l.visiteurs)}</td></tr>`;
+    return `<tr><td>${trAdminEscape(lib)}</td><td><strong>${trFreqNombre(l.visites)}</strong></td><td>${trFreqNombre(l.site)}</td><td>${trFreqNombre(l.menus)}</td><td>${trFreqNombre(l.demo)}</td><td>${g.pas!=='jour'?'<span class="tr-admin-muted" title="Les visiteurs uniques ne s’additionnent pas d’un jour à l’autre">—</span>':trFreqNombre(l.visiteurs)}</td></tr>`;
   }).join('');
-  const tableau=`<div class="tr-admin-table-wrap" style="max-height:420px;overflow:auto"><table style="min-width:0"><thead><tr><th>${g.pas==='mois'?'Mois':'Jour'}</th><th>Visites</th><th>Site</th><th>Menus</th><th>Démo</th><th>Visiteurs uniques estimés</th></tr></thead><tbody>${lignes}</tbody></table></div>`;
-  return graph+`<h3 style="margin:18px 0 8px;font-size:13px">Détail ${g.pas==='mois'?'mensuel':'quotidien'}</h3>`+tableau;
+  const tableau=`<div class="tr-admin-table-wrap" style="max-height:420px;overflow:auto"><table style="min-width:0"><thead><tr><th>${TR_FREQ_PAS_LIB[g.pas][0]}</th><th>Visites</th><th>Site</th><th>Menus</th><th>Démo</th><th>Visiteurs uniques estimés</th></tr></thead><tbody>${lignes}</tbody></table></div>`;
+  return graph+`<h3 style="margin:18px 0 8px;font-size:13px">Détail ${TR_FREQ_PAS_LIB[g.pas][1]}</h3>`+tableau+(g.pas!=='jour'?'<p class="tr-admin-muted">Visiteurs uniques : affichés seulement par jour, car une même personne revenue plusieurs jours serait comptée plusieurs fois dans un cumul.</p>':'');
 }
 
 function trFreqTableDim(titre,lignes,colonne,total,vide){
@@ -223,7 +236,7 @@ function trFreqBlocDetails(v){
   const p=v.periode||{},total=p.totaux?.visites||0;
   if(!p.totaux)return '<div class="tr-admin-empty">Aucune visite mesurée sur cette période : pas de répartition à afficher.</div>';
   const pages=p.pages||[];
-  const tPages=pages.length?`<div class="tr-admin-table-wrap"><table style="min-width:0"><thead><tr><th>Page</th><th>Type</th><th>Domaine</th><th>Visites</th><th>Visiteurs estimés</th></tr></thead><tbody>${pages.slice(0,15).map(x=>`<tr><td>${x.regroupe?'Autres pages (regroupées par Vercel)':x.restaurant?`Menu « ${trAdminEscape(x.restaurant)} »`:x.categorie==='menus'?'Menu / vitrine (domaine du restaurant)':x.categorie==='site'?'Site TerangaResto':x.categorie==='demo'?'Démonstration':trAdminEscape(x.chemin)}</td><td>${trAdminEscape(TR_FREQ_CATEGORIE_LIB[x.categorie]||'Autre')}</td><td style="overflow-wrap:anywhere">${trAdminEscape(x.domaine||'—')}</td><td><strong>${trFreqNombre(x.visites)}</strong></td><td>${trFreqNombre(x.visiteurs)}</td></tr>`).join('')}</tbody></table></div>${pages.length>15?`<p class="tr-admin-muted">${pages.length-15} autre(s) page(s) dans l’export CSV.</p>`:''}`:'<div class="tr-admin-empty">Aucune page.</div>';
+  const tPages=pages.length?`<div class="tr-admin-table-wrap"><table style="min-width:0"><thead><tr><th>Page</th><th>Type</th><th>Domaine</th><th>Visites</th><th>Visiteurs estimés</th></tr></thead><tbody>${pages.slice(0,15).map(x=>`<tr><td>${x.regroupe?'Autres pages (regroupées par Vercel)':x.restaurant?`Menu « ${trAdminEscape(x.restaurant)} »`:x.categorie==='menus'?'Menu / vitrine (domaine du restaurant)':x.categorie==='site'?'Site TerangaResto':x.categorie==='demo'?`Démonstration${x.demo?' — '+trAdminEscape(x.demo):''}`:trAdminEscape(x.chemin)}</td><td>${trAdminEscape(TR_FREQ_CATEGORIE_LIB[x.categorie]||'Autre')}</td><td style="overflow-wrap:anywhere">${trAdminEscape(x.domaine||'—')}</td><td><strong>${trFreqNombre(x.visites)}</strong></td><td>${trFreqNombre(x.visiteurs)}</td></tr>`).join('')}</tbody></table></div>${pages.length>15?`<p class="tr-admin-muted">${pages.length-15} autre(s) page(s) dans l’export CSV.</p>`:''}`:'<div class="tr-admin-empty">Aucune page.</div>';
   const domaines=(p.domaines||[]).map(d=>({valeur:`${d.domaine} — ${TR_FREQ_CATEGORIE_LIB[d.categorie]||'Autre'}`,visites:d.visites}));
   const appareils=(p.appareils||[]).map(a=>({...a,valeur:TR_FREQ_APPAREILS[String(a.valeur).toLowerCase()]||a.valeur}));
   let pays=p.pays||[];
@@ -258,7 +271,7 @@ function trFreqBlocPlateforme(insc,erreur,debut,fin){
   const stats=`<div class="tr-admin-grid tr-admin-grid-4">${trAdminStat('Restaurants enregistrés',trFreqNombre(r.total),'Total actuel')}${trAdminStat('Comptes utilisateurs',trFreqNombre(c.total),'Comptes réels (Supabase Auth)')}${trAdminStat('Nouveaux comptes sur la période',trFreqNombre(p.comptes),`${dc?dc.texte:'—'} vs ${trFreqNombre(p.comptes_prec)} du ${trFreqJourFr(p.prec.debut)} au ${trFreqJourFr(p.prec.fin)}`)}${trAdminStat('Nouveaux restaurants sur la période*',trFreqNombre(p.restaurants),`${dr?dr.texte:'—'} vs ${trFreqNombre(p.restaurants_prec)} sur la période précédente`)}</div>`;
   const serie=trFreqSerieInscriptions(insc,debut,fin);
   const g=trFreqRegrouper(serie,['comptes','restaurants']);
-  const pts=g.lignes.map(l=>({etiquette:g.pas==='mois'?trFreqMoisFr(l.jour):trFreqJourFr(l.jour),court:g.pas==='mois'?trFreqMoisFr(l.jour):trFreqJourFr(l.jour).slice(0,5),mesure:true,valeurs:{comptes:l.comptes,restaurants:l.restaurants}}));
+  const pts=g.lignes.map(l=>({etiquette:trFreqLibelle(g.pas,l,false),court:trFreqLibelle(g.pas,l,true),mesure:true,valeurs:{comptes:l.comptes,restaurants:l.restaurants}}));
   const graph=trFreqBarresEmpilees(pts,[['comptes','Nouveaux comptes',TR_FREQ_COULEURS.comptes],['restaurants','Nouveaux restaurants*',TR_FREQ_COULEURS.restaurants]],{titre:'Inscriptions sur la période',unite:'inscription(s)'});
   // Historique complet par mois et par année, avec cumuls.
   const mois=[...new Set([...(c.par_jour||[]),...(r.par_jour||[])].map(x=>x.jour.slice(0,7)))].sort();
@@ -282,7 +295,7 @@ function trFreqBlocQuota(v){
 }
 
 function trFreqBlocMethode(v){
-  return `<ul class="tr-admin-muted" style="margin:0;padding-left:18px;line-height:1.7"><li><strong>Visite</strong> = un chargement de page publique (site, menu ou vitrine d’un restaurant, démo). Les changements d’écran sans rechargement ne sont pas recomptés.</li><li><strong>Non comptés</strong> : l’administration, le gestionnaire, les personnes connectées sur l’accueil, les adresses techniques Vercel et les robots détectés par Vercel.</li><li><strong>Visiteurs uniques</strong> : estimation anonyme de Vercel (sans cookie, identifiant renouvelé chaque jour). Un même visiteur revenu un autre jour peut être compté plusieurs fois ; ce chiffre ne s’additionne pas d’un jour à l’autre.</li><li><strong>Historique</strong> : collecte depuis le ${trFreqJourFr(v.debut_collecte)}${v.active_le?` (Web Analytics activé le ${trFreqHeure(v.active_le)})`:''}. L’offre Hobby ne donne accès qu’aux ${v.fenetre?.jours||31} derniers jours : les mois et années plus anciens ne sont plus consultables chez Vercel.</li><li>Les chiffres correspondent à ceux du tableau de bord Vercel (même source agrégée), en production uniquement.</li></ul>`;
+  return `<ul class="tr-admin-muted" style="margin:0;padding-left:18px;line-height:1.7"><li><strong>Visite</strong> = un chargement de page publique (site, menu ou vitrine d’un restaurant, démo). Les changements d’écran sans rechargement ne sont pas recomptés.</li><li><strong>Non comptés</strong> : l’administration, le gestionnaire, les personnes connectées sur l’accueil, les adresses Vercel hors démonstration et les robots détectés par Vercel.</li><li><strong>Démonstration</strong> : elle n’existe que sur les prévisualisations Vercel (jamais sur terangaresto.com) ; seules ses pages actives (?demo=vitrine, gestionnaire, admin) sont comptées.</li><li><strong>Visiteurs uniques</strong> : estimation anonyme de Vercel (sans cookie, identifiant renouvelé chaque jour). Un même visiteur revenu un autre jour peut être compté plusieurs fois ; ce chiffre ne s’additionne pas d’un jour à l’autre.</li><li><strong>Historique</strong> : collecte depuis le ${trFreqJourFr(v.debut_collecte)}${v.active_le?` (Web Analytics activé le ${trFreqHeure(v.active_le)})`:''}. L’offre Hobby ne donne accès qu’aux ${v.fenetre?.jours||31} derniers jours : les mois et années plus anciens ne sont plus consultables chez Vercel.</li><li>Les chiffres correspondent à ceux du tableau de bord Vercel (même source agrégée), en production uniquement.</li></ul>`;
 }
 
 function trFreqRendreSection(d,erreur){
@@ -296,7 +309,7 @@ function trFreqRendreSection(d,erreur){
   }else{
     visites=trAdminPanel('Repères',trFreqBlocReperes(v),'Visites des périodes de référence, indépendamment du filtre.')
       +trAdminPanel('Fréquentation de la période',trFreqBlocPeriode(v),'Visites, visiteurs uniques estimés et répartition site / menus des restaurants / démo.')
-      +trAdminPanel('Évolution des visites',trFreqBlocEvolution(v),'Par jour (par mois au-delà de 62 jours). Les jours non mesurés apparaissent en gris.')
+      +trAdminPanel('Évolution des visites',trFreqBlocEvolution(v),'Par jour, semaine, mois ou année (sélecteur « Regroupement »). Les jours non mesurés apparaissent en gris.')
       +trAdminPanel('Pages, domaines et provenance',trFreqBlocDetails(v),'Pages et domaines les plus consultés, sites référents, pays, appareils et navigateurs fournis par Vercel.');
   }
   const plateforme=trAdminPanel('Plateforme : restaurants et comptes',trFreqBlocPlateforme(d.inscriptions,d.inscriptions_erreur,debut,fin),'Inscriptions par jour, mois et année (Supabase, lecture seule). Les comptes et les restaurants sont comptés séparément.');
@@ -313,7 +326,7 @@ function trFreqConstruireCsv(d){
   l('TerangaResto — Statistiques et fréquentation');
   l('Période',`${debut} au ${fin} (inclus, heure de Dakar)`);
   l('Généré le',d.genere_le);
-  l('Source des visites','Vercel Web Analytics (production) — état : '+(v.etat||'inconnu'));
+  l('Source des visites','Vercel Web Analytics (production ; démo sur prévisualisations Vercel) — état : '+(v.etat||'inconnu'));
   if(v.etat==='ok'){l('Données Vercel lues le',v.lu_le);l('Couverture de la période',p.couverture?.etat==='aucune'?'non mesurée':`${p.couverture?.etat} (${p.couverture?.debut} au ${p.couverture?.fin})`);}
   l('Note','Cellule vide = non mesuré (jamais zéro). Visiteurs uniques = estimation anonyme Vercel.');
   L.push('');

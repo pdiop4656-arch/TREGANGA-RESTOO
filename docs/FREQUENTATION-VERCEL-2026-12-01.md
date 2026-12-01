@@ -74,3 +74,18 @@
 ### Retour arrière v2
 1. Revenir au commit précédent dans Git, ou promouvoir l'ancien déploiement dans Vercel.
 2. Exécuter `20261201_frequentation_inscriptions_v2_retour.sql`. Ce n'est pas obligatoire : la v2 est compatible avec l'ancien affichage.
+
+### Complément v2.1 (01/12/2026, 17:45 UTC)
+- **Démonstration** : sur terangaresto.com, la démo est désactivée (voir `chargeur.js`) ; elle n'existe que sur les prévisualisations Vercel du projet.
+  - Le bloc de mesure compte donc `/demo/<vitrine|gestionnaire|admin>` uniquement sur ces prévisualisations, et seulement quand une démo est active (environnement `preview` chez Vercel).
+  - Un `?demo` sur le domaine de production est compté comme le site.
+- **Filtres de l'API** :
+  - public = `environment eq 'production' or (environment eq 'preview' and startswith(requestPath,'/demo'))` ;
+  - quota = tous les environnements.
+  - Ces filtres composés ont été acceptés par l'API réelle et vérifiés sur des données réelles.
+- **Regroupement** au choix : jour, semaine (à partir du lundi), mois, année ou automatique. Les visiteurs uniques ne sont jamais additionnés au-delà du jour.
+- **Collecte vérifiée de bout en bout le 01/12 à 17:38 UTC** :
+  - le chargement de www.terangaresto.com dans un vrai navigateur, sans session, a émis `POST /_vercel/insights/view` ;
+  - l'API Vercel restitue `/site/www.terangaresto.com` : 2 pages vues, 1 visiteur, appareil desktop ;
+  - `?admin=1` n'a émis aucun événement.
+  - Ces 2 pages vues sont mes visites de contrôle.

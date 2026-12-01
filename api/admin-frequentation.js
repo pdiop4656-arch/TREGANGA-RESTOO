@@ -35,11 +35,15 @@ const CACHE_MS = 60 * 60 * 1000;
 const RELECTURE_MIN_MS = 5 * 60 * 1000;
 const PERIODE_MAX_JOURS = 366;
 
+// Production : site et menus (domaines personnalisés compris). La démonstration n'existe que sur
+// les prévisualisations Vercel (environnement « preview ») : seules ses pages /demo/... y sont comptées.
 const CATEGORIES = {
-  site: "startswith(requestPath,'/site')",
-  menus: "startswith(requestPath,'/menu')",
-  demo: "startswith(requestPath,'/demo')",
+  site: "environment eq 'production' and startswith(requestPath,'/site')",
+  menus: "environment eq 'production' and startswith(requestPath,'/menu')",
+  demo: "environment eq 'preview' and startswith(requestPath,'/demo')",
 };
+const FILTRE_PUBLIC = "environment eq 'production' or (environment eq 'preview' and startswith(requestPath,'/demo'))";
+const FILTRE_QUOTA = "environment eq 'production' or environment eq 'preview' or environment eq 'development'";
 
 const cache = new Map(); // cle -> { cree, valeur }
 let cacheProjet = null; // { cree, valeur }
@@ -179,6 +183,7 @@ function decrireChemin(chemin) {
   if (s === "Others" || s === "others") return { categorie: "autres", domaine: null, restaurant: null, regroupe: true };
   const parts = s.split("/").filter(Boolean);
   const categorie = parts[0] === "site" ? "site" : parts[0] === "menu" ? "menus" : parts[0] === "demo" ? "demo" : "autres";
+  if (categorie === "demo") return { categorie, domaine: "prévisualisation Vercel (démo)", restaurant: null, demo: parts[1] || null, regroupe: false };
   const domaine = parts[1] && /^[a-z0-9.-]{1,253}$/.test(parts[1]) ? parts[1] : null;
   const restaurant = categorie === "menus" && parts[2] ? parts[2] : null;
   return { categorie, domaine, restaurant, regroupe: false };
@@ -195,7 +200,7 @@ function lignesDimension(rows, champ) {
 async function lireTotaux(cle, cov) {
   if (cov.etat === "aucune") return null;
   const [total, site, menus, demo] = await Promise.all([
-    compter(cle, cov.debut, cov.fin),
+    compter(cle, cov.debut, cov.fin, FILTRE_PUBLIC),
     compter(cle, cov.debut, cov.fin, CATEGORIES.site),
     compter(cle, cov.debut, cov.fin, CATEGORIES.menus),
     compter(cle, cov.debut, cov.fin, CATEGORIES.demo),
@@ -211,16 +216,16 @@ async function lirePeriode(cle, debut, fin, comparer, debutCollecte) {
   if (cov.etat !== "aucune") {
     const [totaux, sTotal, sSite, sMenus, sDemo, pages, referents, pays, appareils, navigateurs, systemes] = await Promise.all([
       lireTotaux(cle, cov),
-      agreger(cle, cov.debut, cov.fin, "day"),
+      agreger(cle, cov.debut, cov.fin, "day", FILTRE_PUBLIC),
       agreger(cle, cov.debut, cov.fin, "day", CATEGORIES.site),
       agreger(cle, cov.debut, cov.fin, "day", CATEGORIES.menus),
       agreger(cle, cov.debut, cov.fin, "day", CATEGORIES.demo),
-      agreger(cle, cov.debut, cov.fin, "requestPath", null, 100),
-      agreger(cle, cov.debut, cov.fin, "referrerHostname", null, 20),
-      agreger(cle, cov.debut, cov.fin, "country", null, 20),
-      agreger(cle, cov.debut, cov.fin, "deviceType", null, 10),
-      agreger(cle, cov.debut, cov.fin, "browserName", null, 15),
-      agreger(cle, cov.debut, cov.fin, "osName", null, 15),
+      agreger(cle, cov.debut, cov.fin, "requestPath", FILTRE_PUBLIC, 100),
+      agreger(cle, cov.debut, cov.fin, "referrerHostname", FILTRE_PUBLIC, 20),
+      agreger(cle, cov.debut, cov.fin, "country", FILTRE_PUBLIC, 20),
+      agreger(cle, cov.debut, cov.fin, "deviceType", FILTRE_PUBLIC, 10),
+      agreger(cle, cov.debut, cov.fin, "browserName", FILTRE_PUBLIC, 15),
+      agreger(cle, cov.debut, cov.fin, "osName", FILTRE_PUBLIC, 15),
     ]);
     resultat.totaux = totaux;
     const parJour = (rows) => {
@@ -278,7 +283,7 @@ async function lirePeriode(cle, debut, fin, comparer, debutCollecte) {
     const cDebut = comparer === "annee" ? moinsUnAn(debut) : ajouter(debut, -(n + 1));
     const cFin = comparer === "annee" ? moinsUnAn(fin) : ajouter(debut, -1);
     const cCov = couverture(cDebut, cFin, debutCollecte, finJour);
-    const t = cCov.etat === "aucune" ? null : await compter(cle, cCov.debut, cCov.fin);
+    const t = cCov.etat === "aucune" ? null : await compter(cle, cCov.debut, cCov.fin, FILTRE_PUBLIC);
     resultat.comparaison = { mode: comparer, debut: cDebut, fin: cFin, couverture: cCov, totaux: t };
   }
   return resultat;
@@ -297,22 +302,24 @@ async function lireReperes(cle, debutCollecte) {
   const sortie = {};
   await Promise.all(Object.entries(defs).map(async ([nom, [a, b]]) => {
     const cov = couverture(a, b, debutCollecte, j);
-    const t = cov.etat === "aucune" ? null : await compter(cle, cov.debut, cov.fin);
+    const t = cov.etat === "aucune" ? null : await compter(cle, cov.debut, cov.fin, FILTRE_PUBLIC);
     const jours = cov.etat === "aucune" ? 0 : ecart(cov.debut, cov.fin) + 1;
     sortie[nom] = { debut: a, fin: b, couverture: cov, visites: t ? t.visites : null, visiteurs: t ? t.visiteurs : null,
       moyenne_jour: t && jours ? Math.round((t.visites / jours) * 10) / 10 : null };
   }));
-  // Consommation : pages vues du projet depuis le 1er du mois (1 page vue = 1 événement ;
-  // aucun événement personnalisé n'est envoyé). Le quota Hobby est partagé par toute l'équipe.
+  // Consommation : pages vues du projet depuis le 1er du mois, tous environnements confondus
+  // (1 page vue = 1 événement ; aucun événement personnalisé n'est envoyé). Le quota Hobby est
+  // partagé par toute l'équipe Vercel.
   const mois = sortie.mois;
+  const tousEnv = mois.couverture.etat === "aucune" ? null : await compter(cle, mois.couverture.debut, mois.couverture.fin, FILTRE_QUOTA);
   const moisComplet = mois.couverture.etat !== "aucune" && mois.couverture.debut === mois.debut;
   sortie.quota = {
     mois: j.slice(0, 7),
-    evenements_projet: mois.visites,
+    evenements_projet: tousEnv ? tousEnv.visites : null,
     mesure_depuis: mois.couverture.debut,
     mois_complet: moisComplet,
     limite_hobby: QUOTA_MENSUEL_HOBBY,
-    pourcentage: mois.visites === null ? null : Math.round((mois.visites / QUOTA_MENSUEL_HOBBY) * 1000) / 10,
+    pourcentage: !tousEnv ? null : Math.round((tousEnv.visites / QUOTA_MENSUEL_HOBBY) * 1000) / 10,
   };
   return sortie;
 }

@@ -59,4 +59,12 @@ const mp = ctx.trFreqBornes('mois_prec');
 t(mp[0].endsWith('-01') && aj(mp[1], 1).endsWith('-01') && mp[1] < AUJ.slice(0, 7) + '-01', 'préréglage : mois précédent complet');
 const sem = ctx.trFreqBornes('semaine')[0];
 t(new Date(sem + 'T00:00:00Z').getUTCDay() === 1, 'préréglage : semaine commençant le lundi');
+for (const r of ['semaine', 'mois', 'annee']) {
+  vm.runInContext(`trFreqState.regroupement='${r}'`, ctx);
+  const h = ctx.trFreqRendreSection(d, '');
+  const g = vm.runInContext(`trFreqRegrouper(${JSON.stringify(serie)},['visites'])`, ctx);
+  const somme = g.lignes.reduce((a, l) => a + (l.visites || 0), 0);
+  t(!/undefined|NaN/.test(h) && somme === 12 && h.includes('ne s’additionnent pas'), `regroupement « ${r} » : total conservé (12), visiteurs uniques non cumulés`);
+}
+vm.runInContext(`trFreqState.regroupement='auto'`, ctx);
 console.log(`\n${n} contrôles réussis`);

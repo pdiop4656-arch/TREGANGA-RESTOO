@@ -8,19 +8,26 @@ const AUJ = new Date().toISOString().slice(0, 10);
 const ajouter = (j, n) => new Date(Date.parse(j + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 // Pages vues simulées, par jour et chemin (seulement aujourd'hui et hier).
 const VISITES = [
-  { jour: AUJ, chemin: '/site/www.terangaresto.com', pv: 5, vis: 3 },
-  { jour: AUJ, chemin: '/menu/www.terangaresto.com/chez-awa', pv: 4, vis: 2 },
-  { jour: AUJ, chemin: '/menu/www.resto-exemple.sn', pv: 3, vis: 2 },
-  { jour: ajouter(AUJ, -1), chemin: '/demo/www.terangaresto.com', pv: 2, vis: 1 },
-  { jour: ajouter(AUJ, -1), chemin: '/site/terangaresto.com', pv: 1, vis: 1 },
+  { jour: AUJ, env: 'production', chemin: '/site/www.terangaresto.com', pv: 5, vis: 3 },
+  { jour: AUJ, env: 'production', chemin: '/menu/www.terangaresto.com/chez-awa', pv: 4, vis: 2 },
+  { jour: AUJ, env: 'production', chemin: '/menu/www.resto-exemple.sn', pv: 3, vis: 2 },
+  { jour: AUJ, env: 'preview', chemin: '/demo/vitrine', pv: 2, vis: 1 },
+  { jour: AUJ, env: 'preview', chemin: '/ancien-hors-demo', pv: 9, vis: 9 },
+  { jour: ajouter(AUJ, -1), env: 'production', chemin: '/site/terangaresto.com', pv: 1, vis: 1 },
 ];
+// Évaluateur minimal des filtres OData utilisés par l'API (environnement + préfixe de chemin).
+function correspond(f, v) {
+  if (!f) return v.env === 'production'; // défaut Vercel : production
+  const ou = f.split(/ or (?![^(]*\))/).map(x => x.startsWith('(') ? x.slice(1, -1) : x);
+  return ou.some(clause => clause.split(' and ').every(c => {
+    let m = c.match(/^environment eq '([a-z]+)'$/); if (m) return v.env === m[1];
+    m = c.match(/^startswith\(requestPath,'([^']+)'\)$/); if (m) return v.chemin.startsWith(m[1]);
+    throw new Error('filtre inattendu ' + c);
+  }));
+}
 function filtrer(f, since, until) {
   const a = since.slice(0, 10), b = until.slice(0, 10);
-  let rows = VISITES.filter(v => v.jour >= a && v.jour <= b);
-  const m = f && f.match(/^startswith\(requestPath,'([^']+)'\)$/);
-  if (f && !m) throw new Error('filtre inattendu ' + f);
-  if (m) rows = rows.filter(v => v.chemin.startsWith(m[1]));
-  return rows;
+  return VISITES.filter(v => v.jour >= a && v.jour <= b && correspond(f, v));
 }
 global.fetch = async (url, opt = {}) => {
   url = String(url); appels.push(url);
@@ -78,18 +85,18 @@ function res() { return { statusCode: 0, h: {}, setHeader(k, v) { this.h[k] = v;
   r = res(); await h(req('admin', { debut: ajouter(AUJ, -6), fin: AUJ }), r);
   const v = r.corps.vercel, p = v.periode;
   const depuis = ajouter(AUJ, -6) > '2026-12-01' ? ajouter(AUJ, -6) : '2026-12-01';
-  const att = (pre) => VISITES.filter(x => x.jour >= depuis && x.chemin.startsWith(pre)).reduce((a, x) => a + x.pv, 0);
+  const att = (pre) => VISITES.filter(x => x.jour >= depuis && x.chemin.startsWith(pre) && (x.env === 'production' || x.chemin.startsWith('/demo'))).reduce((a, x) => a + x.pv, 0);
   t(v.etat === 'ok' && p.totaux.visites === att('/') && p.totaux.site.visites === att('/site') && p.totaux.menus.visites === att('/menu') && p.totaux.demo.visites === att('/demo'), `7 jours : ${att('/')} visites = ${att('/site')} site + ${att('/menu')} menus + ${att('/demo')} démo (visites antérieures à la collecte exclues)`);
   const jAuj = p.serie.find(j => j.jour === AUJ);
-  t(jAuj.visites === 12 && jAuj.site === 5 && jAuj.menus === 7 && jAuj.demo === 0 && jAuj.en_cours === true, 'série du jour : 12 visites (5 site + 7 menus), marquée « en cours »');
+  t(jAuj.visites === 14 && jAuj.site === 5 && jAuj.menus === 7 && jAuj.demo === 2 && jAuj.en_cours === true, 'série du jour : 14 visites (5 site + 7 menus + 2 démo), prévisualisation hors démo exclue, marquée « en cours »');
   t(p.serie.length === 7 && p.serie.filter(j => !j.mesure).every(j => j.visites === null), 'jours avant la collecte : null (jamais 0)');
   t(p.serie.filter(j => j.mesure).reduce((a, j) => a + j.visites, 0) === p.totaux.visites, 'somme de la série = total de la période');
   t(p.couverture.etat === (ajouter(AUJ, -6) < '2026-12-01' ? 'partielle' : 'complete'), 'couverture de la période correctement qualifiée');
   const dom = Object.fromEntries(p.domaines.map(d => [d.domaine + '|' + d.categorie, d.visites]));
-  t(dom['www.terangaresto.com|menus'] === 4 && dom['www.resto-exemple.sn|menus'] === 3 && dom['www.terangaresto.com|site'] === 5 && p.domaines.reduce((a, d) => a + d.visites, 0) === p.totaux.visites, 'répartition par domaine (site, menus, domaine personnalisé)');
+  t(dom['www.terangaresto.com|menus'] === 4 && dom['www.resto-exemple.sn|menus'] === 3 && dom['www.terangaresto.com|site'] === 5 && dom['prévisualisation Vercel (démo)|demo'] === 2 && p.domaines.reduce((a, d) => a + d.visites, 0) === p.totaux.visites, 'répartition par domaine (site, menus, domaine personnalisé)');
   t(p.pages.find(x => x.chemin === '/menu/www.terangaresto.com/chez-awa').restaurant === 'chez-awa', 'pages : restaurant identifié');
   t(p.pays[0].valeur === 'SN' && p.appareils[0].valeur === 'mobile', 'pays et appareils transmis');
-  t(v.reperes.aujourdhui.visites === 12 && v.reperes.quota.limite_hobby === 50000, 'repères (aujourd’hui) et quota Hobby 50 000');
+  t(v.reperes.aujourdhui.visites === 14 && v.reperes.quota.limite_hobby === 50000 && v.reperes.quota.evenements_projet >= 23, 'repères (aujourd’hui : 14 visites publiques) ; quota calculé sur tous les environnements (23 événements)');
   t(!appels.some(u => { const q = new URL(u).searchParams.get('since'); return q && q < ajouter(AUJ, -30); }), 'aucune requête au-delà des 31 jours autorisés');
   const dims = appels.filter(u => u.includes('/aggregate') && !['day'].includes(new URL(u).searchParams.get('by')));
   t(dims.length === 6 && dims.every(u => new URL(u).searchParams.get('until').endsWith('T23:59:59.999Z')) && appels.filter(u => u.includes('/count')).every(u => /^\d{4}-\d{2}-\d{2}$/.test(new URL(u).searchParams.get('until'))), 'bornes : journée entière pour les dimensions (horodatage) et les comptages (dates)');

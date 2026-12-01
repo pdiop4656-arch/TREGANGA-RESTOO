@@ -77,7 +77,7 @@
      si une nouvelle icône fa-… est ajoutée. -->
 <link rel="stylesheet" href="/assets/css/icones.css?v=0597226819">
 <link rel="stylesheet" href="/assets/css/commun-entete.css?v=06c3dadf6a">
-<script src="/assets/js/chargeur.js?v=6138d458ec"></script>
+<script src="/assets/js/chargeur.js?v=77974e3a3a"></script>
 
 </head>
 <body>
@@ -693,8 +693,8 @@
 <!-- Mesure d'audience Vercel Web Analytics (sans cookie, gratuite en Hobby).
      Une seule page vue par chargement, envoyée sous un chemin anonyme qui encode
      la catégorie, le domaine et, pour les menus, l'identifiant public du restaurant :
-       /site/<domaine>   /menu/<domaine>[/<restaurant>]   /demo/<domaine>
-     Jamais comptés : administration, gestionnaire (personnes connectées), URL techniques Vercel, local.
+       /site/<domaine>   /menu/<domaine>[/<restaurant>]   /demo/<vitrine|gestionnaire|admin> (prévisualisations Vercel uniquement)
+     Jamais comptés : administration, gestionnaire (personnes connectées), autres URL Vercel, local.
      Retour arrière : supprimer ce bloc. -->
 <script>
 (function(){
@@ -708,9 +708,14 @@
   function chemin(){
     var h=hote(),p;
     try{p=new URLSearchParams(location.search);}catch(e){return null;}
+    // Démonstration : elle n'existe que sur les prévisualisations Vercel de ce projet (voir chargeur.js).
+    // Seules les pages de démo actives y sont comptées (environnement « preview » chez Vercel).
+    if(/^treganga-restoo-[a-z0-9-]+-jawliner-senegal\.vercel\.app$/.test(h)&&h!=='treganga-restoo-jawliner-senegal.vercel.app'&&h.indexOf('treganga-restoo-git-main-')!==0){
+      var m='';try{m=propre(sessionStorage.getItem('tr_demo'));}catch(e){}
+      return m?'/demo/'+m:null;
+    }
     if(!h||h==='vercel.app'||/\.vercel\.app$/.test(h)||/^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/.test(h))return null;
     if(p.has('admin')||p.has('page')||p.has('assistance'))return null;
-    if(p.has('demo'))return '/demo/'+h;
     var r=propre(p.get('resto'));
     if((h!=='terangaresto.com'&&h!=='www.terangaresto.com')||r)return '/menu/'+h+(r?'/'+r:'');
     if(sessionOuverte())return null;

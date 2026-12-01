@@ -6,12 +6,14 @@ const bloc = html.match(/<script>\s*\(function\(\)\{\s*var envoye=false;[\s\S]*?
 assert.ok(bloc, 'bloc de mesure introuvable');
 const code = bloc[0].replace(/^<script>/, '').replace(/<\/script>$/, '');
 assert.ok(html.includes('<script defer src="/_vercel/insights/script.js"></script>'), 'script Vercel absent');
-function essai(url, session = false, evts = [{ type: 'pageview', url }]) {
+function essai(url, session = false, evts, demo = '') {
+  evts = evts || [{ type: 'pageview', url }];
   const u = new URL(url);
   const stockage = session ? { 'sb-nkbvzfdnhsyyjrwwtjfc-auth-token': '{"x":1}' } : { autre: '1' };
   const localStorage = { get length() { return Object.keys(stockage).length; }, key: i => Object.keys(stockage)[i], getItem: k => stockage[k] ?? null };
   const window = {};
-  const ctx = { window, location: { hostname: u.hostname, search: u.search, origin: u.origin }, localStorage, URLSearchParams };
+  const sessionStorage = { getItem: k => (k === 'tr_demo' && demo) ? demo : null };
+  const ctx = { window, location: { hostname: u.hostname, search: u.search, origin: u.origin }, localStorage, sessionStorage, URLSearchParams };
   vm.runInNewContext(code, ctx);
   const beforeSend = window.vaq.find(a => a[0] === 'beforeSend')[1];
   return evts.map(e => { const r = beforeSend(e); return r ? new URL(r.url).pathname : null; });
@@ -23,7 +25,10 @@ t(essai('https://www.terangaresto.com/?resto=chez-awa')[0] === '/menu/www.terang
 t(essai('https://www.terangaresto.com/?resto=%3Cscript%3E"x')[0] === '/menu/www.terangaresto.com/scriptx', 'identifiant de restaurant nettoyé (aucun caractère dangereux)');
 t(essai('https://chez-awa.terangaresto.com/')[0] === '/menu/chez-awa.terangaresto.com', 'sous-domaine restaurant → /menu/<sous-domaine>');
 t(essai('https://www.restaurant-exemple.sn/')[0] === '/menu/www.restaurant-exemple.sn', 'domaine personnalisé → /menu/<domaine personnalisé>');
-t(essai('https://www.terangaresto.com/?demo=1')[0] === '/demo/www.terangaresto.com', 'démonstration → /demo/<domaine>');
+t(essai('https://www.terangaresto.com/?demo=1')[0] === '/site/www.terangaresto.com', '?demo en production (démo désactivée) → compté comme le site');
+t(essai('https://treganga-restoo-abc123xyz-jawliner-senegal.vercel.app/?demo=vitrine', false, undefined, 'vitrine')[0] === '/demo/vitrine', 'démo active sur prévisualisation → /demo/vitrine');
+t(essai('https://treganga-restoo-abc123xyz-jawliner-senegal.vercel.app/')[0] === null, 'prévisualisation sans démo → non comptée');
+t(essai('https://treganga-restoo-git-main-jawliner-senegal.vercel.app/', false, undefined, 'admin')[0] === null, 'alias git-main → jamais compté');
 t(essai('https://www.terangaresto.com/?admin=1')[0] === null, 'administration → non comptée');
 t(essai('https://www.terangaresto.com/?page=orders')[0] === null, 'gestionnaire (?page=) → non compté');
 t(essai('https://www.terangaresto.com/', true)[0] === null, 'personne connectée sur l’accueil (gestionnaire/admin) → non comptée');
