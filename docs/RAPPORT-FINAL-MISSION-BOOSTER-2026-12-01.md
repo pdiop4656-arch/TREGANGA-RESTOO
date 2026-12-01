@@ -14,6 +14,22 @@ Rapport rédigé le 30/11/2026 à 23:30 UTC.
 
 
 
+
+## 11. PayTech — paiement réel du 01/12/2026 : ⑤ VALIDÉ DE BOUT EN BOUT
+| Contrôle | Preuve en production |
+|---|---|
+| Transaction | `payments` : référence `starter_d1773df1-…_1792939579824_d41c5379`, restaurant « Pape Diop ». La page de paiement a réutilisé la tentative en attente créée le 25/10 (récupération prévue par le code) |
+| Notification PayTech | journal `paytech-webhook` à 11:34:52 : « notification reçue », `type_event = sale_complete`, `application/x-www-form-urlencoded` |
+| Signature | « IPN authentifiée via HMAC » (11:34:52) |
+| Montant | **4 000 FCFA** = montant enregistré (contrôle strict passé). C'est le tarif Starter mensuel actuel, celui affiché sur le site et dans la page de paiement (le chiffre de 3 000 FCFA de mes rapports précédents était faux) |
+| Confirmation | `status = confirmed`, `confirmed_at = 2026-12-01 11:34:54` ; journal « paiement finalisé, already_confirmed: false » (11:34:54) |
+| Activation | restaurant : `plan = starter`, `subscription_status = active`, `billing_cycle = monthly`, `last_renewed_at = 11:34:54` |
+| Durée et nouvelle échéance | payé avant l'échéance du 01/12 à 16:54 → **31/12/2026 à 16:54:32**, soit l'ancienne échéance + 30 jours exactement (cumul correct, aucun jour perdu) |
+| Doublons | 1 seule ligne pour cette référence ; 1 seul paiement confirmé en 24 h ; plus aucune tentative en attente pour ce restaurant |
+| Effet secondaire à connaître | la tentative du 25/10 portait le code ambassadeur **ABOU24** : une commission de **800 FCFA** a été inscrite automatiquement dans `ambassador_ledger`. C'est le comportement du code, mais vous avez payé votre propre abonnement. À vous de décider s'il faut la conserver ou l'annuler |
+
+Incohérence trouvée, sans effet sur le paiement : les e-mails de rappel d'abonnement indiquent encore « Starter : 3 000 FCFA / Premium : 7 000 FCFA », alors que les tarifs actuels sont 4 000 et 8 000 FCFA.
+
 ## 10. Relevés réels du 30/11 à 23:50 UTC — tableaux de bord Supabase et Vercel
 
 ### Supabase › Usage, organisation « JAWLINER SENEGAL » — **offre gratuite**, cycle du 30/11 au 30/12/2026
@@ -136,7 +152,7 @@ Aucune facturation n'existe pour l'équipe « JAWLINER SENEGAL » (l'API Vercel 
 | Notification de commande reçue réellement | ✅ ⑤ |
 | Administration opérationnelle | ✅ ④ ; test des modèles ⑤ |
 | Aucun incident critique non résolu | ✅ (droits du déclencheur, permissions et affichage du canal corrigés) |
-| Paiement PayTech récent de bout en bout | ⏳ en attente de votre paiement |
+| Paiement PayTech récent de bout en bout | ✅ ⑤ le 01/12 à 11:34 (section 11) |
 | Quotas suffisants pour l'activité prévue | ❌ relevé réel : offre gratuite, délai de grâce expiré, blocage estimé vers le 12e–15e jour → **Supabase Pro (25 $ par mois)** |
 | Hébergement compatible avec un usage commercial | ❌ relevé réel : Hobby actif → **Vercel Pro (20 $ par mois)** |
 | Sauvegarde externe restaurée avec succès | ❌ en attente des secrets GitHub (le flux est prêt) |
