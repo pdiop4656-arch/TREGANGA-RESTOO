@@ -21,7 +21,7 @@
 - Si l'équipe passe en **Vercel Pro**, les événements Web Analytics deviennent **facturés à l'usage** (0,03 $ / 1 000) : à surveiller ou désactiver avant le passage.
 
 ## Retour arrière
-1. Front + fonction : `git revert <commit>` puis push sur `main` (ou « Instant Rollback » Vercel vers le déploiement précédent `dpl_CnpoZQqiFdhESooLpw1dMTwKkJa3`).
+1. Front + fonction : `git revert <commit>` puis push sur `main` (ou « Instant Rollback » Vercel vers le déploiement précédent `dpl_J313aD8prKBkHnU9sewBMBzL7sb2`).
 2. Base : exécuter `supabase/migrations-preparees/20261201_frequentation_inscriptions_retour.sql (la migration appliquée est dans migrations-appliquees/2026-12-01/)` (supprime uniquement la fonction de lecture).
 3. Vercel : supprimer la variable `VERCEL_ANALYTICS_TOKEN`, révoquer la clé dans Account Settings → Tokens, désactiver Web Analytics (onglet Analytics) si souhaité.
 
