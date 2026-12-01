@@ -89,3 +89,20 @@
   - l'API Vercel restitue `/site/www.terangaresto.com` : 2 pages vues, 1 visiteur, appareil desktop ;
   - `?admin=1` n'a émis aucun événement.
   - Ces 2 pages vues sont mes visites de contrôle.
+
+### Validation finale en production (01/12/2026, 18:05 UTC)
+- **Clé `VERCEL_ANALYTICS_TOKEN`** : ajoutée en Production avec le type « Sensitive ».
+  - Une première clé, saisie par erreur dans le champ « nom » de la variable, a été révoquée et remplacée.
+  - Redéploiement : `dpl_ETuAJ64nHQ6kWWmh5cQAe7giQLbe` (READY).
+- **Section ouverte avec la session administrateur réelle** : état `ok`, données lues sur l'API Vercel à 18:04 UTC.
+  - Visites : 3 = 2 « site » (`/site/www.terangaresto.com`) + 1 « démo » (`/demo/vitrine`) + 0 « menus ».
+  - Provenance : 1 visiteur, desktop, Chrome, Sénégal.
+  - Concordance exacte avec `count_pageviews` côté Vercel (3 pages vues, 1 visiteur).
+- **Préréglages contrôlés** : aujourd'hui, hier, 30 jours, semaine, mois, mois précédent, année, année précédente et période personnalisée.
+  - Pour chaque préréglage, la somme de la série quotidienne est égale au total.
+  - Les jours avant la collecte sont « non mesurés », et aucun « NaN » ni « undefined » n'apparaît.
+- **Export CSV** : jour mesuré `2026-12-01;oui;3;2;0;1;1;0;0` ; jour antérieur à la collecte laissé vide pour les visites.
+- **Administration** : l'ouvrir n'a ajouté aucune visite chez Vercel (toujours 3).
+- **Vue d'ensemble** : fonctionne et affiche le résumé.
+- **Erreurs** : aucune erreur d'exécution sur Vercel.
+- Les 3 visites du jour sont mes visites de contrôle.
