@@ -959,6 +959,7 @@ function renderRestaurantNotFound(){
    ============================================================ */
 const TR_ADMIN_SECTIONS = [
   {id:'overview', label:'Vue d’ensemble', icon:'dashboard', title:'Vue d’ensemble', subtitle:'Les indicateurs essentiels de la plateforme, calculés à partir des données enregistrées.'},
+  {id:'frequentation', label:'Statistiques et fréquentation', icon:'chart', title:'Statistiques et fréquentation', subtitle:'Visites mesurées par Vercel Web Analytics (sans cookie) et inscriptions de la plateforme : filtres de période, comparaisons, répartition par page et par domaine, export CSV.'},
   {id:'restaurants', label:'Restaurants', icon:'store', title:'Restaurants', subtitle:'Recherche, filtres et consultation paginée des établissements enregistrés.'},
   {id:'subscriptions', label:'Abonnements', icon:'badge-check', title:'Abonnements', subtitle:'Offres, statuts, essais et échéances tels qu’enregistrés.'},
   {id:'payments', label:'Paiements', icon:'credit-card', title:'Paiements', subtitle:'Historique des transactions et montants confirmés, sans confondre attente et encaissement.'},

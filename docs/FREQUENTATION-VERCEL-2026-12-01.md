@@ -30,3 +30,47 @@
 - `node tools/frequentation/test_api.js` — 13 contrôles de la fonction (accès, cache, clé jamais renvoyée).
 - `node tools/frequentation/test_affichage.js` — 13 contrôles de l'affichage (aucune valeur inventée).
 - SQL : fonction testée dans une transaction annulée (admin : données ; non-admin : 42501 ; anonyme : refusé).
+
+---
+
+## Version 2 — section « Statistiques et fréquentation » (01/12/2026)
+
+### Ce qui change
+- **Administration** : nouvelle section « Statistiques et fréquentation » (menu de gauche, 2e entrée), et un résumé avec un bouton d'accès dans la Vue d'ensemble.
+  - Filtres : aujourd'hui, hier, 7 et 30 derniers jours, cette semaine (à partir du lundi), mois en cours, mois précédent, cette année, année précédente, période personnalisée (366 jours au plus).
+  - Comparaison : avec la période précédente, avec la même période l'année précédente, ou aucune.
+  - Repères : visites d'aujourd'hui, d'hier, de la semaine, du mois et de l'année, et moyenne quotidienne du mois.
+  - Contenu : graphique d'évolution site / menus / démo, tableau quotidien (mensuel au-delà de 62 jours), pages et domaines les plus consultés, référents, pays, appareils, navigateurs et systèmes.
+  - Plateforme : inscriptions par jour, mois et année ; comptes et restaurants sont comptés séparément.
+  - Pied de page : quota Hobby, méthode et limites.
+  - Export CSV construit dans le navigateur, sans aucun stockage.
+- **Mesure** (`index.html`) : le chemin envoyé à Vercel encode la catégorie, le domaine et l'identifiant public du restaurant : `/site/<domaine>`, `/menu/<domaine>[/<restaurant>]`, `/demo/<domaine>`. Les anciens chemins `/site`, `/menu` et `/demo` restent pris en compte (les filtres utilisent `startswith`).
+- **API** (`api/admin-frequentation.js`) :
+  - paramètres `debut`, `fin`, `comparer` et `actualiser` ;
+  - par chargement non mis en cache, environ 20 lectures Vercel en parallèle (comptages, séries quotidiennes par catégorie, dimensions) ;
+  - cache serveur d'une heure par période ; relecture forcée au plus toutes les 5 minutes ; cache d'une heure dans l'onglet.
+- **Supabase** : `tr_admin_frequentation_inscriptions` passe en v2 et ajoute `par_jour` pour les comptes et les restaurants. Elle reste en lecture seule, n'expose que des agrégats et reste réservée aux administrateurs.
+  - Fichier appliqué : `supabase/migrations-appliquees/2026-12-01/20261201_frequentation_inscriptions_v2.sql`.
+  - Retour arrière (rétablit la v1) : `supabase/migrations-preparees/20261201_frequentation_inscriptions_v2_retour.sql`.
+
+### Contraintes Vercel vérifiées sur l'API réelle
+- **Fenêtre Hobby** : l'API refuse toute requête qui remonte au-delà des **31 derniers jours** (« the hobby plan only grants access to the latest 31 days of data »).
+  - Les jours plus anciens sont affichés « non mesurés » (valeur `null`, jamais 0).
+  - Les mois et années plus anciens ne sont donc pas consultables en offre Hobby.
+- **Arrondi de `until`** :
+  - avec une date seule, un comptage ou un regroupement par jour couvre la journée entière ;
+  - un regroupement par dimension arrondit à l'heure : il reçoit donc des bornes horodatées (`T00:00:00.000Z` → `T23:59:59.999Z`).
+- **Filtre** `startswith(requestPath,'/menu')` : accepté par l'API.
+- **Comparaison** : elle n'est calculée que si les deux périodes sont entièrement mesurées ; sinon elle est signalée comme impossible.
+
+### Tests
+- `node tools/frequentation/test_api.js` : 28 contrôles.
+- `node tools/frequentation/test_mesure.js` : 14 contrôles.
+- `node tools/frequentation/test_affichage.js` : 24 contrôles.
+- Banc navigateur (Chrome sans interface) : console d'administration en démonstration servie localement ; réponse d'API produite par le vrai code serveur avec Vercel simulé.
+  - Points vérifiés : section, filtres, comparaison, export CSV, affichage mobile, Vue d'ensemble et ouverture de toutes les autres sections.
+- En mode démonstration, la section n'appelle pas l'API et n'invente aucun chiffre.
+
+### Retour arrière v2
+1. Revenir au commit précédent dans Git, ou promouvoir l'ancien déploiement dans Vercel.
+2. Exécuter `20261201_frequentation_inscriptions_v2_retour.sql`. Ce n'est pas obligatoire : la v2 est compatible avec l'ancien affichage.
