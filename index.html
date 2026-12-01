@@ -77,7 +77,7 @@
      si une nouvelle icône fa-… est ajoutée. -->
 <link rel="stylesheet" href="/assets/css/icones.css?v=0597226819">
 <link rel="stylesheet" href="/assets/css/commun-entete.css?v=06c3dadf6a">
-<script src="/assets/js/chargeur.js?v=8b477dc0c6"></script>
+<script src="/assets/js/chargeur.js?v=c671a656c2"></script>
 
 </head>
 <body>
@@ -689,6 +689,43 @@
 <script>__TR_RESSOURCES.ecrireCss(6)</script>
 
 <script>__TR_RESSOURCES.ecrireCss(7)</script>
+
+<!-- Mesure d'audience Vercel Web Analytics (sans cookie, gratuite en Hobby).
+     Une seule page vue par chargement, classée en /site, /menu ou /demo.
+     Jamais comptés : administration, gestionnaire (personnes connectées), URL techniques Vercel, local.
+     Retour arrière : supprimer ce bloc. -->
+<script>
+(function(){
+  var envoye=false;
+  function hote(){return String(location.hostname||'').toLowerCase().replace(/\.+$/,'');}
+  function sessionOuverte(){
+    try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i)||'';if(/^sb-.+-auth-token$/.test(k)&&localStorage.getItem(k))return true;}}catch(e){}
+    return false;
+  }
+  function categorie(){
+    var h=hote(),p;
+    try{p=new URLSearchParams(location.search);}catch(e){return null;}
+    if(h==='vercel.app'||/\.vercel\.app$/.test(h)||/^(localhost|127\.0\.0\.1|0\.0\.0\.0)$/.test(h))return null;
+    if(p.has('admin')||p.has('page')||p.has('assistance'))return null;
+    if(p.has('demo'))return '/demo';
+    if((h!=='terangaresto.com'&&h!=='www.terangaresto.com')||p.get('resto'))return '/menu';
+    if(sessionOuverte())return null;
+    return '/site';
+  }
+  window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments);};
+  window.va('beforeSend',function(ev){
+    try{
+      if(!ev||ev.type!=='pageview'||envoye)return null;
+      var c=categorie();if(!c)return null;
+      envoye=true;
+      var e={};for(var k in ev){e[k]=ev[k];}
+      e.url=location.origin+c;
+      return e;
+    }catch(err){return null;}
+  });
+})();
+</script>
+<script defer src="/_vercel/insights/script.js"></script>
 
 </body>
 </html>

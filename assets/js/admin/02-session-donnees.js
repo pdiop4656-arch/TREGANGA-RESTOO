@@ -299,8 +299,9 @@ function trAdminRenderOverview(data, reports=false){
   const distribution=trAdminPanel('Répartition des offres',trAdminRenderPlanDistribution(data),'Effectifs et pourcentages parmi les restaurants enregistrés.');
   const trend=trAdminPanel('Inscriptions au fil du temps',trAdminRenderTrend(data),'Nombre d’inscriptions par jour, avec une échelle et une unité cohérentes.');
   if(!reports){
-    el.innerHTML=period+metrics+summaryNote+`<div class="tr-admin-overview-grid">${distribution}${trend}</div>`;
+    el.innerHTML=period+metrics+summaryNote+`<div class="tr-admin-overview-grid">${distribution}${trend}</div><div id="trAdminFrequentation"></div>`;
     trAdminStopUserCounterRefresh();
+    if(typeof trAdminChargerFrequentation==='function')void trAdminChargerFrequentation(false);
     return;
   }
   const subscriptionStats=`<div class="tr-admin-grid tr-admin-grid-3">${trAdminStat('Abonnements actifs',fmtCount(subs.active),'Statut active')}${trAdminStat('En période d’essai',fmtCount(subs.trialing),'Statut trialing')}${trAdminStat('Abonnements expirés',fmtCount(subs.expired),'Statut expired, distinct du plan')}${trAdminStat('Paiement en attente',fmtCount(subs.pending_payment),'Statut d’abonnement enregistré')}${trAdminStat('Annulés',fmtCount(subs.cancelled),'Statut cancelled')}</div>`;
