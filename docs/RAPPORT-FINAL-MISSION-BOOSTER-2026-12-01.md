@@ -28,6 +28,11 @@ Rapport rédigé le 30/11/2026 à 23:30 UTC.
 | Doublons | 1 seule ligne pour cette référence ; 1 seul paiement confirmé en 24 h ; plus aucune tentative en attente pour ce restaurant |
 | Effet secondaire à connaître | la tentative du 25/10 portait le code ambassadeur **ABOU24** : une commission de **800 FCFA** a été inscrite automatiquement dans `ambassador_ledger`. C'est le comportement du code, mais vous avez payé votre propre abonnement. À vous de décider s'il faut la conserver ou l'annuler |
 
+**Contre-vérification programmée du 01/12 à 17:20 UTC (lecture seule, rien n'a été modifié) :**
+- toujours un seul paiement confirmé depuis le 30/11 à 23:45, pour cette seule référence, et aucune tentative en attente ;
+- un seul passage de `paytech-webhook` (11:34:52 → 11:34:54, réponse 200) ;
+- le restaurant est toujours `starter` / `active`, avec une échéance au 31/12/2026 à 16:54:32 ; il n'a donc pas expiré à 16:54.
+
 Incohérence trouvée, sans effet sur le paiement : les e-mails de rappel d'abonnement indiquent encore « Starter : 3 000 FCFA / Premium : 7 000 FCFA », alors que les tarifs actuels sont 4 000 et 8 000 FCFA.
 
 ## 10. Relevés réels du 30/11 à 23:50 UTC — tableaux de bord Supabase et Vercel
