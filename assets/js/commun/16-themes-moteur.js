@@ -213,7 +213,15 @@ function trThemeParametresApercu() {
 }
 
 async function trThemeCharger(restaurantId) {
-  const ap = trThemeParametresApercu();
+  let ap = trThemeParametresApercu();
+  if (ap) {
+    // Prévisualisation réservée aux comptes connectés (vérification réelle faite par le serveur).
+    // Un visiteur anonyme qui ouvre une telle adresse voit simplement le site normal.
+    let session = null;
+    try { session = (await supabaseClient.auth.getSession()).data.session; } catch (e) {}
+    trThemeEtat.apercuSession = !!session;
+    if (!session && restaurantId !== TR_THEME_DEMO_ID) ap = null;
+  }
   if (ap) {
     window.__TR_APERCU_THEME = true;
     const pour = new URLSearchParams(location.search).get('tr_apercu_pour');
@@ -245,7 +253,7 @@ function trThemeVitrineAppliquer() {
 /* Prévisualisation intégrée (Laboratoire / gestionnaire) : bandeau d'information et dialogue avec
    la page parente (même origine uniquement). */
 function trThemeSignalerApercu(theme, err) {
-  if (!trThemeParametresApercu()) return;
+  if (!trThemeParametresApercu() || !window.__TR_APERCU_THEME) return;
   let b = document.getElementById('trThemeBandeauApercu');
   if (!b) {
     b = document.createElement('div'); b.id = 'trThemeBandeauApercu'; b.setAttribute('role', 'status');

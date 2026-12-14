@@ -75,6 +75,8 @@ drop function if exists public.tr__theme_dans_filtre(public.tr_themes, public.tr
 drop function if exists public.tr__theme_fiche_publique(uuid);
 drop function if exists public.tr__theme_fiche(uuid);
 drop function if exists public.tr__theme_exiger_gestionnaire(uuid);
+drop function if exists public.tr__theme_exiger_admin_ecriture();
+drop function if exists public.tr__theme_expose();
 drop function if exists public.tr__theme_reglages();
 drop function if exists public.tr__theme_droit(uuid, uuid, text);
 drop function if exists public.tr__theme_en_promo(public.tr_theme_commerce);

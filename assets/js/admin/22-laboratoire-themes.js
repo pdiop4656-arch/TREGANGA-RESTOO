@@ -166,7 +166,7 @@ async function trLabVue() {
   const autre = (val, titre, aide, cible) => `<button type="button" class="trlab-carte" onclick="${cible}"><strong>${trLabE(val)}</strong><span>${trLabE(titre)}</span><small>${trLabE(aide)}</small></button>`;
   const pop = (d.par_theme || []).filter(t => t.restaurants || t.selections || t.previsualisations || t.achats)
     .sort((a, b) => (b.restaurants + b.selections) - (a.restaurants + a.selections) || b.previsualisations - a.previsualisations).slice(0, 8);
-  return `${r.module_actif ? '' : `<div class="tr-admin-callout" style="margin-bottom:12px"><strong>Rubrique gestionnaire désactivée.</strong> Les restaurateurs ne voient pas « Thèmes et personnalisation » et le serveur refuse leurs appels. Activez-la dans <button type="button" class="tr-admin-inline-link" onclick="trLabPage('options')">Options avancées</button> quand les thèmes sont prêts.</div>`}
+  return `${trLabBandeauPhase(r)}
     ${trAdminPanel('Thèmes', `<div class="trlab-cartes">
       ${carte('tous', 'Thèmes au total', 'Tous états confondus')}${carte('publics', 'Publics', 'Visibles des gestionnaires')}${carte('test', 'En test', 'Administration uniquement')}
       ${carte('commences', 'Commencés', 'Brouillons')}${carte('attente', 'En attente', 'À valider')}${carte('publies', 'Publiés', 'Version officielle')}
@@ -184,6 +184,12 @@ async function trLabVue() {
     ${trAdminPanel('Thèmes les plus utilisés', pop.length ? `<div class="tr-admin-table-wrap"><table class="trlab-table"><thead><tr><th>Thème</th><th>Statut</th><th>Restaurants</th><th>Sélections</th><th>Prévisualisations</th><th>Achats</th></tr></thead><tbody>
       ${pop.map(t => `<tr><td data-l="Thème"><button type="button" class="tr-admin-inline-link" onclick="trLabOuvrirStudio('${t.id}')">${trLabE(t.nom)}</button></td><td data-l="Statut">${trLabStatut(t.statut)}</td><td data-l="Restaurants">${t.restaurants}</td><td data-l="Sélections">${t.selections}</td><td data-l="Prévisualisations">${t.previsualisations}</td><td data-l="Achats">${t.achats}</td></tr>`).join('')}</tbody></table></div>`
       : '<div class="tr-admin-empty">Aucune utilisation enregistrée pour l’instant : ce classement se remplira avec les prévisualisations, sélections et achats réels.</div>')}`;
+}
+function trLabBandeauPhase(r) {
+  r = r || {};
+  if (r.laboratoire_actif === false) return `<div class="tr-admin-callout" style="margin-bottom:12px;border-color:#c0392b"><strong>Laboratoire désactivé (interrupteur d’urgence).</strong> Lecture seule : aucune modification possible, aucun thème appliqué nulle part. Aucune donnée n’a été supprimée. <button type="button" class="tr-admin-inline-link" onclick="trLabPage('options')">Réactiver dans Options avancées</button></div>`;
+  if (!r.exposition_restaurants) return `<div class="tr-admin-callout" style="margin-bottom:12px"><strong>Phase 1 — administration uniquement.</strong> Verrou serveur actif : la rubrique des gestionnaires, la boutique, l’achat, l’application aux sites publics et le thème par défaut sont fermés pour tous les restaurants et employés, quels que soient les réglages. Vous pouvez tout créer, tester, publier en interne et prévisualiser ici. L’ouverture aux restaurants nécessitera votre autorisation explicite.</div>`;
+  return r.module_actif ? '' : `<div class="tr-admin-callout" style="margin-bottom:12px"><strong>Rubrique gestionnaire désactivée.</strong> Activez-la dans <button type="button" class="tr-admin-inline-link" onclick="trLabPage('options')">Options avancées</button> quand les thèmes sont prêts.</div>`;
 }
 function trLabOuvrirBiblio(filtre, tri) { Object.assign(trLab.biblio, {filtre: TR_LAB_BIBLIO[filtre] ? filtre : 'tous', page: 1, tri: tri || trLab.biblio.tri}); trLabPage('bibliotheque'); }
 
@@ -758,8 +764,10 @@ async function trLabOptions() {
   const inter = (cle, titre, aide) => `<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid rgba(0,0,0,.06)"><input type="checkbox" ${r[cle] ? 'checked' : ''} onchange="trLabReglage({${cle}:this.checked}, ${cle === 'module_actif'})" style="margin-top:3px"><span><strong style="font-size:13px">${trLabE(titre)}</strong><span class="tr-admin-muted" style="display:block;font-size:12px">${trLabE(aide)}</span></span></label>`;
   const cles = [['primary', 'Couleur principale'], ['secondary', 'Couleur secondaire'], ['fontHeading', 'Police des titres'], ['fontBody', 'Police du texte'], ['buttonShape', 'Forme des boutons'], ['heroVariant', 'Disposition de la bannière']];
   const pages = Math.max(1, Math.ceil((j.total || 0) / 30));
-  return trAdminPanel('Activer Thèmes et personnalisation', `<label style="display:flex;gap:12px;align-items:center;font-size:15px;font-weight:700"><input type="checkbox" style="width:22px;height:22px" ${r.module_actif ? 'checked' : ''} onchange="trLabReglage({module_actif:this.checked}, true)"> Activer Thèmes et personnalisation</label>
-      <p class="tr-admin-muted" style="margin:8px 0 0">${r.module_actif ? 'Activé : les gestionnaires autorisés voient la rubrique, juste avant « Paramètres ».' : 'Désactivé : la rubrique est masquée, bloquée par adresse et refusée par le serveur.'} Désactiver ne supprime aucun thème, achat, affectation ni historique ; les sites déjà thémés restent affichés (voir « Application aux sites publics »).</p>`)
+  return trLabBandeauPhase(r) + trAdminPanel('Interrupteur d’urgence du Laboratoire', `<label style="display:flex;gap:12px;align-items:center;font-size:15px;font-weight:700"><input type="checkbox" style="width:22px;height:22px" ${r.laboratoire_actif ? 'checked' : ''} onchange="trLabInterrupteur(this.checked)"> Laboratoire de thèmes actif</label>
+      <p class="tr-admin-muted" style="margin:8px 0 0">Décocher fige immédiatement le Laboratoire : plus aucune modification, aucun thème appliqué nulle part (sites en apparence classique). Rien n’est supprimé ; recocher rétablit tout à l’identique. Action journalisée.</p>`)
+    + trAdminPanel('Activer Thèmes et personnalisation', `<label style="display:flex;gap:12px;align-items:center;font-size:15px;font-weight:700"><input type="checkbox" style="width:22px;height:22px" ${r.module_actif ? 'checked' : ''} ${r.exposition_restaurants && r.laboratoire_actif ? '' : 'disabled'} onchange="trLabReglage({module_actif:this.checked}, true)"> Activer Thèmes et personnalisation (gestionnaires)</label>
+      <p class="tr-admin-muted" style="margin:8px 0 0">${!r.exposition_restaurants ? 'Verrouillé par le serveur (phase « administration uniquement ») : ce réglage ne pourra être utilisé qu’après l’autorisation explicite du propriétaire.' : r.module_actif ? 'Activé : les gestionnaires autorisés voient la rubrique, juste avant « Paramètres ».' : 'Désactivé : la rubrique est masquée, bloquée par adresse et refusée par le serveur.'} Désactiver ne supprime aucun thème, achat, affectation ni historique.</p>`)
     + trAdminPanel('Réglages généraux', `${inter('boutique_active', 'Boutique visible', 'Les gestionnaires voient le catalogue des thèmes.')}${inter('achats_autorises', 'Achats autorisés', 'Les gestionnaires peuvent demander l’achat d’un thème payant.')}
       ${inter('utilisation_active', 'Application aux sites publics', 'Désactivé : tous les sites reviennent immédiatement à l’apparence classique et aucun nouveau thème ne peut être appliqué (rien n’est supprimé).')}
       ${inter('publication_active', 'Publication autorisée', 'Validation et mise à disposition de nouveaux thèmes.')}${inter('tests_prives_actifs', 'Tests privés', 'Prévisualisation des brouillons et versions de test par l’administration.')}
@@ -788,6 +796,11 @@ async function trLabCategorie(id, active) {
     else { const nom = document.getElementById('trLabNvCat2').value.trim(); if (nom.length < 2) return; await trLabAction('tr_admin_theme_categorie', {p_action: 'creer', p_valeurs: {nom}}, 'Catégorie ajoutée.'); }
     trLab.cache.ref = null; trLabAfficherCategories();
   } catch (e) {}
+}
+async function trLabInterrupteur(actif) {
+  if (!confirm(actif ? 'Réactiver le Laboratoire de thèmes ?' : 'DÉSACTIVER le Laboratoire de thèmes ?\n\nIl passe en lecture seule et aucun thème n’est plus appliqué nulle part. Aucune donnée n’est supprimée ; vous pourrez le réactiver ici.')) { trLabRecharger(); return; }
+  try { await trLabAction('tr_admin_theme_reglages', {p_valeurs: {laboratoire_actif: actif}}, actif ? 'Laboratoire réactivé.' : 'Laboratoire désactivé (lecture seule).'); } catch (e) {}
+  trLabRecharger();
 }
 async function trLabReglage(v, important) {
   if (important && v.module_actif === true && !confirm('Activer la rubrique « Thèmes et personnalisation » pour les gestionnaires ?\n\nSeuls les thèmes publiés ET mis à disposition leur seront montrés.')) { trLabRecharger(); return; }

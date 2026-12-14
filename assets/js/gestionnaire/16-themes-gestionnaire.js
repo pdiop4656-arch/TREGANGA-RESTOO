@@ -42,6 +42,11 @@ function trThemesModuleVisible() {
       .then(() => {
         trThemesG.requete = null;
         if (!trThemesG.module) return;
+        // L'entrée de menu n'existe QUE si le serveur confirme l'ouverture (jamais en phase « administration uniquement »).
+        if (typeof NAV_ITEMS !== 'undefined' && !NAV_ITEMS.some(([k]) => k === 'themes')) {
+          const i = NAV_ITEMS.findIndex(([k]) => k === 'settings');
+          NAV_ITEMS.splice(i < 0 ? NAV_ITEMS.length : i, 0, ['themes', 'palette', 'Thèmes et personnalisation']);
+        }
         if (typeof renderDashNav === 'function' && document.getElementById('dashNav')) renderDashNav();
         if (trThemesG.demandeUrl && typeof setDashSection === 'function' && document.getElementById('dashContent')) { trThemesG.demandeUrl = false; setDashSection('themes'); }
       });

@@ -31,6 +31,9 @@ begin;
 -- 0. RÉGLAGES GÉNÉRAUX -----------------------------------------------------------------------------
 create table if not exists public.tr_theme_reglages (
   id int primary key default 1 check (id = 1),
+  laboratoire_actif boolean not null default true,      -- interrupteur d'urgence : false = Laboratoire figé (lecture seule), sites en apparence classique
+  exposition_restaurants boolean not null default false, -- VERROU PHASE 1 : false = rien n'est exposé aux restaurants ni aux sites publics.
+                                                         -- Non modifiable depuis l'interface : uniquement par une migration décidée par le propriétaire.
   module_actif boolean not null default false,          -- « Activer Thèmes et personnalisation »
   boutique_active boolean not null default true,        -- boutique visible dans le gestionnaire
   achats_autorises boolean not null default true,       -- demandes d'achat possibles
@@ -405,12 +408,30 @@ returns public.tr_theme_reglages language sql stable security definer set search
 $$;
 revoke all on function public.tr__theme_reglages() from public, anon, authenticated;
 
+-- Écriture d'administration : administrateur vérifié ET Laboratoire non coupé par l'interrupteur d'urgence.
+create or replace function public.tr__theme_exiger_admin_ecriture()
+returns void language plpgsql stable security definer set search_path = public as $$
+begin
+  perform public.tr_exiger_admin_plateforme();
+  if not coalesce((select laboratoire_actif from public.tr_theme_reglages where id = 1), false) then
+    raise exception 'Le Laboratoire de thèmes est désactivé (interrupteur d''urgence) : réactivez-le dans Options avancées pour modifier.' using errcode = '42501';
+  end if;
+end $$;
+revoke all on function public.tr__theme_exiger_admin_ecriture() from public, anon, authenticated;
+
+-- Exposition aux restaurants : verrou de phase + interrupteur d'urgence.
+create or replace function public.tr__theme_expose()
+returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select exposition_restaurants and laboratoire_actif from public.tr_theme_reglages where id = 1), false);
+$$;
+revoke all on function public.tr__theme_expose() from public, anon, authenticated;
+
 -- Accès gestionnaire : module activé + droit sur la section « themes » du restaurant.
 create or replace function public.tr__theme_exiger_gestionnaire(p_restaurant uuid)
 returns void language plpgsql stable security definer set search_path = public as $$
 begin
   if auth.uid() is null then raise exception 'Connexion requise.' using errcode = '42501'; end if;
-  if not coalesce((select module_actif from public.tr_theme_reglages where id = 1), false) then
+  if not public.tr__theme_expose() or not coalesce((select module_actif from public.tr_theme_reglages where id = 1), false) then
     raise exception 'La rubrique Thèmes et personnalisation n''est pas activée.' using errcode = '42501';
   end if;
   if not public.tr_restaurant_can(p_restaurant, 'themes') then
@@ -597,7 +618,7 @@ create or replace function public.tr_admin_theme_creer(p_meta jsonb, p_definitio
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.tr_themes; v_id bigint; def jsonb := coalesce(p_definition, '{"tokens":{},"sections":[{"id":"hero"},{"id":"galerie"},{"id":"categories"},{"id":"menu"},{"id":"meilleures_ventes"},{"id":"infos"},{"id":"avis"}]}'::jsonb);
 begin
-  perform public.tr_exiger_admin_plateforme();
+  perform public.tr__theme_exiger_admin_ecriture();
   perform public.tr__theme_valider(def, p_css);
   insert into public.tr_themes (slug, nom, categorie_id, description, image_couverture, cree_par)
   values (lower(btrim(p_meta->>'slug')), btrim(p_meta->>'nom'), nullif(p_meta->>'categorie_id', '')::uuid,
@@ -615,7 +636,7 @@ create or replace function public.tr_admin_theme_enregistrer_meta(p_theme uuid, 
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare avant jsonb; t public.tr_themes;
 begin
-  perform public.tr_exiger_admin_plateforme();
+  perform public.tr__theme_exiger_admin_ecriture();
   select to_jsonb(x) into avant from public.tr_themes x where id = p_theme;
   if avant is null then raise exception 'Thème introuvable.' using errcode = 'P0002'; end if;
   update public.tr_themes set
@@ -638,7 +659,7 @@ create or replace function public.tr_admin_theme_enregistrer_brouillon(p_theme u
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare v public.tr_theme_versions; base public.tr_theme_versions; t public.tr_themes; n int;
 begin
-  perform public.tr_exiger_admin_plateforme();
+  perform public.tr__theme_exiger_admin_ecriture();
   select * into t from public.tr_themes where id = p_theme for update;
   if not found then raise exception 'Thème introuvable.' using errcode = 'P0002'; end if;
   if t.statut = 'suspendu' then raise exception 'Thème suspendu : réactivez-le avant de le modifier.' using errcode = '42501'; end if;
@@ -670,7 +691,7 @@ create or replace function public.tr_admin_theme_dupliquer(p_theme uuid, p_nom t
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare src public.tr_themes; v public.tr_theme_versions; nouveau uuid; slug_n text; i int := 2;
 begin
-  perform public.tr_exiger_admin_plateforme();
+  perform public.tr__theme_exiger_admin_ecriture();
   select * into src from public.tr_themes where id = p_theme;
   if not found then raise exception 'Thème introuvable.' using errcode = 'P0002'; end if;
   select * into v from public.tr_theme_versions where theme_id = p_theme
@@ -694,7 +715,7 @@ create or replace function public.tr_admin_theme_restaurer(p_theme uuid, p_versi
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare d jsonb; c text; res jsonb;
 begin
-  perform public.tr_exiger_admin_plateforme();
+  perform public.tr__theme_exiger_admin_ecriture();
   if p_revision is not null then
     select definition, css into d, c from public.tr_theme_revisions where id = p_revision and theme_id = p_theme;
   else
@@ -711,7 +732,7 @@ create or replace function public.tr_admin_theme_action(p_theme uuid, p_action t
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.tr_themes; v public.tr_theme_versions; c public.tr_theme_commerce; avant jsonb; impact int; rg public.tr_theme_reglages;
 begin
-  perform public.tr_exiger_admin_plateforme();
+  perform public.tr__theme_exiger_admin_ecriture();
   select * into t from public.tr_themes where id = p_theme for update;
   if not found then raise exception 'Thème introuvable.' using errcode = 'P0002'; end if;
   select * into c from public.tr_theme_commerce where theme_id = p_theme for update;
@@ -776,7 +797,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare avant jsonb; apres jsonb; c public.tr_theme_commerce; r jsonb := coalesce(p_reglages, '{}'::jsonb);
   fa text[]; fi text[]; col text[];
 begin
-  perform public.tr_exiger_admin_plateforme();
+  perform public.tr__theme_exiger_admin_ecriture();
   select to_jsonb(x) into avant from public.tr_theme_commerce x where theme_id = p_theme for update;
   if avant is null then raise exception 'Thème introuvable.' using errcode = 'P0002'; end if;
   if r ? 'formules_autorisees' then select coalesce(array_agg(x), '{}') into fa from jsonb_array_elements_text(r->'formules_autorisees') x; end if;
@@ -816,7 +837,7 @@ create or replace function public.tr_admin_theme_ordre_vitrine(p_ids uuid[])
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare i int := 1; x uuid; avant jsonb;
 begin
-  perform public.tr_exiger_admin_plateforme();
+  perform public.tr__theme_exiger_admin_ecriture();
   select jsonb_object_agg(theme_id, position) into avant from public.tr_theme_commerce;
   foreach x in array coalesce(p_ids, '{}') loop
     update public.tr_theme_commerce set position = i * 10, maj_le = now() where theme_id = x;
@@ -832,6 +853,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare e public.tr_theme_etiquettes; avant jsonb; n int;
 begin
   perform public.tr_exiger_admin_plateforme();
+  if p_action <> 'liste' then perform public.tr__theme_exiger_admin_ecriture(); end if;
   if p_action = 'liste' then
     return coalesce((select jsonb_agg(to_jsonb(x) || jsonb_build_object('themes', (select count(*) from public.tr_theme_etiquettes_liens l where l.etiquette_id = x.id)) order by x.ordre, x.nom)
                      from public.tr_theme_etiquettes x), '[]'::jsonb);
@@ -878,6 +900,7 @@ returns jsonb language plpgsql security definer set search_path = public as $$
 declare c public.tr_theme_categories;
 begin
   perform public.tr_exiger_admin_plateforme();
+  if p_action <> 'liste' then perform public.tr__theme_exiger_admin_ecriture(); end if;
   if p_action = 'liste' then
     return coalesce((select jsonb_agg(to_jsonb(x) || jsonb_build_object('themes', (select count(*) from public.tr_themes t where t.categorie_id = x.id)) order by x.ordre, x.nom)
                      from public.tr_theme_categories x), '[]'::jsonb);
@@ -900,6 +923,15 @@ declare avant public.tr_theme_reglages; r public.tr_theme_reglages; d uuid; cles
 begin
   perform public.tr_exiger_admin_plateforme();
   select * into avant from public.tr_theme_reglages where id = 1 for update;
+  if p_valeurs ? 'exposition_restaurants' then
+    raise exception 'L''ouverture aux restaurants ne se règle pas depuis l''interface : elle nécessite l''autorisation du propriétaire (migration dédiée).' using errcode = '42501';
+  end if;
+  if p_valeurs is not null and not avant.laboratoire_actif and not (p_valeurs ? 'laboratoire_actif') then
+    raise exception 'Le Laboratoire de thèmes est désactivé : réactivez-le d''abord.' using errcode = '42501';
+  end if;
+  if not avant.exposition_restaurants and ((p_valeurs->>'module_actif')::boolean is true or nullif(p_valeurs->>'theme_defaut_id', '') is not null) then
+    raise exception 'Phase « administration uniquement » : la rubrique des gestionnaires et le thème par défaut restent fermés tant que le propriétaire n''a pas autorisé l''ouverture aux restaurants.' using errcode = '42501';
+  end if;
   if p_valeurs is not null then
     if p_valeurs ? 'theme_defaut_id' then
       d := nullif(p_valeurs->>'theme_defaut_id', '')::uuid;
@@ -914,6 +946,7 @@ begin
        where x in ('primary','secondary','fontHeading','fontBody','buttonShape','heroVariant');
     end if;
     update public.tr_theme_reglages set
+      laboratoire_actif = coalesce((p_valeurs->>'laboratoire_actif')::boolean, laboratoire_actif),
       module_actif = coalesce((p_valeurs->>'module_actif')::boolean, module_actif),
       boutique_active = coalesce((p_valeurs->>'boutique_active')::boolean, boutique_active),
       achats_autorises = coalesce((p_valeurs->>'achats_autorises')::boolean, achats_autorises),
@@ -990,7 +1023,7 @@ create or replace function public.tr_admin_theme_migrer_version(p_theme uuid, p_
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.tr_themes; x uuid; n int := 0; ancienne bigint;
 begin
-  perform public.tr_exiger_admin_plateforme();
+  perform public.tr__theme_exiger_admin_ecriture();
   select * into t from public.tr_themes where id = p_theme;
   if t.version_publiee_id is null then raise exception 'Aucune version publiée pour ce thème.' using errcode = 'P0001'; end if;
   foreach x in array coalesce(p_restaurants, '{}') loop
@@ -1012,7 +1045,7 @@ create or replace function public.tr_admin_theme_fixer_version(p_restaurant uuid
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare a public.tr_theme_affectations; v public.tr_theme_versions;
 begin
-  perform public.tr_exiger_admin_plateforme();
+  perform public.tr__theme_exiger_admin_ecriture();
   select * into a from public.tr_theme_affectations where restaurant_id = p_restaurant for update;
   if not found then raise exception 'Ce restaurant n''a pas de thème appliqué.' using errcode = 'P0002'; end if;
   select * into v from public.tr_theme_versions where id = p_version and theme_id = a.theme_id and etat in ('publiee','remplacee');
@@ -1046,7 +1079,7 @@ create or replace function public.tr_admin_theme_achat_decision(p_achat uuid, p_
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare x public.tr_theme_achats; avant jsonb;
 begin
-  perform public.tr_exiger_admin_plateforme();
+  perform public.tr__theme_exiger_admin_ecriture();
   select * into x from public.tr_theme_achats where id = p_achat for update;
   if not found then raise exception 'Achat introuvable.' using errcode = 'P0002'; end if;
   avant := to_jsonb(x);
@@ -1094,6 +1127,7 @@ begin
   select * into t from public.tr_themes where id = p_theme;
   if not found then raise exception 'Thème introuvable.' using errcode = 'P0002'; end if;
   if admin then
+    perform public.tr__theme_exiger_admin_ecriture();
     if p_version is null then
       select * into v from public.tr_theme_versions where theme_id = p_theme order by (etat = 'brouillon') desc, numero desc limit 1;
     else
@@ -1123,7 +1157,7 @@ end $$;
 -- État du module : seule information lisible sans droit particulier (affichage de la rubrique).
 create or replace function public.tr_theme_module_etat()
 returns jsonb language sql stable security definer set search_path = public as $$
-  select jsonb_build_object('actif', coalesce((select module_actif from public.tr_theme_reglages where id = 1), false));
+  select jsonb_build_object('actif', public.tr__theme_expose() and coalesce((select module_actif from public.tr_theme_reglages where id = 1), false));
 $$;
 
 create or replace function public.tr_theme_catalogue(p_restaurant uuid)
@@ -1277,6 +1311,7 @@ create or replace function public.tr_theme_vitrine(p_restaurant uuid)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare a public.tr_theme_affectations; v public.tr_theme_versions; d jsonb;
 begin
+  if not public.tr__theme_expose() then return null; end if;   -- phase 1 / interrupteur : jamais de thème sur les sites publics
   if not coalesce((select utilisation_active from public.tr_theme_reglages where id = 1), false) then return null; end if;
   select * into a from public.tr_theme_affectations where restaurant_id = p_restaurant;
   if not found then return null; end if;
@@ -1302,6 +1337,7 @@ returns trigger language plpgsql security definer set search_path = public as $$
 declare d uuid; v bigint;
 begin
   begin
+    if not public.tr__theme_expose() then return new; end if;
     select theme_defaut_id into d from public.tr_theme_reglages where id = 1;
     if d is null then return new; end if;
     select t.version_publiee_id into v from public.tr_themes t join public.tr_theme_commerce c on c.theme_id = t.id

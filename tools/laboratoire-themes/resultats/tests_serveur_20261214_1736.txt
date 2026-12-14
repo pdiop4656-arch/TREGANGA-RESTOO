@@ -16,6 +16,18 @@ OK     T09 test privé : statut test, invisible des gestionnaires
 OK     T10 version figée : la version de test ne peut plus être modifiée
 OK     T11 publication interne : publié mais PAS disponible au catalogue
 OK     T12 commerce : thème payant sans prix refusé
+OK     P01 verrou : activer la rubrique gestionnaire est refusé
+OK     P02 verrou : l'ouverture aux restaurants n'est pas réglable depuis l'interface
+OK     P03 verrou : thème par défaut refusé
+OK     P04 verrou : propriétaire refusé (rubrique) même module forcé
+OK     P05 verrou : prévisualisation gestionnaire refusée
+OK     P06 verrou : employé avec permission « themes » refusé
+OK     P07 phase 1 : l'administrateur prévisualise normalement
+OK     P08 verrou : aucun thème sur les sites publics, même avec une affectation existante
+OK     P09 verrou : aucun thème par défaut appliqué aux nouveaux restaurants
+OK     K01 interrupteur : écritures d'administration refusées, lectures conservées
+OK     K02 interrupteur : autres réglages refusés tant qu'il est coupé
+OK     K03 interrupteur : réactivation, aucune donnée perdue
 OK     T13 employé sans permission « themes » : refusé
 OK     T14 isolation : un propriétaire ne peut pas lire le catalogue d'un autre restaurant
 OK     T15 catalogue : 3 thèmes visibles, sans chiffres de ventes
@@ -57,7 +69,7 @@ OK     T37 données métier intactes (restaurants, produits, commandes)
 OK     T38 vue d'ensemble : compteurs réels cohérents avec les listes
 OK     T39 thèmes initiaux : 7 thèmes en test, jamais disponibles au catalogue
 OK     T39b thèmes initiaux : aucune vente ni statistique inventée
-59|0|59
+71|0|71
 --- retour arrière (achats confirmés présents : doit REFUSER) ---
 psql:supabase/migrations-preparees/20261214_laboratoire_themes_retour.sql:37: ERROR:  Des achats de thèmes confirmés existent : retour arrière interrompu (copie conservée dans sauvegarde_theme_lab). Décision explicite requise.
 tables encore présentes : 12

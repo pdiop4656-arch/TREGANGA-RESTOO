@@ -4,7 +4,7 @@ Aucun de ces outils ne contacte Supabase ni Vercel : tout s'exécute sur une bas
 
 * `socle_local.sql` : reproduit le strict nécessaire de Supabase (rôles `anon`/`authenticated`, `auth.users`, `auth.uid()`)
   et les fonctions TerangaResto déjà en production dont dépend la migration (copiées des migrations appliquées le 30/11).
-* `tests_serveur.sql` + `lancer_tests.sh` : 59 tests de sécurité et de fonctionnement des fonctions de la base
+* `tests_serveur.sql` + `lancer_tests.sh` : 71 tests de sécurité et de fonctionnement des fonctions de la base
   (droits, isolation entre restaurants, Premium, achats, retraits, versions, journal, données métier intactes),
   puis contrôle du script de retour arrière (refus si achats confirmés, sauvegarde préalable, retrait complet).
 * `pont_local.sql` + `banc_ui.js` + `lancer_banc_ui.sh` : parcours réels dans un navigateur (Playwright) de

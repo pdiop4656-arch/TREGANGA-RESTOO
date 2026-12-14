@@ -101,6 +101,48 @@ select public.tr_admin_theme_commerce((select id from ids where cle='premium'), 
 select banc.ok('T12 commerce : thème payant sans prix refusé',
   banc.erreur($q$select public.tr_admin_theme_commerce((select id from ids where cle='gratuit'), '{"type_acces":"payant","prix_fcfa":0}')$q$) is not null);
 select public.tr_admin_theme_action(id, 'rendre_disponible') from ids;
+-- ===== PHASE 1 « administration uniquement » (verrou serveur) =====
+select banc.ok('P01 verrou : activer la rubrique gestionnaire est refusé', banc.erreur($q$select public.tr_admin_theme_reglages('{"module_actif":true}')$q$) ilike '%administration uniquement%');
+select banc.ok('P02 verrou : l''ouverture aux restaurants n''est pas réglable depuis l''interface', banc.erreur($q$select public.tr_admin_theme_reglages('{"exposition_restaurants":true}')$q$) ilike '%autorisation du propriétaire%');
+select banc.ok('P03 verrou : thème par défaut refusé', banc.erreur($q$select public.tr_admin_theme_reglages(jsonb_build_object('theme_defaut_id', (select id from ids where cle='gratuit')))$q$) ilike '%administration uniquement%');
+reset role;
+update public.tr_theme_reglages set module_actif = true where id = 1;   -- même forcé, le verrou d'exposition doit tenir
+set role authenticated;
+select banc.qui('00000000-0000-0000-0000-00000000b002');
+select banc.ok('P04 verrou : propriétaire refusé (rubrique) même module forcé', banc.erreur($q$select public.tr_theme_catalogue('10000000-0000-0000-0000-000000000002')$q$) ilike '%pas activée%'
+  and (public.tr_theme_module_etat()->>'actif')::boolean = false);
+select banc.ok('P05 verrou : prévisualisation gestionnaire refusée', banc.erreur($q$select public.tr_theme_apercu((select id from ids where cle='gratuit'), null, '10000000-0000-0000-0000-000000000002')$q$) ilike '%pas activée%');
+select banc.qui('00000000-0000-0000-0000-00000000c002');
+select banc.ok('P06 verrou : employé avec permission « themes » refusé', banc.erreur($q$select public.tr_theme_catalogue('10000000-0000-0000-0000-000000000002')$q$) ilike '%pas activée%');
+select banc.qui('00000000-0000-0000-0000-00000000a001');
+select banc.ok('P07 phase 1 : l''administrateur prévisualise normalement', (public.tr_theme_apercu((select id from ids where cle='gratuit'))->>'etat') = 'publiee');
+reset role;
+insert into public.tr_theme_affectations (restaurant_id, theme_id, version_id, acces)
+  select '10000000-0000-0000-0000-000000000003', id, (select version_publiee_id from public.tr_themes where id = ids.id), 'administration' from ids where cle = 'gratuit';
+set role anon;
+select banc.ok('P08 verrou : aucun thème sur les sites publics, même avec une affectation existante', public.tr_theme_vitrine('10000000-0000-0000-0000-000000000003') is null);
+reset role;
+delete from public.tr_theme_affectations where restaurant_id = '10000000-0000-0000-0000-000000000003';
+insert into public.restaurants (id, owner_id, name, slug) values ('10000000-0000-0000-0000-000000000008', null, 'Créé en phase 1', 'cree-phase-1');
+select banc.ok('P09 verrou : aucun thème par défaut appliqué aux nouveaux restaurants', not exists (select 1 from public.tr_theme_affectations where restaurant_id = '10000000-0000-0000-0000-000000000008'));
+delete from public.restaurants where id = '10000000-0000-0000-0000-000000000008';
+-- ===== Interrupteur d'urgence =====
+set role authenticated;
+select banc.qui('00000000-0000-0000-0000-00000000a001');
+select public.tr_admin_theme_reglages('{"laboratoire_actif":false}');
+select banc.ok('K01 interrupteur : écritures d''administration refusées, lectures conservées',
+  banc.erreur($q$select public.tr_admin_theme_creer('{"slug":"interdit-k01","nom":"Interdit"}')$q$) ilike '%désactivé%'
+  and banc.erreur($q$select public.tr_admin_theme_action((select id from ids where cle='gratuit'), 'archiver')$q$) ilike '%désactivé%'
+  and (public.tr_admin_theme_tableau()->'compteurs'->>'tous')::int > 0);
+select banc.ok('K02 interrupteur : autres réglages refusés tant qu''il est coupé', banc.erreur($q$select public.tr_admin_theme_reglages('{"boutique_active":false}')$q$) ilike '%désactivé%');
+select public.tr_admin_theme_reglages('{"laboratoire_actif":true}');
+select banc.ok('K03 interrupteur : réactivation, aucune donnée perdue', (public.tr_admin_theme_tableau()->'compteurs'->>'tous')::int = 10);
+reset role;
+-- ===== Simulation de l'AUTORISATION FUTURE du propriétaire (migration dédiée, hors interface) =====
+-- Les tests suivants vérifient le fonctionnement complet une fois l'ouverture autorisée.
+update public.tr_theme_reglages set exposition_restaurants = true, module_actif = false where id = 1;
+set role authenticated;
+select banc.qui('00000000-0000-0000-0000-00000000a001');
 select public.tr_admin_theme_reglages('{"module_actif":true}');
 reset role;
 

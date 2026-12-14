@@ -175,11 +175,22 @@ const debordement = page => page.evaluate(() => document.documentElement.scrollW
       const r = sql(ADMIN, 'tr_admin_theme_etiquette', { p_action: 'liste' }).data; if (!r.some(e => e.nom === 'Ramadan')) throw new Error('non créée');
       return r.length + ' étiquettes';
     }, 'admin-10-etiquettes');
-    await etape(page, 'A15 options avancées : activation du module', async () => {
+    await etape(page, 'A15 options avancées : activation de la rubrique gestionnaire VERROUILLÉE (phase 1)', async () => {
       await page.evaluate(() => trLabPage('options')); await attendre(page, () => document.querySelector('#trLabCats'));
+      const desactive = await page.evaluate(() => [...document.querySelectorAll('input[type=checkbox]')].find(i => /module_actif/.test(i.getAttribute('onchange') || '')).disabled);
       await page.evaluate(() => trLabReglage({ module_actif: true }, true)); await page.waitForTimeout(1000);
-      return sql(ADMIN, 'tr_admin_theme_reglages', { p_valeurs: null }).data.module_actif;
+      const r = sql(ADMIN, 'tr_admin_theme_reglages', { p_valeurs: null }).data;
+      if (r.module_actif || r.exposition_restaurants || !desactive) throw new Error('verrou franchi'); return 'case désactivée, serveur refuse, module_actif=false';
     }, 'admin-11-options');
+    await etape(page, 'A15b interrupteur d’urgence : coupe puis rétablit sans perte', async () => {
+      await page.evaluate(() => trLabInterrupteur(false)); await page.waitForTimeout(1200);
+      await page.evaluate(() => trLabPage('vue')); await attendre(page, () => document.querySelector('.trlab-cartes'));
+      const bandeau = await page.evaluate(() => /Laboratoire désactivé/.test(document.getElementById('trAdminContent').innerText));
+      const refus = sql(ADMIN, 'tr_admin_theme_creer', { p_meta: { slug: 'refus-banc', nom: 'Refus' } });
+      await page.screenshot({ path: path.join(OUT, 'admin-11b-interrupteur.png') });
+      await page.evaluate(() => trLabInterrupteur(true)); await page.waitForTimeout(1200);
+      if (!bandeau || refus.ok) throw new Error('interrupteur inopérant'); return 'lecture seule puis réactivé';
+    });
     await etape(page, 'A16 publications : liste et retraits', async () => {
       await page.evaluate(() => trLabPage('publications')); await attendre(page, () => document.querySelector('.trlab-table'));
     }, 'admin-12-publications');
@@ -197,78 +208,55 @@ const debordement = page => page.evaluate(() => document.documentElement.scrollW
     }, 'admin-14-nouveau-theme');
     await ctx.close();
   }
-  /* ---------------- GESTIONNAIRE ---------------- */
+  /* --------- affectation directe par la base (cas extrême) pour prouver le verrou public --------- */
+  execFileSync('psql', ['-h', '/tmp/pgtl', '-p', '5499', '-U', 'postgres', '-d', 'tl_ui', '-c',
+    "insert into public.tr_theme_affectations (restaurant_id, theme_id, version_id, acces) select '00000000-0000-4000-8000-0000000000a1', id, version_publiee_id, 'administration' from public.tr_themes where slug = 'teranga-soleil' on conflict do nothing"]);
+  /* ---------------- GESTIONNAIRE (phase 1 : rien ne doit apparaître) ---------------- */
   {
     const { ctx, page } = await contexte(browser, 'gestionnaire');
-    await page.goto(`https://${HOTE}/?demo=gestionnaire`, { waitUntil: 'load' });
-    await page.waitForTimeout(4000);
-    await etape(page, 'G01 menu : « Thèmes et personnalisation » juste avant « Paramètres »', async () => {
-      await attendre(page, () => [...document.querySelectorAll('#dashNav .nav-item')].some(b => b.dataset.key === 'themes'));
+    await page.goto(`https://${HOTE}/?demo=gestionnaire&page=themes`, { waitUntil: 'load' });
+    await page.waitForTimeout(5000);
+    await etape(page, 'G01 menu du gestionnaire : aucune entrée Thèmes', async () => {
+      await attendre(page, () => document.querySelectorAll('#dashNav .nav-item').length > 3);
       const k = await page.evaluate(() => [...document.querySelectorAll('#dashNav .nav-item')].map(b => b.dataset.key));
-      if (k.indexOf('themes') !== k.indexOf('settings') - 1) throw new Error(k.join(',')); return k.slice(-3);
+      const texte = await page.evaluate(() => document.body.innerText);
+      if (k.includes('themes') || /Thèmes et personnalisation|Laboratoire de thèmes/.test(texte)) throw new Error('visible'); return k.slice(-3);
+    }, 'gest-01-menu-sans-themes');
+    await etape(page, 'G02 adresse directe ?page=themes : refusée (redirigée)', async () => {
+      const sec = await page.evaluate(() => state.dashSection); if (sec === 'themes') throw new Error('rubrique ouverte'); return 'section affichée : ' + sec;
     });
-    await etape(page, 'G02 boutique : thèmes disponibles (3) avec prix et droits', async () => {
-      await page.evaluate(() => setDashSection('themes')); await attendre(page, () => document.querySelector('.trth-carte'));
-      return await page.evaluate(() => [...document.querySelectorAll('.trth-carte h3')].map(h => h.textContent));
-    }, 'gest-01-boutique');
-    await etape(page, 'G03 fiche + prévisualisation (téléphone) avec les vraies données', async () => {
-      const id = await page.evaluate(() => trThemesG.donnees.themes.find(t => t.slug === 'baobab-nuit').id);
-      await page.evaluate(id => trThOuvrir(id, true), id); await attendre(page, () => document.getElementById('trThIframe'));
-      const fr = await (async () => { for (let i = 0; i < 30; i++) { const f = page.frame({ url: /tr_apercu_theme=/ }); if (f) return f; await page.waitForTimeout(300); } })();
-      await fr.waitForFunction(() => document.getElementById('view-storefront')?.classList.contains('tr-theme-actif'), null, { timeout: 15000 });
-      await page.waitForTimeout(1500);
-      return 'thème appliqué dans l’aperçu';
-    }, 'gest-02-fiche-apercu');
-    await etape(page, 'G04 Premium : Baobab Nuit payant → « Utiliser » absent, demande d’achat en attente', async () => {
-      await page.evaluate(() => { window.confirm = () => true; });
-      const t = await page.evaluate(() => trThemesG.fiche); if (t.droit.ok) throw new Error('droit accordé sans achat');
-      await page.evaluate(id => trThAcheter(id), t.id); await page.waitForTimeout(1500);
-      const a = await page.evaluate(() => trThemesG.donnees.achats.map(x => x.statut)); if (a[0] !== 'en_attente') throw new Error(a.join());
-      return a;
-    }, 'gest-03-achat-attente');
-    await etape(page, 'G05 utiliser un thème gratuit + personnaliser', async () => {
-      const id = await page.evaluate(() => trThemesG.donnees.themes.find(t => t.slug === 'teranga-soleil').id);
-      await page.evaluate(id => trThUtiliser(id), id); await attendre(page, () => document.getElementById('trThPerso'));
-      await page.evaluate(() => { const el = document.getElementById('trThP1'); el.value = '#1d4ed8'; delete el.dataset.vide; });
-      await page.evaluate(() => trThEnregistrerPerso()); await page.waitForTimeout(1200);
-      return await page.evaluate(() => trThemesG.donnees.actuel);
-    }, 'gest-04-mon-theme');
-    await etape(page, 'G06 mes achats', async () => { await page.evaluate(() => trThAller('achats')); }, 'gest-05-achats');
-    await ctx.close();
-    const m = await contexte(browser, 'gestionnaire', true);
-    await m.page.goto(`https://${HOTE}/?demo=gestionnaire&page=themes`, { waitUntil: 'load' }); await m.page.waitForTimeout(5000);
-    await etape(m.page, 'G07 mobile 390 px : boutique sans débordement horizontal', async () => {
-      await m.page.evaluate(() => { if (state.dashSection !== 'themes') setDashSection('themes'); }); await attendre(m.page, () => document.querySelector('.trth-carte, .trth-encart'));
-      await m.page.evaluate(() => trThAller('catalogue')); await m.page.waitForTimeout(800);
-      const d = await debordement(m.page); if (d > 1) throw new Error('débordement ' + d + ' px'); return 'débordement 0 px';
-    }, 'gest-06-mobile');
-    await m.ctx.close();
-  }
-  /* ---------------- VITRINE PUBLIQUE ---------------- */
-  {
-    const { ctx, page } = await contexte(browser, 'vitrine', true);
-    await page.goto(`https://${HOTE}/?resto=chez-fatou-demo&demo=vitrine`, { waitUntil: 'load' }); await page.waitForTimeout(4000);
-    await etape(page, 'V01 vitrine publique (anonyme) : thème appliqué + personnalisation', async () => {
-      await attendre(page, () => document.getElementById('view-storefront')?.classList.contains('tr-theme-actif'));
-      const d = await debordement(page);
-      return await page.evaluate(d => ({ primary: getComputedStyle(document.getElementById('view-storefront')).getPropertyValue('--primary').trim(), produits: document.querySelectorAll('.product-card').length, debordement: d }), d);
-    }, 'vitrine-01-mobile');
-    await etape(page, 'V02 vitrine : panier et commande restent fonctionnels (aucune régression)', async () => {
-      return await page.evaluate(() => typeof submitOrder === 'function' && !window.__TR_APERCU_THEME ? 'commande non bloquée hors prévisualisation' : 'BLOQUÉE');
+    await etape(page, 'G03 formulaire du personnel : aucune permission « Thèmes » proposée', async () => {
+      const r = await page.evaluate(() => ({ nav: NAV_ITEMS.some(([k]) => k === 'themes'), labels: Object.keys(typeof SECTION_LABELS_MAP !== 'undefined' ? SECTION_LABELS_MAP : {}).includes('themes') }));
+      if (r.nav || r.labels) throw new Error(JSON.stringify(r)); return r;
+    });
+    await etape(page, 'G04 appels directs à l’API par le propriétaire : refusés par le serveur', async () => {
+      const r = await page.evaluate(async () => {
+        const out = {};
+        for (const [f, a] of [['tr_theme_catalogue', { p_restaurant: RESTAURANT.id }], ['tr_admin_theme_tableau', {}], ['tr_admin_theme_liste', {}], ['tr_theme_module_etat', {}]]) {
+          const { data, error } = await supabaseClient.rpc(f, a); out[f] = error ? 'refus : ' + (error.message || '').slice(0, 60) : data;
+        }
+        return out;
+      });
+      if (!/refus/.test(r.tr_admin_theme_tableau) || !/refus/.test(r.tr_admin_theme_liste) || r.tr_theme_module_etat.actif !== false) throw new Error(JSON.stringify(r));
+      return r;
     });
     await ctx.close();
   }
-  /* --------- suspension d'urgence -> vitrine classique --------- */
+  /* ---------------- VITRINE PUBLIQUE (phase 1) ---------------- */
   {
-    const t = sql(ADMIN, 'tr_admin_theme_liste', { p_filtre: 'tous', p_recherche: 'teranga-soleil' }).data.lignes[0];
-    sql(ADMIN, 'tr_admin_theme_action', { p_theme: t.id, p_action: 'suspendre', p_motif: 'Test du banc' });
     const { ctx, page } = await contexte(browser, 'vitrine', true);
     await page.goto(`https://${HOTE}/?resto=chez-fatou-demo&demo=vitrine`, { waitUntil: 'load' }); await page.waitForTimeout(5000);
-    await etape(page, 'V03 après suspension : apparence classique immédiatement', async () => {
-      const actif = await page.evaluate(() => document.getElementById('view-storefront')?.classList.contains('tr-theme-actif'));
-      if (actif) throw new Error('thème toujours appliqué'); return 'classique';
-    }, 'vitrine-02-suspendu');
-    sql(ADMIN, 'tr_admin_theme_action', { p_theme: t.id, p_action: 'reactiver' });
+    await etape(page, 'V01 site public : apparence classique malgré une affectation existante', async () => {
+      const r = await page.evaluate(() => ({ theme: document.getElementById('view-storefront')?.classList.contains('tr-theme-actif'), produits: document.querySelectorAll('.product-card').length }));
+      if (r.theme || !r.produits) throw new Error(JSON.stringify(r)); return r;
+    }, 'vitrine-01-classique');
+    const t = sql(ADMIN, 'tr_admin_theme_liste', { p_filtre: 'tous', p_recherche: 'teranga-soleil' }).data.lignes[0];
+    await page.goto(`https://${HOTE}/?resto=chez-fatou-demo&demo=vitrine&tr_apercu_theme=${t.id}`, { waitUntil: 'load' }); await page.waitForTimeout(5000);
+    await etape(page, 'V02 visiteur anonyme avec une adresse de prévisualisation : refusé', async () => {
+      const r = await page.evaluate(() => ({ theme: document.getElementById('view-storefront')?.classList.contains('tr-theme-actif'), bandeau: document.getElementById('trThemeBandeauApercu')?.textContent || '' }));
+      const bloque = await page.evaluate(() => !!window.__TR_APERCU_THEME);
+      if (r.theme || r.bandeau || bloque) throw new Error('trace de prévisualisation chez un anonyme ' + JSON.stringify(r)); return 'site normal, aucun bandeau, commandes non bloquées';
+    }, 'vitrine-02-apercu-anonyme');
     await ctx.close();
   }
   await browser.close();
