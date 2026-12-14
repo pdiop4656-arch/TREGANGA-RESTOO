@@ -101,7 +101,7 @@ function trThemeCss(def, perso) {
   r.push(`${P}{${v.join(';')}}`);
   const fh = trThemePolice(t.fontHeading), fb = trThemePolice(t.fontBody);
   if (fb) r.push(`${P}{font-family:${trThemeFamille(fb)}}`);
-  if (fh) r.push(`${P} h1,${P} h2,${P} h3,${P} h4,${P} .font-heading,${P} .logo{font-family:${trThemeFamille(fh)}}`);
+  if (fh) r.push(`${P} h1,${P} h2,${P} h3,${P} h4,${P} .font-heading,${P} .logo{font-family:${trThemeFamille(fh)}}${P}{--trb-titre-police:${trThemeFamille(fh)}}`);
   if (trThemeCouleur(t.lightBg)) r.push(`${P}{background-color:${t.lightBg}}`);
   // En-tête
   const h = d.header || {}, hv = trThemeChoix(h.variant, ['clair', 'sombre', 'transparent', 'couleur'], 'clair');
@@ -135,7 +135,7 @@ function trThemeCss(def, perso) {
   // Boutons
   const b = d.boutons || {}, forme = trThemeChoix(p.buttonShape || b.forme, ['arrondi', 'pilule', 'carre'], 'pilule');
   const rayon = {arrondi: 'var(--radius-sm)', pilule: '999px', carre: '0'}[forme];
-  r.push(`${P} .btn,${P} .add-cart-btn{border-radius:${rayon}}`);
+  r.push(`${P} .btn,${P} .add-cart-btn{border-radius:${rayon}}${P}{--trb-btn-rayon:${rayon}}`);
   if (b.style === 'contour') r.push(`${P} .btn-primary{background:transparent;color:var(--primary);border:2px solid var(--primary)}${P} .hero .btn-primary{color:#fff;border-color:#fff}`);
   // Espacements et fonds de sections
   const esp = {compact: '2.25rem', normal: null, large: '5.5rem'}[(d.espacements || {}).sections];
@@ -157,6 +157,8 @@ function trThemeCss(def, perso) {
   if (anim === 'marquees') r.push(`@media (prefers-reduced-motion:no-preference){${P} .product-card:hover{transform:translateY(-6px) scale(1.01)}${P} .hero-content{animation:trThemeEntree .8s ease both}@keyframes trThemeEntree{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}}`);
   // Masquage des sections choisies (classe dédiée : l'affichage d'origine n'est jamais réécrit)
   r.push(`${P} .tr-theme-cache{display:none!important}`);
+  // Page construite : les sections classiques non utilisées par la page sont masquées (elles restent dans le DOM).
+  r.push(`#view-storefront.trb-actif > :is(header#tgHeader, aside#tgMobileMenu, #tgOverlay, section, footer.tg-footer){display:none!important}`);
   return r.join('\n');
 }
 
@@ -178,8 +180,47 @@ function trThemeSectionsOrdonnees(def) {
   const vues = new Set(liste.map(s => s.id));
   return liste.concat(TR_THEME_ORDRE_CLASSIQUE.filter(id => !vues.has(id)).map(id => ({id, visible: true})));
 }
+/* ---------- pages construites (schéma 2) : moteur de rendu chargé à la demande ---------- */
+let trThemeRenduPromesse = null;
+function trThemeChargerRendu() {
+  if (window.TRB) return Promise.resolve(window.TRB);
+  if (!trThemeRenduPromesse) trThemeRenduPromesse = new Promise((ok, ko) => {
+    const u = (window.__TR_RESSOURCES && window.__TR_RESSOURCES.differes && window.__TR_RESSOURCES.differes['17-themes-rendu']) || '/assets/js/commun/17-themes-rendu.js';
+    const sc = document.createElement('script'); sc.src = u; sc.onload = () => window.TRB ? ok(window.TRB) : ko(new Error('moteur de rendu indisponible'));
+    sc.onerror = () => { trThemeRenduPromesse = null; ko(new Error('moteur de rendu indisponible')); }; document.head.appendChild(sc);
+  });
+  return trThemeRenduPromesse;
+}
+const trThemeEstConstruit = def => !!(def && def.page && Array.isArray(def.page.sections));
+function trThemeEditeurDemande() { try { return new URLSearchParams(location.search).get('tr_editeur') === '1' && !!trThemeParametresApercu(); } catch (e) { return false; } }
+function trThemePageConstruite(sf, theme) {
+  let page = document.getElementById('trbPage');
+  if (!theme || !trThemeEstConstruit(theme.definition)) {
+    if (page) { if (window.TRB) TRB.restaurerNatifs(); page.remove(); }
+    sf.classList.remove('trb-actif'); return;
+  }
+  trThemeChargerRendu().then(TRB => {
+    page = document.getElementById('trbPage');
+    if (!page) { page = document.createElement('div'); page.id = 'trbPage'; sf.insertBefore(page, sf.firstChild); }
+    sf.classList.add('trb-actif');
+    const ed = trThemeEditeurDemande();
+    page.classList.toggle('trb-mode-edition', ed);
+    TRB.rendre(theme.definition, page, {editeur: ed, surCode: ed ? (id, r) => { try { window.parent.postMessage({type: 'trb-code-retire', id, retirees: r}, location.origin); } catch (e) {} } : null});
+    if (ed) trThemeChargerCanevas();
+    try { if (ed) window.parent.postMessage({type: 'trb-rendu', ok: true}, location.origin); } catch (e) {}
+  }).catch(err => { try { window.parent.postMessage({type: 'tr-theme-apercu-pret', ok: false, message: String(err.message || err)}, location.origin); } catch (e) {} });
+}
+let trThemeCanevasCharge = false;
+function trThemeChargerCanevas() {
+  if (trThemeCanevasCharge) { if (window.TRB_CANEVAS) TRB_CANEVAS.apresRendu(); return; }
+  trThemeCanevasCharge = true;
+  const u = (window.__TR_RESSOURCES && window.__TR_RESSOURCES.differes && window.__TR_RESSOURCES.differes['25-studio-canevas']) || '/assets/js/admin/25-studio-canevas.js';
+  const sc = document.createElement('script'); sc.src = u; document.head.appendChild(sc);
+}
+
 function trThemeAppliquerDom(theme) {
   const sf = document.getElementById('view-storefront'); if (!sf) return false;
+  trThemePageConstruite(sf, theme);
   const pied = sf.querySelector(':scope > footer.tg-footer');
   if (!trThemeEtat.ordreInitial) trThemeEtat.ordreInitial = TR_THEME_ORDRE_CLASSIQUE.map(id => document.querySelector(TR_THEME_SECTIONS[id].sel)).filter(Boolean);
   let style = document.getElementById('trThemeStyle');
@@ -356,4 +397,111 @@ function trThemeVignette(def, opts) {
   return `<div class="tr-theme-vignette" aria-hidden="true" style="width:100%;aspect-ratio:${o.ratio || '4/3'};overflow:hidden;background:${fond};border-radius:${o.rayon || '10px'};font-family:'${fb}',sans-serif;display:flex;flex-direction:column">
     <div style="height:14px;background:${hBg};display:flex;align-items:center;justify-content:space-between;padding:0 8px;border-bottom:1px solid ${bord}"><span style="width:26px;height:5px;background:${hv === 'sombre' || hv === 'couleur' ? '#fff' : prim};border-radius:2px"></span><span style="width:10px;height:6px;background:${prim};border-radius:${rayon}"></span></div>
     ${blocs}</div>`;
+}
+
+/* ---------- PRÉSENTATION COMMERCIALE d'un thème (fiche boutique) ----------
+   Rendu partagé par le Laboratoire (aperçu commercial, classement) et la boutique des gestionnaires.
+   Distinct du site produit par le thème : c'est la « vitrine » du thème lui-même. Valeurs filtrées ici
+   (couleurs, adresses https uniquement) : aucune donnée de présentation n'est insérée telle quelle. */
+const TR_THEME_DISPOSITIONS = {fond_texte_haut: 'Photo derrière, texte en haut', fond_texte_bas: 'Photo derrière, texte en bas', image_gauche: 'Photo à gauche, texte à droite',
+  image_droite: 'Photo à droite, texte à gauche', grande_image_titre: 'Grande image, titre superposé', captures: 'Plusieurs captures', maquette_telephone: 'Maquette téléphone', maquette_ordinateur: 'Maquette ordinateur'};
+function trThemeEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c])); }
+function trThemeUrlSure(u) { u = String(u || '').trim(); return /^(https:\/\/[^\s"'()<>\\]{3,800}|\/assets\/[^\s"'()<>\\]{1,300})$/.test(u) ? u : ''; }
+function trThemeCouleurSure(v, d) { v = String(v || '').trim(); return /^(#[0-9a-fA-F]{3,8}|rgba?\([\d\s.,%]+\)|transparent)$/.test(v) ? v : d; }
+function trThemePresentationDe(f, appareil) {
+  const p = (f && f.presentation) || {};
+  const base = p.ordinateur || {}, tel = p.telephone || {};
+  return appareil === 'telephone' ? Object.assign({}, base, Object.fromEntries(Object.entries(tel).filter(([, v]) => v !== '' && v != null))) : base;
+}
+function trThemeCarteApercu(f, appareil, opts) {
+  f = f || {}; const o = opts || {}, p = trThemePresentationDe(f, appareil);
+  const disp = TR_THEME_DISPOSITIONS[p.disposition] ? p.disposition : 'fond_texte_bas';
+  const img = trThemeUrlSure(p.image) || trThemeUrlSure(f.image_couverture);
+  const imgs = (Array.isArray(p.images) && p.images.length ? p.images : (f.images || [])).map(trThemeUrlSure).filter(Boolean).slice(0, 6);
+  const fond = trThemeCouleurSure(p.fond, '#1f2330'), ct = trThemeCouleurSure(p.couleur_titre, ['image_gauche', 'image_droite', 'captures'].includes(disp) ? '#1a1a1a' : '#ffffff');
+  const cx = trThemeCouleurSure(p.couleur_texte, ['image_gauche', 'image_droite', 'captures'].includes(disp) ? '#555555' : 'rgba(255,255,255,.88)');
+  const police = trThemePolice(p.police), fam = police ? trThemeFamille(police) : 'inherit';
+  const h = Math.max(160, Math.min(720, Number(p.hauteur) || (appareil === 'telephone' ? 300 : 340)));
+  const voile = Math.max(0, Math.min(0.9, p.voile == null || p.voile === '' ? 0.45 : Number(p.voile)));
+  const pos = `${Math.max(0, Math.min(100, Number(p.image_x == null ? 50 : p.image_x)))}% ${Math.max(0, Math.min(100, Number(p.image_y == null ? 50 : p.image_y)))}%`;
+  const titre = trThemeEsc(p.titre || f.nom || 'Thème'), st = trThemeEsc(p.sous_titre || ''), tx = trThemeEsc(p.texte || (o.description === false ? '' : f.description || '')).slice(0, 600);
+  const align = ['left', 'center', 'right'].includes(p.alignement) ? p.alignement : 'left';
+  const bc = trThemeCouleurSure(p.bouton_couleur, '#c9962f'), btc = trThemeCouleurSure(p.bouton_texte_couleur, '#ffffff');
+  const br = {pilule: '999px', arrondi: '8px', carre: '0'}[p.bouton_forme] || '999px';
+  const tt = Math.max(16, Math.min(64, Number(p.taille_titre) || (appareil === 'telephone' ? 24 : 30)));
+  const bouton = p.bouton_texte ? `<span style="display:inline-block;margin-top:12px;background:${bc};color:${btc};border-radius:${br};padding:9px 18px;font-weight:700;font-size:13px">${trThemeEsc(p.bouton_texte)}</span>` : '';
+  const etiq = p.afficher_etiquettes === false || !Array.isArray(f.etiquettes) ? '' : f.etiquettes.filter(e => e.active !== false && e.affichee !== false).slice(0, 4)
+    .map(e => `<span style="display:inline-block;border-radius:999px;padding:2px 9px;font-size:11px;font-weight:700;margin:0 4px 4px 0;background:${trThemeCouleurSure(e.couleur, '#3868aa')};color:#fff">${trThemeEsc(e.nom)}</span>`).join('');
+  const prix = o.prix ? `<div style="margin-top:8px;font-weight:800;font-size:14px">${trThemeEsc(o.prix)}</div>` : '';
+  const bloc = `<div style="text-align:${align};font-family:${fam}">${etiq ? `<div>${etiq}</div>` : ''}<div style="font-size:${tt}px;font-weight:800;line-height:1.15;color:${ct}">${titre}</div>${st ? `<div style="font-size:${Math.round(tt * 0.55)}px;margin-top:6px;color:${ct};opacity:.9">${st}</div>` : ''}${tx ? `<p style="margin:8px 0 0;font-size:13px;line-height:1.5;color:${cx}">${tx}</p>` : ''}${prix}${bouton}</div>`;
+  const vignette = img ? `<img src="${trThemeEsc(img)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;object-position:${pos};display:block">` : trThemeVignette(f.definition_apercu, {ratio: 'auto', rayon: '0'}).replace('aspect-ratio:auto;', 'height:100%;');
+  const R = 'border-radius:16px;overflow:hidden;position:relative';
+  if (disp === 'fond_texte_haut' || disp === 'fond_texte_bas' || disp === 'grande_image_titre') {
+    const just = disp === 'fond_texte_haut' ? 'flex-start' : disp === 'grande_image_titre' ? 'center' : 'flex-end';
+    const grad = disp === 'fond_texte_haut' ? `linear-gradient(rgba(0,0,0,${voile}),transparent 70%)` : disp === 'grande_image_titre' ? `rgba(0,0,0,${voile})` : `linear-gradient(transparent 30%,rgba(0,0,0,${voile + 0.2}))`;
+    return `<div class="tr-theme-presentation" style="${R};height:${h}px;background:${fond}"><div style="position:absolute;inset:0">${vignette}</div><div style="position:absolute;inset:0;background:${grad}"></div><div style="position:absolute;inset:0;display:flex;flex-direction:column;justify-content:${just};padding:${appareil === 'telephone' ? 18 : 28}px">${bloc}</div></div>`;
+  }
+  if (disp === 'image_gauche' || disp === 'image_droite') {
+    const pile = appareil === 'telephone';
+    return `<div class="tr-theme-presentation" style="${R};background:${trThemeCouleurSure(p.fond, '#ffffff')};display:grid;grid-template-columns:${pile ? '1fr' : '1fr 1fr'};min-height:${pile ? 'auto' : h + 'px'}"><div style="${pile ? `height:${Math.round(h * 0.6)}px` : ''};order:${disp === 'image_droite' && !pile ? 2 : 0}">${vignette}</div><div style="padding:${pile ? 18 : 28}px;display:flex;flex-direction:column;justify-content:center">${bloc}</div></div>`;
+  }
+  if (disp === 'captures') {
+    const liste = (imgs.length ? imgs : [img]).filter(Boolean);
+    return `<div class="tr-theme-presentation" style="${R};background:${trThemeCouleurSure(p.fond, '#f4f1ec')};padding:${appareil === 'telephone' ? 16 : 24}px">${bloc}<div style="display:grid;grid-template-columns:repeat(${appareil === 'telephone' ? 2 : Math.min(3, Math.max(1, liste.length))},1fr);gap:8px;margin-top:14px">${(liste.length ? liste : ['']).map(u => `<div style="aspect-ratio:4/3;border-radius:10px;overflow:hidden;background:#ddd;box-shadow:0 6px 16px rgba(0,0,0,.12)">${u ? `<img src="${trThemeEsc(u)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover">` : trThemeVignette(f.definition_apercu, {rayon: '0'})}</div>`).join('')}</div></div>`;
+  }
+  const tel = disp === 'maquette_telephone';
+  const ecran = `<div style="${tel ? 'width:150px;height:300px;border-radius:26px;border:8px solid #111' : 'width:100%;max-width:380px;aspect-ratio:16/10;border-radius:10px 10px 0 0;border:8px solid #222;border-bottom-width:14px'};overflow:hidden;background:#fff;box-shadow:0 18px 40px rgba(0,0,0,.3);margin:0 auto">${vignette}</div>${tel ? '' : '<div style="width:62%;max-width:420px;height:8px;background:#999;border-radius:0 0 8px 8px;margin:0 auto"></div>'}`;
+  return `<div class="tr-theme-presentation" style="${R};background:${fond};display:grid;grid-template-columns:${appareil === 'telephone' ? '1fr' : '1.1fr 1fr'};gap:20px;align-items:center;padding:${appareil === 'telephone' ? 18 : 28}px;min-height:${h}px"><div>${bloc}</div><div>${ecran}</div></div>`;
+}
+
+/* ---------- GRILLE DE LA BOUTIQUE (classement / affichage) ----------
+   Réglages « vitrine » enregistrés dans tr_theme_reglages.vitrine ; mêmes règles pour l'aperçu du
+   Classement et pour la boutique réelle des gestionnaires. */
+const TR_THEME_VITRINE_DEFAUT = {colonnes: {d: 3, t: 2, m: 1}, espace: {d: 16, t: 14, m: 12}, carte: {ratio: '4/3', hauteurImage: {d: 0, t: 0, m: 0}, rayon: 14, ombre: 's', alignement: 'left',
+  ordre: ['image', 'etiquettes', 'nom', 'description', 'prix', 'boutons'], afficher: {description: true, prix: true, etiquettes: true}},
+  bouton: {visible: true, texte: 'Voir le thème', couleur: '#c9962f', texteCouleur: '#ffffff', forme: 'pilule', taille: 'm', position: 'bas', action: 'fiche', pleineLargeur: false},
+  bouton2: {visible: true, texte: 'Prévisualiser', style: 'contour'},
+  voirPlus: {actif: true, texte: 'Voir plus de thèmes', style: 'contour', position: 'centre', initial: {d: 9, t: 6, m: 4}, parClic: 6},
+  sections: {misEnAvant: true, nouveautes: true, populaires: true, promotions: true, gratuits: false, premium: false, collections: true}, filtres: true};
+function trThemeVitrineFusion(v) {
+  const d = JSON.parse(JSON.stringify(TR_THEME_VITRINE_DEFAUT)), src = v && typeof v === 'object' ? v : {};
+  (function f(a, b) { Object.keys(b || {}).forEach(k => { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object' && !Array.isArray(a[k])) f(a[k], b[k]); else if (b[k] !== undefined) a[k] = b[k]; }); })(d, src);
+  return d;
+}
+function trThemeGrilleBoutique(themes, vitrineBrute, appareil, opts) {
+  const v = trThemeVitrineFusion(vitrineBrute), o = opts || {}, dev = {ordinateur: 'd', tablette: 't', telephone: 'm'}[appareil] || appareil || 'd';
+  const n = k => Math.max(1, Math.min(6, Number((v.colonnes || {})[k]) || 1)), gap = Math.max(0, Math.min(48, Number((v.espace || {})[dev]) || 12));
+  const c = v.carte, b = v.bouton, b2 = v.bouton2, vp = v.voirPlus;
+  const hImg = Number((c.hauteurImage || {})[dev]) || 0, ratio = /^\d{1,2}\/\d{1,2}$/.test(c.ratio || '') ? c.ratio : '4/3';
+  const ombre = {aucune: 'none', s: '0 2px 10px rgba(0,0,0,.07)', m: '0 8px 22px rgba(0,0,0,.12)'}[c.ombre] || 'none';
+  const rayon = Math.max(0, Math.min(32, Number(c.rayon) || 0)), align = ['left', 'center'].includes(c.alignement) ? c.alignement : 'left';
+  const bpad = {p: '6px 12px', m: '9px 16px', g: '12px 22px'}[b.taille] || '9px 16px', bray = {pilule: '999px', arrondi: '8px', carre: '0'}[b.forme] || '999px';
+  const initial = Math.max(1, Number(((vp.initial || {})[dev])) || 6), parClic = Math.max(1, Number(vp.parClic) || 6);
+  const ordre = (Array.isArray(c.ordre) && c.ordre.length ? c.ordre : TR_THEME_VITRINE_DEFAUT.carte.ordre).filter(x => ['image', 'etiquettes', 'nom', 'description', 'prix', 'boutons'].includes(x));
+  const carte = (t, i) => {
+    const parts = {
+      image: `<div style="position:relative;${hImg ? `height:${hImg}px` : `aspect-ratio:${ratio}`};overflow:hidden;background:#eee">${trThemeUrlSure(t.image_couverture) ? `<img src="${trThemeEsc(t.image_couverture)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover">` : trThemeVignette(t.definition_apercu, {rayon: '0', ratio: hImg ? 'auto' : ratio})}
+        ${t.mis_en_avant ? '<span style="position:absolute;top:8px;left:8px;background:#c9962f;color:#fff;font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px">En avant</span>' : ''}${t.nouveaute ? '<span style="position:absolute;top:8px;right:8px;background:#1f2330;color:#fff;font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px">Nouveau</span>' : ''}</div>`,
+      etiquettes: c.afficher.etiquettes === false || !(t.etiquettes || []).length ? '' : `<div>${(t.etiquettes || []).filter(e => e.active !== false && e.affichee !== false).slice(0, 3).map(e => `<span style="display:inline-block;border-radius:999px;padding:1px 8px;font-size:10.5px;font-weight:700;margin:0 3px 3px 0;background:${trThemeCouleurSure(e.couleur, '#3868aa')};color:#fff">${trThemeEsc(e.nom)}</span>`).join('')}</div>`,
+      nom: `<strong style="display:block;font-size:14.5px">${trThemeEsc(t.nom)}</strong>`,
+      description: c.afficher.description === false || !t.description ? '' : `<p style="margin:4px 0 0;font-size:12px;color:#666;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${trThemeEsc(t.description)}</p>`,
+      prix: c.afficher.prix === false ? '' : `<div style="margin-top:6px;font-weight:800;font-size:13px">${trThemeEsc(o.prix ? o.prix(t) : '')}</div>`,
+      boutons: (b.visible === false && b2.visible === false) ? '' : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:${b.position === 'haut' ? '0' : '10px'};justify-content:${align === 'center' ? 'center' : 'flex-start'}">
+        ${b.visible === false ? '' : `<button type="button" ${o.attrBouton ? o.attrBouton(t, 'principal') : ''} style="border:0;cursor:pointer;background:${trThemeCouleurSure(b.couleur, '#c9962f')};color:${trThemeCouleurSure(b.texteCouleur, '#fff')};border-radius:${bray};padding:${bpad};font:inherit;font-weight:700;font-size:12.5px;${b.pleineLargeur ? 'flex:1' : ''}">${trThemeEsc(b.texte || 'Voir')}</button>`}
+        ${b2.visible === false ? '' : `<button type="button" ${o.attrBouton ? o.attrBouton(t, 'secondaire') : ''} style="cursor:pointer;background:${b2.style === 'plein' ? '#1f2330' : 'transparent'};color:${b2.style === 'plein' ? '#fff' : '#1f2330'};border:1px solid #1f2330;border-radius:${bray};padding:${bpad};font:inherit;font-weight:700;font-size:12.5px">${trThemeEsc(b2.texte || 'Prévisualiser')}</button>`}</div>`};
+    const corps = ordre.filter(x => x !== 'image' && !(x === 'boutons' && b.position === 'haut')).map(x => parts[x]).join('');
+    const avecImage = ordre.includes('image');
+    return `<article class="tr-theme-carte" data-index="${i}" ${i >= initial && vp.actif ? 'hidden' : ''} style="background:#fff;border-radius:${rayon}px;overflow:hidden;box-shadow:${ombre};border:1px solid rgba(0,0,0,.07);display:flex;flex-direction:column;text-align:${align}">
+      ${avecImage && ordre.indexOf('image') === 0 ? parts.image : ''}<div style="padding:12px 14px;flex:1;display:flex;flex-direction:column">${b.position === 'haut' ? parts.boutons : ''}${corps}</div>${avecImage && ordre.indexOf('image') > 0 ? parts.image : ''}</article>`;
+  };
+  const id = 'trg' + Math.random().toString(36).slice(2, 8);
+  const plus = vp.actif && themes.length > initial ? `<div style="display:flex;justify-content:${{gauche: 'flex-start', centre: 'center', droite: 'flex-end'}[vp.position] || 'center'};margin-top:14px"><button type="button" onclick="trThemeVoirPlus('${id}',${parClic})" style="cursor:pointer;border:1px solid #1f2330;background:${vp.style === 'plein' ? '#1f2330' : 'transparent'};color:${vp.style === 'plein' ? '#fff' : '#1f2330'};border-radius:999px;padding:9px 18px;font:inherit;font-weight:700">${trThemeEsc(vp.texte || 'Voir plus')}</button></div>` : '';
+  return `<div id="${id}"><style>#${id} .tr-grille{display:grid;gap:${gap}px;grid-template-columns:repeat(${n(dev)},minmax(0,1fr))}${o.responsive ? `@media (max-width:1024px){#${id} .tr-grille{grid-template-columns:repeat(${n('t')},minmax(0,1fr))}}@media (max-width:640px){#${id} .tr-grille{grid-template-columns:repeat(${n('m')},minmax(0,1fr))}}` : ''}</style>
+    <div class="tr-grille">${themes.map(carte).join('') || `<p style="color:#888;font-size:13px">${trThemeEsc(o.vide || 'Aucun thème.')}</p>`}</div>${plus}</div>`;
+}
+function trThemeVoirPlus(id, n) {
+  const racine = document.getElementById(id); if (!racine) return;
+  const caches = [...racine.querySelectorAll('.tr-theme-carte[hidden]')];
+  caches.slice(0, n).forEach(x => { x.hidden = false; });
+  if (caches.length <= n) { const b = racine.querySelector(':scope > div:last-child button'); if (b) b.parentElement.remove(); }
 }

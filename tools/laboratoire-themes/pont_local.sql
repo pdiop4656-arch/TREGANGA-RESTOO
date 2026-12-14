@@ -28,3 +28,6 @@ insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000a001
 insert into public.tr_admins_plateforme (user_id) values ('00000000-0000-0000-0000-00000000a001') on conflict do nothing;
 insert into public.restaurants (id, owner_id, name, slug, plan, subscription_status, current_period_end)
 values ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-0000-0000-00000000b0b0', 'Chez Fatou (démo)', 'chez-fatou-demo', 'pro', 'active', now() + interval '30 days') on conflict do nothing;
+insert into public.categories (restaurant_id, key, label, sort_order) values ('00000000-0000-4000-8000-0000000000a1', 'plats', 'Plats', 1), ('00000000-0000-4000-8000-0000000000a1', 'boissons', 'Boissons', 2);
+insert into public.products (restaurant_id, name, price, cat, "desc") values ('00000000-0000-4000-8000-0000000000a1', 'Thiéboudienne', 3500, 'plats', 'Riz au poisson'),
+  ('00000000-0000-4000-8000-0000000000a1', 'Yassa poulet', 3000, 'plats', 'Poulet aux oignons'), ('00000000-0000-4000-8000-0000000000a1', 'Bissap', 800, 'boissons', 'Jus d''hibiscus');

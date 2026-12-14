@@ -18,11 +18,13 @@ grant execute on function auth.uid() to anon, authenticated;
 create table public.restaurants (
   id uuid primary key default gen_random_uuid(), owner_id uuid, name text not null, slug text unique,
   plan text default 'free', subscription_status text default 'trialing', trial_ends_at timestamptz default now() + interval '10 days',
-  current_period_end timestamptz, created_at timestamptz default now(), products_marker int default 0);
+  current_period_end timestamptz, created_at timestamptz default now(), products_marker int default 0, is_published boolean default true);
 create table public.staff (id uuid primary key default gen_random_uuid(), restaurant_id uuid references public.restaurants(id),
   user_id uuid, status text default 'Actif', role text, permissions jsonb default '[]'::jsonb);
 -- Données métier témoins (doivent rester intactes après tout changement de thème).
-create table public.products (id uuid primary key default gen_random_uuid(), restaurant_id uuid references public.restaurants(id), name text, price int);
+create table public.products (id uuid primary key default gen_random_uuid(), restaurant_id uuid references public.restaurants(id), name text, price int,
+  cat text, "desc" text, active boolean default true, available boolean default true, photo text, variants jsonb, created_at timestamptz default now());
+create table public.categories (id uuid primary key default gen_random_uuid(), restaurant_id uuid references public.restaurants(id), key text, label text, sort_order int default 0, visible_on_home boolean default true);
 create table public.orders (id uuid primary key default gen_random_uuid(), restaurant_id uuid references public.restaurants(id), total int);
 grant select on public.restaurants to anon, authenticated;
 

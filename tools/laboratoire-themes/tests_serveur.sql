@@ -93,6 +93,7 @@ select banc.ok('T10 version figée : la version de test ne peut plus être modif
   banc.erreur($q$update public.tr_theme_versions set css = 'a{}' where etat = 'test'$q$) is not null);
 select public.tr_admin_theme_action(id, 'demander_validation') from ids;
 select public.tr_admin_theme_action(id, 'valider') from ids;
+select public.tr_admin_theme_action(id, 'publier') from ids;
 select banc.ok('T11 publication interne : publié mais PAS disponible au catalogue',
   jsonb_array_length(public.tr_admin_theme_liste('publies')->'lignes') = 3 and jsonb_array_length(public.tr_admin_theme_liste('publics')->'lignes') = 0);
 -- Réglages commerciaux séparés
@@ -102,9 +103,10 @@ select banc.ok('T12 commerce : thème payant sans prix refusé',
   banc.erreur($q$select public.tr_admin_theme_commerce((select id from ids where cle='gratuit'), '{"type_acces":"payant","prix_fcfa":0}')$q$) is not null);
 select public.tr_admin_theme_action(id, 'rendre_disponible') from ids;
 -- ===== PHASE 1 « administration uniquement » (verrou serveur) =====
-select banc.ok('P01 verrou : activer la rubrique gestionnaire est refusé', banc.erreur($q$select public.tr_admin_theme_reglages('{"module_actif":true}')$q$) ilike '%administration uniquement%');
-select banc.ok('P02 verrou : l''ouverture aux restaurants n''est pas réglable depuis l''interface', banc.erreur($q$select public.tr_admin_theme_reglages('{"exposition_restaurants":true}')$q$) ilike '%autorisation du propriétaire%');
-select banc.ok('P03 verrou : thème par défaut refusé', banc.erreur($q$select public.tr_admin_theme_reglages(jsonb_build_object('theme_defaut_id', (select id from ids where cle='gratuit')))$q$) ilike '%administration uniquement%');
+select banc.ok('P01 verrou : activer la rubrique gestionnaire est refusé tant que l''exposition est fermée', banc.erreur($q$select public.tr_admin_theme_reglages('{"module_actif":true}')$q$) ilike '%Exposition aux restaurants fermée%');
+select banc.ok('P02 verrou : ouvrir aux restaurants exige une confirmation explicite', banc.erreur($q$select public.tr_admin_theme_reglages('{"exposition_restaurants":true}')$q$) ilike '%confirmation explicite%'
+  and banc.erreur($q$select public.tr_admin_theme_reglages('{"exposition_restaurants":true,"confirmation":"oui"}')$q$) ilike '%confirmation explicite%');
+select banc.ok('P03 verrou : thème par défaut refusé', banc.erreur($q$select public.tr_admin_theme_reglages(jsonb_build_object('theme_defaut_id', (select id from ids where cle='gratuit')))$q$) ilike '%Exposition aux restaurants fermée%');
 reset role;
 update public.tr_theme_reglages set module_actif = true where id = 1;   -- même forcé, le verrou d'exposition doit tenir
 set role authenticated;
@@ -140,7 +142,13 @@ select banc.ok('K03 interrupteur : réactivation, aucune donnée perdue', (publi
 reset role;
 -- ===== Simulation de l'AUTORISATION FUTURE du propriétaire (migration dédiée, hors interface) =====
 -- Les tests suivants vérifient le fonctionnement complet une fois l'ouverture autorisée.
-update public.tr_theme_reglages set exposition_restaurants = true, module_actif = false where id = 1;
+set role authenticated;
+select banc.qui('00000000-0000-0000-0000-00000000a001');
+select banc.ok('P10 ouverture explicite par l''interface (phrase de confirmation) : journalisée',
+  (public.tr_admin_theme_reglages('{"exposition_restaurants":true,"confirmation":"OUVRIR AUX RESTAURANTS"}')->>'exposition_restaurants')::boolean);
+reset role;
+select banc.ok('P10b ouverture journalisée', exists (select 1 from public.tr_journal_plateforme where element = 'exposition_restaurants:true'));
+update public.tr_theme_reglages set module_actif = false where id = 1;
 set role authenticated;
 select banc.qui('00000000-0000-0000-0000-00000000a001');
 select public.tr_admin_theme_reglages('{"module_actif":true}');
@@ -234,6 +242,7 @@ select banc.qui('00000000-0000-0000-0000-00000000a001');
 select public.tr_admin_theme_enregistrer_brouillon((select id from ids where cle='gratuit'), '{"tokens":{"primary":"#990000"}}', '');
 select public.tr_admin_theme_action((select id from ids where cle='gratuit'), 'envoyer_test');
 select public.tr_admin_theme_action((select id from ids where cle='gratuit'), 'valider');
+select public.tr_admin_theme_action((select id from ids where cle='gratuit'), 'publier');
 reset role;
 set role authenticated;
 select banc.qui('00000000-0000-0000-0000-00000000b003');
@@ -242,6 +251,7 @@ select banc.qui('00000000-0000-0000-0000-00000000a001');
 select public.tr_admin_theme_enregistrer_brouillon((select id from ids where cle='gratuit'), '{"tokens":{"primary":"#007700"}}', '');
 select public.tr_admin_theme_action((select id from ids where cle='gratuit'), 'envoyer_test');
 select public.tr_admin_theme_action((select id from ids where cle='gratuit'), 'valider');
+select public.tr_admin_theme_action((select id from ids where cle='gratuit'), 'publier');
 reset role;
 set role anon;
 select banc.ok('T28b nouvelle version publiée : le restaurant conserve la version qu''il utilisait',
@@ -317,6 +327,124 @@ select banc.ok('T39b thèmes initiaux : aucune vente ni statistique inventée',
   not exists (select 1 from jsonb_array_elements(public.tr_admin_theme_liste('test', null, 'nom', 1, 50)->'lignes') x
               where (x->>'achats')::int > 0 or (x->>'previsualisations')::int > 0 or (x->>'restaurants')::int > 0));
 reset role;
+
+
+-- ============================ v2 : constructeur, bibliothèque, réglages ============================
+set role authenticated;
+select banc.qui('00000000-0000-0000-0000-00000000a001');
+create temp table v2t as select (public.tr_admin_theme_creer('{"nom":"Thème v2","slug":"theme-v2"}'::jsonb)->>'id')::uuid as id;
+select banc.ok('V01 page construite valide acceptée (sections, colonnes, produits dynamiques, animations)',
+  banc.erreur($q$select public.tr_admin_theme_enregistrer_brouillon((select id from v2t), '{"schema":2,"tokens":{"primary":"#112233"},"page":{"sections":[{"id":"s1","type":"section","props":{"nom":"A"},"styles":{"d":{"pt":"40px"}},"anim":{"entree":{"type":"fondu"}},"children":[{"id":"c1","type":"colonnes","props":{},"children":[{"id":"k1","type":"conteneur","children":[{"id":"t1","type":"titre","props":{"texte":"Bonjour"}}]},{"id":"k2","type":"conteneur","children":[{"id":"g1","type":"grille_produits","props":{"source":"meilleures_ventes"}}]}]}]}]},"animations":{"css":"@keyframes vague{from{opacity:0}to{opacity:1}}"}}'::jsonb, '', null, false)$q$) is null);
+select banc.ok('V02 type d''élément inconnu refusé', banc.erreur($q$select public.tr_admin_theme_enregistrer_brouillon((select id from v2t), '{"page":{"sections":[{"id":"s1","type":"iframe_libre"}]}}'::jsonb, '', null, false)$q$) ilike '%inconnu%');
+select banc.ok('V03 bloc de code : <script> dans le HTML refusé', banc.erreur($q$select public.tr_admin_theme_enregistrer_brouillon((select id from v2t), '{"page":{"sections":[{"id":"s1","type":"code","props":{"html":"<p>x</p><script>alert(1)</script>"}}]}}'::jsonb, '', null, false)$q$) ilike '%script%');
+select banc.ok('V03b bloc de code : attribut onclick refusé', banc.erreur($q$select public.tr_admin_theme_enregistrer_brouillon((select id from v2t), '{"page":{"sections":[{"id":"s1","type":"code","props":{"html":"<img src=x onerror=alert(1)>"}}]}}'::jsonb, '', null, false)$q$) is not null);
+select banc.ok('V03c bloc de code : JS accepté (exécuté seulement dans le cadre isolé)', banc.erreur($q$select public.tr_admin_theme_enregistrer_brouillon((select id from v2t), '{"page":{"sections":[{"id":"s1","type":"code","props":{"html":"<div id=a></div>","js":"document.getElementById(\"a\").textContent=1"}}]}}'::jsonb, '', null, false)$q$) is null);
+select banc.ok('V04 CSS d''élément dangereux refusé (@import / javascript:)', banc.erreur($q$select public.tr_admin_theme_enregistrer_brouillon((select id from v2t), '{"page":{"sections":[{"id":"s1","type":"section","css":"@import url(https://x)"}]}}'::jsonb, '', null, false)$q$) ilike '%css%');
+select banc.ok('V05 profondeur > 10 refusée', banc.erreur(format('select public.tr_admin_theme_enregistrer_brouillon(%L, %L::jsonb, %L, null, false)', (select id from v2t),
+  '{"page":{"sections":[' || repeat('{"id":"x","type":"conteneur","children":[', 12) || '{"id":"z","type":"titre"}' || repeat(']}', 12) || ']}}', '')) ilike '%profonde%');
+select banc.ok('V06 identifiant d''élément invalide refusé', banc.erreur($q$select public.tr_admin_theme_enregistrer_brouillon((select id from v2t), '{"page":{"sections":[{"id":"a b<","type":"titre"}]}}'::jsonb, '', null, false)$q$) ilike '%identifiant%');
+-- sauvegarde automatique : pas de journal, révisions espacées
+reset role;
+create temp table v2j as select count(*) n from public.tr_journal_plateforme where categorie = 'theme'; grant select on v2j to authenticated;
+set role authenticated; select banc.qui('00000000-0000-0000-0000-00000000a001');
+select public.tr_admin_theme_enregistrer_brouillon((select id from v2t), '{"schema":2,"page":{"sections":[{"id":"s1","type":"section"}]}}'::jsonb, '', null, true);
+select public.tr_admin_theme_enregistrer_brouillon((select id from v2t), '{"schema":2,"page":{"sections":[{"id":"s2","type":"section"}]}}'::jsonb, '', null, true);
+reset role;
+select banc.ok('V07 sauvegarde automatique : non journalisée et une seule révision automatique par 5 min',
+  (select count(*) from public.tr_journal_plateforme where categorie = 'theme') = (select n from v2j)
+  and (select count(*) from public.tr_theme_revisions where theme_id = (select id from v2t) and action = 'sauvegarde_auto') = 1);
+select banc.ok('V07b statut passé « en création » après enregistrement', (select statut from public.tr_themes where id = (select id from v2t)) = 'creation');
+set role authenticated;
+select banc.qui('00000000-0000-0000-0000-00000000a001');
+select banc.ok('V08 cycle : publier refusé avant validation', banc.erreur($q$select public.tr_admin_theme_action((select id from v2t), 'publier')$q$) is not null);
+select public.tr_admin_theme_action((select id from v2t), 'envoyer_test');
+select public.tr_admin_theme_action((select id from v2t), 'demander_validation');
+select public.tr_admin_theme_action((select id from v2t), 'valider');
+reset role;
+select banc.ok('V08b cycle : valider ne publie pas (statut « valide », aucune version publiée)',
+  (select statut = 'valide' and version_publiee_id is null from public.tr_themes where id = (select id from v2t)));
+set role authenticated; select banc.qui('00000000-0000-0000-0000-00000000a001');
+select public.tr_admin_theme_action((select id from v2t), 'publier');
+reset role;
+select banc.ok('V08c cycle : publier crée la version officielle sans mise à disposition',
+  (select statut = 'publie' and version_publiee_id is not null from public.tr_themes where id = (select id from v2t))
+  and not (select disponible_catalogue from public.tr_theme_commerce where theme_id = (select id from v2t)));
+set role authenticated; select banc.qui('00000000-0000-0000-0000-00000000a001');
+-- présentation commerciale
+select banc.ok('V09 présentation : disposition connue acceptée', banc.erreur($q$select public.tr_admin_theme_presentation((select id from v2t), '{"ordinateur":{"disposition":"image_gauche","titre":"Beau"},"telephone":{"disposition":"maquette_telephone"}}'::jsonb)$q$) is null);
+select banc.ok('V09b présentation : javascript: refusé', banc.erreur($q$select public.tr_admin_theme_presentation((select id from v2t), '{"ordinateur":{"image":"javascript:alert(1)"}}'::jsonb)$q$) ilike '%interdit%');
+select banc.ok('V09c présentation : disposition inconnue refusée', banc.erreur($q$select public.tr_admin_theme_presentation((select id from v2t), '{"ordinateur":{"disposition":"n_importe"}}'::jsonb)$q$) ilike '%inconnue%');
+-- bibliothèque
+select banc.ok('V10 bibliothèque : ressources système présentes (sections, modèles, palettes)',
+  (public.tr_admin_theme_ressources_compteurs()->'ressources'->'section'->>'total')::int >= 10
+  and (public.tr_admin_theme_ressources_compteurs()->'ressources'->'modele'->>'total')::int >= 3
+  and (public.tr_admin_theme_ressources_compteurs()->'ressources'->'palette'->>'total')::int >= 5);
+create temp table v2r as select (public.tr_admin_theme_ressource_enregistrer(null, '{"bibliotheque":"section","nom":"Ma section","contenu":{"noeud":{"id":"q1","type":"section","children":[]}}}'::jsonb)->>'id')::uuid id;
+select banc.ok('V10b bibliothèque : liste paginée, recherche et catégories', (public.tr_admin_theme_ressources('section', 'Nos plats')->>'total')::int = 1 and (public.tr_admin_theme_ressources('palette', null, null, false, false, 1, 3)->>'total')::int >= 5 and jsonb_array_length(public.tr_admin_theme_ressources('palette', null, null, false, false, 1, 3)->'lignes') = 3);
+select banc.ok('V11 ressource : contenu invalide refusé', banc.erreur($q$select public.tr_admin_theme_ressource_enregistrer(null, '{"bibliotheque":"section","nom":"X","contenu":{"noeud":{"id":"q1","type":"pirate"}}}'::jsonb)$q$) ilike '%inconnu%');
+select public.tr_admin_theme_ressource_enregistrer((select id from v2r), '{"contenu":{"noeud":{"id":"q1","type":"section","props":{"nom":"v2"},"children":[]}}}'::jsonb);
+reset role;
+select banc.ok('V12 ressource : nouvelle version + ancienne conservée',
+  (public.tr_admin_theme_ressource_versions((select id from v2r))->'versions'->0->>'version')::int = 1
+  and (select version from public.tr_theme_ressources where id = (select id from v2r)) = 2);
+set role authenticated; select banc.qui('00000000-0000-0000-0000-00000000a001');
+select banc.ok('V13 suppression refusée tant que non archivée', banc.erreur($q$select public.tr_admin_theme_ressource_action((select id from v2r), 'supprimer')$q$) ilike '%archivez%');
+select public.tr_admin_theme_ressource_action((select id from v2r), 'archiver');
+select banc.ok('V13b suppression après archivage (non utilisée)', (public.tr_admin_theme_ressource_action((select id from v2r), 'supprimer')->>'supprime')::boolean);
+reset role;
+select banc.ok('V14 ressource système : ni modifiable ni supprimable',
+  banc.erreur($q$select public.tr_admin_theme_ressource_enregistrer((select id from public.tr_theme_ressources where origine='systeme' limit 1), '{"contenu":{}}'::jsonb)$q$) ilike '%dupliquez%');
+set role authenticated; select banc.qui('00000000-0000-0000-0000-00000000a001');
+reset role;
+select banc.ok('V14b ressources système : chaque élément de section/modèle/composant passe la validation serveur',
+  not exists (select 1 from public.tr_theme_ressources r where r.origine = 'systeme' and r.bibliotheque in ('section','composant')
+              and banc.erreur(format('select public.tr__theme_valider_noeud(%L::jsonb, 1)', r.contenu->'noeud')) is not null)
+  and not exists (select 1 from public.tr_theme_ressources r where r.origine = 'systeme' and r.bibliotheque = 'modele'
+              and banc.erreur(format('select public.tr__theme_valider(%L::jsonb, %L)', jsonb_build_object('page', jsonb_build_object('sections', r.contenu->'sections')), '')) is not null));
+-- accès gestionnaire aux fonctions v2
+set role authenticated;
+select banc.qui('00000000-0000-0000-0000-00000000b002');
+select banc.ok('V15 gestionnaire : bibliothèque, produits admin, présentation, IA et export refusés',
+  banc.erreur('select public.tr_admin_theme_ressources()') like '42501%'
+  and banc.erreur($q$select public.tr_admin_theme_produits('10000000-0000-0000-0000-000000000001')$q$) like '42501%'
+  and banc.erreur($q$select public.tr_admin_theme_presentation((select id from v2t), '{}'::jsonb)$q$) like '42501%'
+  and banc.erreur($q$select public.tr_admin_theme_ia_autoriser('section','x')$q$) like '42501%'
+  and banc.erreur($q$select public.tr_admin_theme_exporter((select id from v2t))$q$) like '42501%');
+reset role; set role anon;
+select banc.ok('V15b anonyme : fonctions v2 refusées', banc.erreur('select public.tr_admin_theme_ressources_compteurs()') like '42501%');
+reset role; set role authenticated;
+select banc.qui('00000000-0000-0000-0000-00000000a001');
+reset role;
+select banc.ok('V16 produits : lecture admin des produits réels d''un restaurant (isolés par restaurant)',
+  jsonb_array_length(public.tr_admin_theme_produits('10000000-0000-0000-0000-000000000001')->'produits') = 3
+  and not exists (select 1 from jsonb_array_elements(public.tr_admin_theme_produits('10000000-0000-0000-0000-000000000001')->'produits') x
+                  where x->>'id' in (select id::text from public.products where restaurant_id <> '10000000-0000-0000-0000-000000000001')));
+set role authenticated; select banc.qui('00000000-0000-0000-0000-00000000a001');
+-- IA : quota
+select public.tr_admin_theme_reglages('{"ia_quota_jour":2}'::jsonb);
+select public.tr_admin_theme_ia_autoriser('section', 'a'); select public.tr_admin_theme_ia_autoriser('palette', 'b');
+select banc.ok('V17 IA : quota quotidien appliqué par le serveur', banc.erreur($q$select public.tr_admin_theme_ia_autoriser('section','c')$q$) ilike '%quota%');
+select public.tr_admin_theme_reglages('{"ia_active":false}'::jsonb);
+select banc.ok('V17b IA : désactivable', banc.erreur($q$select public.tr_admin_theme_ia_autoriser('section','c')$q$) ilike '%désactivée%');
+-- export journalisé
+select banc.ok('V18 export : format v2 et journalisé', (public.tr_admin_theme_exporter((select id from v2t))->>'format_version')::int = 2);
+reset role;
+select banc.ok('V18b export journalisé', exists (select 1 from public.tr_journal_plateforme where element = 'export:theme-v2'));
+-- nom de rubrique et interrupteurs
+set role authenticated; select banc.qui('00000000-0000-0000-0000-00000000a001');
+select public.tr_admin_theme_reglages('{"nom_rubrique":"Apparence du site"}'::jsonb);
+select banc.ok('V19 nom de rubrique : enregistré', public.tr_admin_theme_reglages(null)->>'nom_rubrique' = 'Apparence du site');
+select banc.ok('V19b nom de rubrique : trop court refusé', banc.erreur($q$select public.tr_admin_theme_reglages('{"nom_rubrique":"A"}'::jsonb)$q$) is not null);
+select banc.ok('V20 vitrine : contenu dangereux refusé', banc.erreur($q$select public.tr_admin_theme_reglages('{"vitrine":{"bouton":{"texte":"<script>"}}}'::jsonb)$q$) ilike '%invalides%');
+select public.tr_admin_theme_reglages('{"vitrine":{"colonnes":{"d":4}}}'::jsonb);
+select banc.ok('V20b vitrine : réglages enregistrés', (public.tr_admin_theme_reglages(null)->'vitrine'->'colonnes'->>'d')::int = 4);
+reset role;
+select banc.ok('V21 stockage theme-medias : compartiment public créé, politiques admin seulement',
+  exists (select 1 from storage.buckets where id = 'theme-medias' and public)
+  and (select count(*) from pg_policies where tablename = 'objects' and policyname like 'theme medias admin%') = 4);
+select banc.ok('V22 données métier toujours intactes après les tests v2',
+  (select p from banc.empreinte_metier) = (select md5(string_agg(t::text, ',' order by id)) from public.products t)
+  and (select o from banc.empreinte_metier) = (select md5(string_agg(t::text, ',' order by id)) from public.orders t));
 
 select format('%s %s%s', case when ok then 'OK    ' else 'ECHEC ' end, test, case when detail <> '' then ' — ' || detail else '' end) as resultat from banc.res order by n;
 select count(*) filter (where ok) as reussis, count(*) filter (where not ok) as echecs, count(*) as total from banc.res;

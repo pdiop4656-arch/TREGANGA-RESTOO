@@ -37,15 +37,16 @@ async function trThRpc(nom, args) {
 function trThemesModuleVisible() {
   if (trThemesG.module === null && !trThemesG.requete && typeof supabaseClient !== 'undefined') {
     try { trThemesG.demandeUrl = new URLSearchParams(location.search).get('page') === 'themes'; } catch (e) {}
-    trThemesG.requete = trThRpc('tr_theme_module_etat').then(r => { trThemesG.module = !!(r && r.actif); })
+    trThemesG.requete = trThRpc('tr_theme_module_etat').then(r => { trThemesG.module = !!(r && r.actif); trThemesG.nom = (r && typeof r.nom === 'string' && r.nom.trim()) || 'Thèmes et personnalisation'; })
       .catch(() => { trThemesG.module = false; })
       .then(() => {
         trThemesG.requete = null;
         if (!trThemesG.module) return;
         // L'entrée de menu n'existe QUE si le serveur confirme l'ouverture (jamais en phase « administration uniquement »).
-        if (typeof NAV_ITEMS !== 'undefined' && !NAV_ITEMS.some(([k]) => k === 'themes')) {
-          const i = NAV_ITEMS.findIndex(([k]) => k === 'settings');
-          NAV_ITEMS.splice(i < 0 ? NAV_ITEMS.length : i, 0, ['themes', 'palette', 'Thèmes et personnalisation']);
+        if (typeof NAV_ITEMS !== 'undefined') {
+          const existant = NAV_ITEMS.find(([k]) => k === 'themes');
+          if (existant) existant[2] = trThemesNom();
+          else { const i = NAV_ITEMS.findIndex(([k]) => k === 'settings'); NAV_ITEMS.splice(i < 0 ? NAV_ITEMS.length : i, 0, ['themes', 'palette', trThemesNom()]); }
         }
         if (typeof renderDashNav === 'function' && document.getElementById('dashNav')) renderDashNav();
         if (trThemesG.demandeUrl && typeof setDashSection === 'function' && document.getElementById('dashContent')) { trThemesG.demandeUrl = false; setDashSection('themes'); }
@@ -54,6 +55,9 @@ function trThemesModuleVisible() {
   return trThemesG.module === true;
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && trThemesG.module !== null) { trThemesG.module = null; trThemesModuleVisible(); } });
+
+// Nom de la rubrique choisi dans le Laboratoire (Paramètres avancés), utilisé partout côté gestionnaire.
+function trThemesNom() { return (trThemesG.donnees && trThemesG.donnees.nom_rubrique) || trThemesG.nom || 'Thèmes et personnalisation'; }
 
 /* ---------- styles (limités à la rubrique) ---------- */
 function trThStyles() {
@@ -70,6 +74,7 @@ function trThStyles() {
   .trth-filtres input,.trth-filtres select,.trth-champ input,.trth-champ select,.trth-select{border:1px solid var(--cream-line);border-radius:10px;padding:9px 11px;font-size:13px;min-height:40px;background:var(--surface);color:var(--ink);max-width:100%}
   .trth-filtres input{flex:1 1 200px}
   .trth-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+  .trth-rubrique{font-size:15px;margin:18px 0 10px}
   .trth-carte{background:var(--surface);border:1px solid var(--cream-line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
   .trth-carte .trth-couv{padding:10px;background:rgba(127,127,127,.10);cursor:pointer}
   .trth-corps{padding:12px 14px;display:flex;flex-direction:column;gap:8px;flex:1}
@@ -127,7 +132,8 @@ function trThRendre() {
   const d = trThemesG.donnees, nbAttente = (d.achats || []).filter(a => a.statut === 'en_attente').length;
   const onglets = [['catalogue', 'Boutique de thèmes'], ['actuel', 'Mon thème'], ['achats', `Mes achats${nbAttente ? ` (${nbAttente} en attente)` : ''}`]];
   const corps = trThemesG.vue === 'fiche' ? trThFiche() : trThemesG.vue === 'actuel' ? trThActuel() : trThemesG.vue === 'achats' ? trThAchats() : trThCatalogue();
-  root.innerHTML = `<div class="trth-intro"><div><h2>Thèmes et personnalisation</h2>
+  try { if (d.nom_rubrique) { trThemesG.nom = d.nom_rubrique; const it = typeof NAV_ITEMS !== 'undefined' && NAV_ITEMS.find(([k]) => k === 'themes'); if (it && it[2] !== d.nom_rubrique) { it[2] = d.nom_rubrique; if (typeof renderDashNav === 'function' && document.getElementById('dashNav')) renderDashNav(); } } } catch (e) {}
+  root.innerHTML = `<div class="trth-intro"><div><h2>${trThE(trThemesNom())}</h2>
       <p>Changez l’apparence de votre site public sans toucher à vos produits, vos prix, vos commandes ni vos clients. Votre formule actuelle : <strong>${trThE(TR_THEMES_FORMULES[d.formule_effective] || d.formule_effective || '—')}</strong>.</p></div>
       ${d.actuel ? `<span class="trth-etat ok">Thème appliqué : ${trThE(d.actuel.nom)} · v${trThE(d.actuel.version_numero)}</span>` : `<span class="trth-etat">Apparence classique</span>`}</div>
     <nav class="trth-tabs" aria-label="Thèmes">${onglets.map(([k, l]) => `<button type="button" class="trth-tab" aria-current="${trThemesG.vue === k || (k === 'catalogue' && trThemesG.vue === 'fiche') ? 'page' : 'false'}" onclick="trThAller('${k}')">${trThE(l)}</button>`).join('')}</nav>
@@ -165,14 +171,22 @@ function trThCatalogue() {
   const liste = tous.filter(t => (!q || (t.nom + ' ' + t.description).toLowerCase().includes(q)) && (!f.categorie || t.categorie === f.categorie)
     && (!f.acces || (t.commerce || {}).type_acces === f.acces || (f.acces === 'promo' && (t.commerce || {}).en_promo) || (f.acces === 'dispo' && (t.droit || {}).ok))
     && (!f.etiquette || (t.etiquettes || []).some(e => e.id === f.etiquette)));
-  const filtres = `<div class="trth-filtres" role="search">
+  const vit = typeof trThemeVitrineFusion === 'function' ? trThemeVitrineFusion(d.vitrine) : {filtres: true, sections: {}};
+  const filtres = vit.filtres === false ? '' : `<div class="trth-filtres" role="search">
     <input type="search" placeholder="Rechercher un thème" aria-label="Rechercher un thème" value="${trThE(f.q)}" oninput="trThemesG.filtre.q=this.value;trThRafraichirListe()">
     <select aria-label="Catégorie" onchange="trThemesG.filtre.categorie=this.value;trThRendre()"><option value="">Toutes les catégories</option>${cats.map(c => `<option ${c === f.categorie ? 'selected' : ''}>${trThE(c)}</option>`).join('')}</select>
     <select aria-label="Accès" onchange="trThemesG.filtre.acces=this.value;trThRendre()">${[['', 'Tous les accès'], ['dispo', 'Disponibles pour moi'], ['gratuit', 'Gratuits'], ['payant', 'Payants'], ['abonnement', 'Inclus dans une formule'], ['promo', 'En promotion']].map(([v, l]) => `<option value="${v}" ${v === f.acces ? 'selected' : ''}>${l}</option>`).join('')}</select>
     ${etis.length ? `<select aria-label="Étiquette" onchange="trThemesG.filtre.etiquette=this.value;trThRendre()"><option value="">Toutes les étiquettes</option>${etis.map(e => `<option value="${e.id}" ${e.id === f.etiquette ? 'selected' : ''}>${trThE(e.nom)}</option>`).join('')}</select>` : ''}
   </div>`;
   if (!tous.length) return filtres + '<div class="trth-encart trth-vide">Aucun thème n’est encore proposé. Les nouveaux thèmes apparaîtront ici dès que TerangaResto les mettra à disposition.</div>';
-  return filtres + `<div id="trThListe">${trThListeHtml(liste)}</div>`;
+  // Rubriques de la boutique (réglées dans Classement → Affichage), seulement sans filtre actif.
+  const sansFiltre = !q && !f.categorie && !f.acces && !f.etiquette, sec = vit.sections || {};
+  const rubriques = sansFiltre ? [['misEnAvant', 'À la une', t => t.mis_en_avant], ['nouveautes', 'Nouveautés', t => t.nouveaute], ['populaires', 'Populaires', t => t.populaire],
+    ['promotions', 'En promotion', t => (t.commerce || {}).en_promo], ['gratuits', 'Gratuits', t => (t.commerce || {}).type_acces === 'gratuit'], ['premium', 'Premium', t => (t.commerce || {}).type_acces === 'abonnement' || ((t.commerce || {}).formules_incluses || []).includes('pro')]]
+    .filter(([k]) => sec[k]).map(([, titre, test]) => [titre, tous.filter(test)]).filter(([, l]) => l.length) : [];
+  const collections = sansFiltre && sec.collections ? [...new Set(tous.flatMap(t => (t.commerce || {}).collections || []))].map(c => [c, tous.filter(t => ((t.commerce || {}).collections || []).includes(c))]) : [];
+  return filtres + rubriques.concat(collections).map(([titre, l]) => `<h3 class="trth-rubrique">${trThE(titre)}</h3>${trThListeHtml(l.slice(0, 8))}`).join('')
+    + (rubriques.length || collections.length ? '<h3 class="trth-rubrique">Tous les thèmes</h3>' : '') + `<div id="trThListe">${trThListeHtml(liste)}</div>`;
 }
 function trThRafraichirListe() {
   const el = document.getElementById('trThListe'); if (!el) return;
@@ -186,6 +200,16 @@ function trThCouverture(t) {
 }
 function trThListeHtml(liste) {
   if (!liste.length) return '<div class="trth-encart trth-vide">Aucun thème ne correspond à ces filtres.</div>';
+  const d = trThemesG.donnees || {};
+  if (typeof trThemeGrilleBoutique === 'function') {
+    // Affichage réglé dans le Laboratoire (Classement → Affichage) : colonnes, cartes, boutons, « Voir plus ».
+    const vit = trThemeVitrineFusion(d.vitrine), apercuOk = d.previsualisations_autorisees !== false;
+    if (!apercuOk) vit.bouton2.visible = false;
+    const app = window.innerWidth <= 640 ? 'm' : window.innerWidth <= 1024 ? 't' : 'd';
+    return trThemeGrilleBoutique(liste, vit, app, {responsive: true,
+      prix: t => { const c = t.commerce || {}; return c.type_acces === 'gratuit' ? 'Gratuit' : c.type_acces === 'abonnement' ? 'Inclus dans une formule' : trThPrix(c.prix_effectif); },
+      attrBouton: (t, role) => `onclick="trThOuvrir('${t.id}', ${role === 'secondaire' || (vit.bouton.action === 'apercu' && apercuOk) ? 'true' : 'false'})"`});
+  }
   return `<div class="trth-grille">${liste.map(t => `<article class="trth-carte">
     <div class="trth-couv" onclick="trThOuvrir('${t.id}')" role="button" tabindex="0" aria-label="Voir ${trThE(t.nom)}" onkeydown="if(event.key==='Enter')trThOuvrir('${t.id}')">${trThCouverture(t)}</div>
     <div class="trth-corps"><div class="trth-ligne">${trThEtiquettes(t.etiquettes)}${t.commerce && t.commerce.nouveaute ? '<span class="trth-eti" style="background:#19835c;color:#fff">Nouveau</span>' : ''}</div>
@@ -206,8 +230,8 @@ async function trThOuvrir(id, versApercu) {
   trThemesG.vue = 'fiche'; trThemesG.fiche = null; trThemesG.apercu.theme = id;
   trThRendre();
   try {
-    const f = await trThRpc('tr_theme_consulter', {p_restaurant: RESTAURANT.id, p_theme: id});
     const c = (trThemesG.donnees.themes || []).find(t => t.id === id) || {};
+    const f = trThemesG.donnees.consultations_autorisees === false ? c : await trThRpc('tr_theme_consulter', {p_restaurant: RESTAURANT.id, p_theme: id});
     trThemesG.fiche = Object.assign({}, c, f, {droit: f.droit});
     trThRendre();
     if (versApercu) setTimeout(() => document.getElementById('trThApercu')?.scrollIntoView({behavior: 'smooth', block: 'start'}), 50);
@@ -237,6 +261,7 @@ function trThFiche() {
   const autres = (trThemesG.donnees.themes || []).filter(x => x.id !== t.id).slice(0, 4);
   const c = t.commerce || {};
   return `<button class="trth-btn" onclick="trThAller('catalogue')" style="margin-bottom:12px">← Retour à la boutique</button>
+    ${t.presentation && Object.keys(t.presentation).length && typeof trThemeCarteApercu === 'function' ? `<div style="margin-bottom:14px">${trThemeCarteApercu(t, window.innerWidth <= 640 ? 'telephone' : 'ordinateur', {description: false})}</div>` : ''}
     <div class="trth-fiche"><div>${trThCouverture(t)}</div>
     <div class="trth-encart" style="margin:0"><div class="trth-ligne">${trThEtiquettes(t.etiquettes)}</div><h3 style="font-size:20px;margin:8px 0 4px">${trThE(t.nom)}</h3>
       <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 8px">${trThE(t.categorie || '')} · version ${trThE((t.version_publiee || {}).numero || '—')}</p>
@@ -246,8 +271,8 @@ function trThFiche() {
       ${c.type_acces !== 'gratuit' && (c.formules_incluses || []).length ? `<p style="font-size:12.5px;margin:0 0 6px">Inclus avec : ${c.formules_incluses.map(f => TR_THEMES_FORMULES[f] || f).join(', ')}.</p>` : ''}
       ${(c.formules_autorisees || []).length ? `<p style="font-size:12.5px;margin:0 0 6px">Proposé pour : ${c.formules_autorisees.map(f => TR_THEMES_FORMULES[f] || f).join(', ')}.</p>` : ''}
       ${!(t.droit || {}).ok && !(trThemesG.donnees.actuel && trThemesG.donnees.actuel.theme_id === t.id) ? `<p style="font-size:12.5px;margin:0 0 10px;color:#8a5a00">${trThE(TR_THEMES_RAISONS[(t.droit || {}).raison] || '')}</p>` : ''}
-      <div class="trth-actions"><button class="trth-btn" onclick="document.getElementById('trThApercu').scrollIntoView({behavior:'smooth'})">Prévisualiser</button>${trThBoutonsAction(t)}</div></div></div>
-    <div style="margin-top:14px">${trThApercuHtml()}</div>
+      <div class="trth-actions">${trThemesG.donnees.previsualisations_autorisees === false ? '' : `<button class="trth-btn" onclick="document.getElementById('trThApercu').scrollIntoView({behavior:'smooth'})">Prévisualiser</button>`}${trThBoutonsAction(t)}</div></div></div>
+    ${trThemesG.donnees.previsualisations_autorisees === false ? '' : `<div style="margin-top:14px">${trThApercuHtml()}</div>`}
     ${autres.length ? `<h3 style="font-size:15px;margin:18px 0 10px">Autres thèmes</h3>${trThListeHtml(autres)}` : ''}`;
 }
 

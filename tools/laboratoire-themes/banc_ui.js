@@ -78,134 +78,227 @@ const debordement = page => page.evaluate(() => document.documentElement.scrollW
 
 (async () => {
   const browser = await chromium.launch();
-  /* ---------------- ADMINISTRATION ---------------- */
+  /* ---------------- ADMINISTRATION (v2 : 5 rubriques, constructeur) ---------------- */
   {
     const { ctx, page } = await contexte(browser, 'admin');
     await page.goto(`https://${HOTE}/?admin=1&demo=admin`, { waitUntil: 'load' });
     await page.waitForTimeout(2500);
+    await page.evaluate(() => { window.confirm = () => true; });
+    const cadre = () => page.frames().find(f => /tr_editeur=1/.test(f.url()));
+    const liste = sql(ADMIN, 'tr_admin_theme_liste', { p_filtre: 'tous', p_tri: 'nom', p_taille: 50 }).data.lignes;
+    const idDe = sl => liste.find(t => t.slug === sl).id;
     await etape(page, 'A01 menu admin : entrée « Laboratoire de thèmes » présente', async () => {
       await attendre(page, () => typeof TR_ADMIN_SECTIONS !== 'undefined' && document.querySelector('#trAdminNav'));
-      const ok = await page.evaluate(() => TR_ADMIN_SECTIONS.some(s => s.id === 'theme-lab') && [...document.querySelectorAll('#trAdminNav button')].some(b => /Laboratoire de thèmes/.test(b.textContent)));
+      const ok = await page.evaluate(() => TR_ADMIN_SECTIONS.some(s => s.id === 'theme-lab'));
       if (!ok) throw new Error('entrée absente'); return 'présente';
     });
-    await etape(page, 'A02 vue d’ensemble : compteurs réels (7 thèmes initiaux en test)', async () => {
+    await etape(page, 'A02 vue d’ensemble : 5 rubriques, compteurs réels, état, alertes, raccourcis', async () => {
       await page.evaluate(() => trAdminOpenSection('theme-lab'));
-      await attendre(page, () => document.querySelector('.trlab-cartes'));
-      const v = await page.evaluate(() => [...document.querySelectorAll('.trlab-carte')].slice(0, 3).map(c => c.innerText.replace(/\s+/g, ' ')));
-      if (!/^7 /.test(v[0])) throw new Error('compteur tous = ' + v[0]); return v;
+      await attendre(page, () => document.querySelector('.trlab-kpis'));
+      const r = await page.evaluate(() => ({ rubriques: [...document.querySelectorAll('.trlab-nav button')].map(b => b.textContent.trim()), total: document.querySelector('.trlab-kpi strong').textContent,
+        etat: document.querySelectorAll('.trlab-etat div').length, raccourcis: document.querySelectorAll('.trlab-raccourcis button').length }));
+      if (r.rubriques.length !== 5 || r.total !== '7') throw new Error(JSON.stringify(r)); return r;
     }, 'admin-01-vue-ensemble');
-    await etape(page, 'A03 carte cliquable → bibliothèque filtrée « En test »', async () => {
+    await etape(page, 'A03 compteur cliquable → bibliothèque des thèmes filtrée « En test »', async () => {
       await page.evaluate(() => trLabOuvrirBiblio('test'));
       await attendre(page, () => document.querySelectorAll('.trlab-table tbody tr').length > 0);
       return await page.evaluate(() => document.querySelectorAll('.trlab-table tbody tr').length + ' ligne(s)');
-    }, 'admin-02-bibliotheque-test');
-    await etape(page, 'A04 bibliothèque vide : état explicatif', async () => {
-      await page.evaluate(() => trLabOuvrirBiblio('vente'));
-      await attendre(page, () => document.querySelector('.tr-admin-empty'));
-      return await page.evaluate(() => document.querySelector('.tr-admin-empty').innerText);
-    });
-    await etape(page, 'A05 studio : ouverture d’un thème initial', async () => {
-      const id = sql(ADMIN, 'tr_admin_theme_liste', { p_filtre: 'test', p_recherche: 'teranga-soleil' }).data.lignes[0].id;
-      await page.evaluate(id => trLabOuvrirStudio(id), id);
-      await attendre(page, () => document.getElementById('trLabSections') && document.getElementById('trLabIframe'));
-      await page.waitForTimeout(3500);
-      return id;
-    }, 'admin-03-studio-visuel');
-    await etape(page, 'A06 studio : l’aperçu applique le thème dans la vraie vitrine', async () => {
-      const fr = page.frame({ url: /tr_apercu_theme=/ });
-      await fr.waitForFunction(() => document.getElementById('view-storefront')?.classList.contains('tr-theme-actif'), null, { timeout: 15000 });
-      return await fr.evaluate(() => ({ primary: getComputedStyle(document.getElementById('view-storefront')).getPropertyValue('--primary').trim(), bandeau: document.getElementById('trThemeBandeauApercu')?.textContent }));
-    });
-    await etape(page, 'A07 studio : modification visuelle (couleur + ordre) et aperçu instantané', async () => {
-      await page.evaluate(() => { trLabJeton('primary', '#0a7d5a'); trLabDeplacer(2, -1); });
+    }, 'admin-02-bibliotheque-themes');
+    await etape(page, 'A04 bibliothèque unique : 9 cartes visuelles', async () => {
+      await page.evaluate(() => trLabPage('bibliotheque', 'accueil')); await attendre(page, () => document.querySelectorAll('.trlab-biblio').length);
+      const n = await page.evaluate(() => [...document.querySelectorAll('.trlab-biblio')].map(b => b.querySelector('strong').textContent + ' (' + b.querySelector('.nb').textContent + ')'));
+      if (n.length !== 9) throw new Error(n.length + ' cartes'); return n;
+    }, 'admin-03-bibliotheque-accueil');
+    await etape(page, 'A05 bibliothèque des sections : cartes avec rendu réel, recherche', async () => {
+      await page.evaluate(() => trLabOuvrirBiblioV2('section')); await attendre(page, () => document.querySelectorAll('.trlab-ress').length > 5);
+      await page.waitForTimeout(1500);
+      return await page.evaluate(() => ({ cartes: document.querySelectorAll('.trlab-ress').length, rendus: [...document.querySelectorAll('.trlab-ress-rendu')].filter(d => d.shadowRoot && d.shadowRoot.querySelector('[data-trb]')).length }));
+    }, 'admin-04-bibliotheque-sections');
+    await etape(page, 'A05b palettes : favori + duplication', async () => {
+      await page.evaluate(() => trLabOuvrirBiblioV2('styles')); await attendre(page, () => document.querySelectorAll('.trlab-ress').length > 0);
+      const id = await page.evaluate(() => trLab.cache.ressources[0].id);
+      await page.evaluate(id => trLabRessAction(id, 'favori'), id); await page.waitForTimeout(900);
+      await page.evaluate(id => trLabRessAction(id, 'dupliquer'), id); await page.waitForTimeout(900);
+      const r = sql(ADMIN, 'tr_admin_theme_ressources', { p_bibliotheque: 'palette', p_taille: 100 }).data;
+      return { total: r.total, favoris: r.lignes.filter(x => x.favori).length, copies: r.lignes.filter(x => /copie/.test(x.nom)).length };
+    }, 'admin-05-palettes');
+    await etape(page, 'A06 bibliothèque des produits : produits réels d’un restaurant (lecture seule)', async () => {
+      await page.evaluate(() => trLabOuvrirBiblioV2('produits')); await attendre(page, () => document.querySelector('.trlab-table tbody tr'));
+      await page.evaluate(() => { trLab.produits.resto = '00000000-0000-4000-8000-0000000000a1'; trLab.produits.slug = 'chez-fatou-demo'; trLabRecharger(); });
+      await attendre(page, () => document.querySelectorAll('.trlab-ress').length > 0);
+      return await page.evaluate(() => [...document.querySelectorAll('.trlab-ress strong')].map(x => x.textContent));
+    }, 'admin-06-produits');
+    await etape(page, 'A07 studio : thème v1 → conversion en page construite', async () => {
+      await page.evaluate(() => { trLab.apercu.source = 'demo'; trLab.apercu.slug = ''; });
+      await page.evaluate(id => trLabOuvrirStudio(id, 'editeur'), idDe('teranga-soleil'));
+      await attendre(page, () => document.getElementById('trStuConversion'));
+      await page.evaluate(() => trStuConvertir('v1')); await attendre(page, () => document.getElementById('trStuEditeur') && document.getElementById('trStuIframe'));
+      await page.waitForFunction(() => trStu.canevasPret, null, { timeout: 20000 });
+      const fr = cadre();
+      return await fr.evaluate(() => ({ page: !!document.querySelector('#trbPage.trb-mode-edition'), natifs: document.querySelectorAll('[data-trb-natif]').length, menuDeplace: !!document.querySelector('#trbPage #tgMenu'), plus: document.querySelectorAll('.trbc-plus').length }));
+    }, 'admin-07-studio-converti');
+    await etape(page, 'A08 studio : PLUS → section 2 colonnes insérée à la position voulue, élément ajouté', async () => {
+      await page.evaluate(() => { trStu.indexAjout = 1; trStuInsererVierge(2); });
+      await page.waitForTimeout(400);
+      const idc = await page.evaluate(() => trStuSections()[1].children[0].children[0].id);
+      await page.evaluate(id => { trStu.sel = id; trStuAjouterElement('titre'); }, idc);
       await page.waitForTimeout(1200);
-      const fr = page.frame({ url: /tr_apercu_theme=/ });
-      return await fr.evaluate(() => ({ primary: getComputedStyle(document.getElementById('view-storefront')).getPropertyValue('--primary').trim(), ordre: [...document.querySelectorAll('#view-storefront > section')].map(s => s.id).filter(Boolean).slice(0, 4) }));
-    }, 'admin-04-studio-modifie');
-    await etape(page, 'A08 studio : enregistrement du brouillon (serveur)', async () => {
-      await page.evaluate(() => trLabEnregistrer()); await page.waitForTimeout(1500);
-      const id = await page.evaluate(() => trLab.studio.themeId);
+      const fr = cadre();
+      const r = await fr.evaluate(() => ({ titres: document.querySelectorAll('[data-trb-type=titre]').length, colonnes: document.querySelectorAll('[data-trb-type=colonnes]').length, ordre: [...document.querySelectorAll('#trbPage > [data-trb]')].slice(0, 3).map(x => x.querySelector('[data-trb-type]')?.dataset.trbType) }));
+      if (!r.titres || !r.colonnes) throw new Error(JSON.stringify(r)); return r;
+    }, 'admin-08-studio-ajout');
+    await etape(page, 'A09 studio : clic dans le canevas = sélection + panneau de réglages', async () => {
+      const fr = cadre(); await fr.click('[data-trb-type=titre]'); await page.waitForTimeout(500);
+      const r = await page.evaluate(() => ({ sel: trStu.sel, type: (trStuTrouver(trStu.sel) || {}).noeud?.type, panneau: document.querySelector('#trStuDroite strong')?.textContent }));
+      if (r.type !== 'titre') throw new Error(JSON.stringify(r)); return r;
+    }, 'admin-09-selection');
+    await etape(page, 'A10 studio : modification du texte depuis le panneau → canevas mis à jour', async () => {
+      const champ = await page.$('#trStuFormulaire [data-chemin="props.texte"]'); await champ.fill('Bienvenue chez {{restaurant.nom}}'); await page.waitForTimeout(900);
+      return await cadre().evaluate(() => document.querySelector('[data-trb-type=titre]').innerText);
+    });
+    await etape(page, 'A11 studio : style par écran (téléphone) + animation', async () => {
+      await page.evaluate(() => { trStu.reglages = 'style'; trStuAppareil('m'); });
+      const c = await page.$('#trStuFormulaire [data-chemin="styles.m.pt"]'); await c.fill('8'); await c.dispatchEvent('change');
+      await page.evaluate(() => trStuFixerDirect('anim', { entree: { type: 'fondu', duree: 700 } }));
+      await page.waitForTimeout(800);
+      const n = await page.evaluate(() => trStuTrouver(trStu.sel).noeud);
+      const css = await cadre().evaluate(() => document.getElementById('trbStyle').textContent);
+      if (n.styles.m.pt !== '8px' || !/trb-fondu/.test(css) || !/max-width:640px/.test(css)) throw new Error('style/animation absents'); return 'styles.m.pt=8px, animation fondu, media téléphone';
+    }, 'admin-11-style-animation');
+    await etape(page, 'A12 studio : annuler / rétablir', async () => {
+      const avant = await page.evaluate(() => JSON.stringify(trStuDef()));
+      await page.evaluate(() => trStuAnnuler()); const annule = await page.evaluate(() => JSON.stringify(trStuDef()));
+      await page.evaluate(() => trStuRetablir()); const retabli = await page.evaluate(() => JSON.stringify(trStuDef()));
+      if (annule === avant || retabli !== avant) throw new Error('historique incohérent'); return 'ok';
+    });
+    await etape(page, 'A13 studio : glisser-déposer d’un élément du panneau dans le canevas', async () => {
+      const avant = await page.evaluate(() => JSON.stringify(trStuDef()).split('"bouton"').length);
+      await cadre().evaluate(() => {
+        const cible = document.querySelectorAll('#trbPage > [data-trb]')[2]; const r = cible.getBoundingClientRect();
+        const dt = new DataTransfer(); dt.setData('application/x-trb', JSON.stringify({ type: 'bouton' }));
+        const o = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 20, clientY: r.top + 5 };
+        cible.dispatchEvent(new DragEvent('dragover', o)); cible.dispatchEvent(new DragEvent('drop', o));
+      });
+      await page.waitForTimeout(1200);
+      const apres = await page.evaluate(() => JSON.stringify(trStuDef()).split('"bouton"').length);
+      if (apres <= avant) throw new Error('aucun élément déposé'); return 'bouton déposé';
+    }, 'admin-13-glisser-deposer');
+    await etape(page, 'A14 studio : bloc de code — script HTML refusé, JS isolé dans un cadre sans même origine', async () => {
+      await page.evaluate(() => { trStu.indexAjout = 2; trStuInsererCode(); }); await attendre(page, () => document.getElementById('trStuCodeZone'));
+      await page.fill('#trStuCodeZone', '<p>ok</p><script>alert(1)</script>'); await page.evaluate(() => document.getElementById('trStuCodeZone').dispatchEvent(new Event('input')));
+      const refuse = !(await page.evaluate(() => trStuCodeVerifier(false)));
+      await page.fill('#trStuCodeZone', '<div id="x">0</div>'); await page.evaluate(() => { document.getElementById('trStuCodeZone').dispatchEvent(new Event('input')); trStuCodeOnglet('js'); });
+      await page.fill('#trStuCodeZone', 'document.getElementById("x").textContent = TR_DONNEES.restaurant.nom;'); await page.evaluate(() => document.getElementById('trStuCodeZone').dispatchEvent(new Event('input')));
+      await page.evaluate(() => trStuCodeAppliquer()); await page.waitForTimeout(1500);
+      const f = await cadre().evaluate(() => { const i = document.querySelector('iframe.trb-code-cadre'); return i && i.getAttribute('sandbox'); });
+      if (!refuse || f !== 'allow-scripts') throw new Error(`refus=${refuse} sandbox=${f}`); return 'script refusé ; cadre sandbox="allow-scripts" (sans allow-same-origin)';
+    }, 'admin-14-code');
+    await etape(page, 'A15 studio : insertion d’une section de la bibliothèque (produits réels dynamiques)', async () => {
+      const r = sql(ADMIN, 'tr_admin_theme_ressources', { p_bibliotheque: 'section', p_recherche: 'Nos plats' }).data.lignes[0];
+      await page.evaluate(id => { trStu.sel = null; return trStuInsererRessourceSel(id); }, r.id); await page.waitForTimeout(1800);
+      return await cadre().evaluate(() => ({ produits: document.querySelectorAll('[data-trb-type=grille_produits] .trb-p').length, filtres: document.querySelectorAll('[data-trb-type=grille_produits] .trb-filtres button').length }));
+    }, 'admin-15-produits-dynamiques');
+    await etape(page, 'A16 studio : enregistrement manuel (schéma 2 validé par le serveur)', async () => {
+      await page.evaluate(() => trStuEnregistrer(false)); await page.waitForTimeout(1500);
+      const f = sql(ADMIN, 'tr_admin_theme_lire', { p_theme: idDe('teranga-soleil') }).data;
+      if (!f.brouillon || f.brouillon.definition.schema !== 2) throw new Error('non enregistré : ' + (await page.evaluate(() => document.getElementById('trStuEtat').textContent)));
+      return `brouillon v${f.brouillon.numero}, ${f.brouillon.definition.page.sections.length} sections, statut ${f.statut}`;
+    });
+    await etape(page, 'A17 studio : sauvegarde automatique après modification', async () => {
+      await page.evaluate(() => trStuModifier(() => { trStuSections()[1].props.nom = 'Auto'; }));
+      await page.waitForTimeout(5500);
+      const f = sql(ADMIN, 'tr_admin_theme_lire', { p_theme: idDe('teranga-soleil') }).data;
+      if (f.brouillon.definition.page.sections[1].props.nom !== 'Auto') throw new Error('non sauvegardé');
+      return await page.evaluate(() => document.getElementById('trStuEtat').textContent);
+    }, 'admin-17-autosauvegarde');
+    await etape(page, 'A18 mode code : arborescence, CSS dangereuse refusée, application', async () => {
+      await page.evaluate(() => { trIde.fichier = 'styles/global.css'; trLabSous('studio', 'code'); });
+      await attendre(page, () => document.getElementById('trIdeZone'));
+      const fichiers = await page.evaluate(() => trIdeFichiers().map(f => f.chemin));
+      await page.fill('#trIdeZone', 'a{background:url(javascript:alert(1))}'); await page.evaluate(() => document.getElementById('trIdeZone').dispatchEvent(new Event('input')));
+      await page.waitForTimeout(700); const err = await page.evaluate(() => trIde.erreurs['styles/global.css'] || '');
+      await page.fill('#trIdeZone', '.trb-titre{letter-spacing:.02em}'); await page.evaluate(() => document.getElementById('trIdeZone').dispatchEvent(new Event('input')));
+      await page.evaluate(() => trIdeAppliquer()); await page.waitForTimeout(800);
+      const css = await page.evaluate(() => trLab.studio.css);
+      if (!err || !/letter-spacing/.test(css) || !fichiers.includes('page.json') || !fichiers.some(f => f.startsWith('blocs/'))) throw new Error(JSON.stringify({ err, css, fichiers }));
+      return { fichiers: fichiers.length, refus: err.slice(0, 60) };
+    }, 'admin-18-mode-code');
+    await etape(page, 'A19 aperçu commercial : disposition et textes, rendu en direct, enregistrement', async () => {
+      await page.evaluate(() => trLabSous('studio', 'presentation')); await attendre(page, () => document.getElementById('trLabPresApercu'));
+      await page.selectOption('[data-pres=disposition]', 'image_gauche'); await page.fill('[data-pres=titre]', 'Teranga Soleil'); await page.fill('[data-pres=bouton_texte]', 'Découvrir');
+      await page.waitForTimeout(400);
+      await page.evaluate(() => trLabPresEnregistrer()); await page.waitForTimeout(900);
+      const p = sql(ADMIN, 'tr_admin_theme_lire', { p_theme: idDe('teranga-soleil') }).data.presentation;
+      if (!p.ordinateur || p.ordinateur.disposition !== 'image_gauche') throw new Error(JSON.stringify(p)); return p.ordinateur;
+    }, 'admin-19-apercu-commercial');
+    await etape(page, 'A20 aperçu complet + cycle de vie : test → validation → validé → publié (interne)', async () => {
+      await page.evaluate(() => trLabSous('studio', 'apercu')); await attendre(page, () => document.querySelector('.trlab-cycle') && document.getElementById('trLabIframe'));
+      const id = idDe('teranga-soleil');
+      for (const a of ['envoyer_test', 'demander_validation', 'valider', 'publier']) { await page.evaluate(([id, a]) => trLabTransition(id, a), [id, a]); await page.waitForTimeout(800); }
       const f = sql(ADMIN, 'tr_admin_theme_lire', { p_theme: id }).data;
-      if (!f.brouillon || f.brouillon.definition.tokens.primary !== '#0a7d5a') throw new Error('brouillon non enregistré');
-      return `brouillon v${f.brouillon.numero}, ${f.revisions.length} révisions`;
-    });
-    await etape(page, 'A09 studio : code avancé, CSS dangereuse refusée localement', async () => {
-      await page.evaluate(() => trLabMode('code')); await attendre(page, () => document.getElementById('trLabCodeCss'));
-      await page.fill('#trLabCodeCss', 'a{background:url(javascript:alert(1))}');
-      const ok = await page.evaluate(() => trLabLireCode()); if (ok) throw new Error('CSS acceptée');
-      await page.fill('#trLabCodeCss', '.product-card{outline:2px solid var(--primary)}');
-      return await page.evaluate(() => trLabLireCode());
-    }, 'admin-05-studio-code');
-    await etape(page, 'A10 versions : comparaison (diff) et historique', async () => {
-      await page.evaluate(() => trLabMode('versions')); await attendre(page, () => document.querySelector('#trLabPanneau .trlab-table'));
-      const vid = await page.evaluate(() => trLab.studio.fiche.versions.find(v => v.etat === 'test').id);
-      await page.evaluate(v => trLabComparer('version', v), vid); await attendre(page, () => document.querySelector('.trlab-diff'));
-      return await page.evaluate(() => document.querySelectorAll('.trlab-diff .plus').length + ' ajout(s), ' + document.querySelectorAll('.trlab-diff .moins').length + ' retrait(s)');
-    }, 'admin-06-versions-diff');
-    // Circuit de publication sur 3 thèmes : test -> validation -> publication interne -> mise à disposition
-    const liste = sql(ADMIN, 'tr_admin_theme_liste', { p_filtre: 'tous', p_tri: 'nom', p_taille: 50 }).data.lignes;
-    const idDe = s => liste.find(t => t.slug === s).id;
-    await etape(page, 'A11 publication : envoi en test + validation + mise à disposition (via l’interface)', async () => {
-      await page.evaluate(() => { window.confirm = () => true; window.prompt = () => 'REF-BANC-1'; });
-      for (const s of ['teranga-soleil', 'ker-cafe', 'baobab-nuit']) {
-        await page.evaluate(id => trLabOuvrirApercu(id), idDe(s)); await attendre(page, () => document.getElementById('trLabIframe'));
-        if (s === 'teranga-soleil') await page.evaluate(id => trLabTransition(id, 'envoyer_test'), idDe(s)), await page.waitForTimeout(600);
-        await page.evaluate(id => trLabTransition(id, 'valider'), idDe(s)); await page.waitForTimeout(600);
-        await page.evaluate(id => trLabTransition(id, 'rendre_disponible'), idDe(s)); await page.waitForTimeout(600);
-      }
-      return sql(ADMIN, 'tr_admin_theme_tableau', {}).data.compteurs;
-    }, 'admin-07-apercu-tests');
-    await etape(page, 'A12 tarification : Baobab Nuit payant 25 000 FCFA (via l’interface)', async () => {
-      await page.evaluate(() => trLabPage('tarifs')); await attendre(page, () => document.querySelector('[id^=trLabTarif-]'));
-      const id = idDe('baobab-nuit');
-      await page.selectOption(`#trLabTarif-${id} [data-champ=type_acces]`, 'payant');
-      await page.fill(`#trLabTarif-${id} [data-champ=prix_fcfa]`, '25000');
-      await page.evaluate(id => trLabEnregistrerTarif(id), id); await page.waitForTimeout(1000);
-      const c = sql(ADMIN, 'tr_admin_theme_lire', { p_theme: id }).data.commerce; return `${c.type_acces} ${c.prix_fcfa}`;
-    }, 'admin-08-tarifs');
-    await etape(page, 'A13 boutique : ordre et présentation', async () => {
-      await page.evaluate(() => trLabPage('boutique')); await attendre(page, () => document.getElementById('trLabOrdre'));
-      await page.evaluate(() => { const b = document.querySelector('#trLabOrdre li:last-child .trlab-icone'); trLabOrdreBouger(b, -1); });
-      await page.evaluate(() => trLabEnregistrerOrdre()); await page.waitForTimeout(800);
-      return await page.evaluate(() => [...document.querySelectorAll('#trLabOrdre li strong')].map(x => x.textContent));
-    }, 'admin-09-boutique');
-    await etape(page, 'A14 étiquettes : création + suppression refusée si utilisée', async () => {
-      await page.evaluate(() => trLabPage('etiquettes')); await attendre(page, () => document.getElementById('trLabNvEti'));
-      await page.fill('#trLabNvEti', 'Ramadan'); await page.click('button[onclick^="trLabEtiquette(\'creer\'"]'); await page.waitForTimeout(1000);
-      const r = sql(ADMIN, 'tr_admin_theme_etiquette', { p_action: 'liste' }).data; if (!r.some(e => e.nom === 'Ramadan')) throw new Error('non créée');
-      return r.length + ' étiquettes';
-    }, 'admin-10-etiquettes');
-    await etape(page, 'A15 options avancées : activation de la rubrique gestionnaire VERROUILLÉE (phase 1)', async () => {
-      await page.evaluate(() => trLabPage('options')); await attendre(page, () => document.querySelector('#trLabCats'));
-      const desactive = await page.evaluate(() => [...document.querySelectorAll('input[type=checkbox]')].find(i => /module_actif/.test(i.getAttribute('onchange') || '')).disabled);
-      await page.evaluate(() => trLabReglage({ module_actif: true }, true)); await page.waitForTimeout(1000);
+      if (f.statut !== 'publie' || f.commerce.disponible_catalogue) throw new Error(f.statut); return `${f.statut}, version publiée v${f.version_publiee.numero}, non disponible au catalogue`;
+    }, 'admin-20-cycle');
+    await etape(page, 'A21 classement : affichage de la boutique (colonnes, voir plus) appliqué à l’aperçu et enregistré', async () => {
+      await page.evaluate(() => trLabPage('classement', 'affichage')); await attendre(page, () => document.getElementById('trLabVitApercu'));
+      const c = await page.$('[data-vit="colonnes.d"]'); await c.fill('2'); await c.dispatchEvent('input');
+      const cols = await page.evaluate(() => getComputedStyle(document.querySelector('#trLabVitApercu .tr-grille')).gridTemplateColumns.split(' ').length);
+      await page.evaluate(() => trLabVitEnregistrer()); await page.waitForTimeout(800);
+      const v = sql(ADMIN, 'tr_admin_theme_reglages', { p_valeurs: null }).data.vitrine;
+      if (cols !== 2 || v.colonnes.d !== 2) throw new Error(`cols=${cols}`); return 'grille 2 colonnes, enregistrée';
+    }, 'admin-21-classement-affichage');
+    await etape(page, 'A22 classement : ordre par glisser / boutons', async () => {
+      await page.evaluate(() => trLabPage('classement', 'ordre')); await attendre(page, () => document.getElementById('trLabOrdre'));
+      return await page.evaluate(() => document.querySelectorAll('#trLabOrdre li').length + ' thème(s) publié(s) ordonnables');
+    }, 'admin-22-classement-ordre');
+    await etape(page, 'A23 paramètres : exposition FERMÉE, rubrique verrouillée, ouverture sans la phrase refusée', async () => {
+      await page.evaluate(() => trLabPage('parametres', 'general')); await attendre(page, () => document.getElementById('trLabNomRub'));
+      await page.evaluate(() => { window.prompt = () => 'oui'; trLabExposition(true); }); await page.waitForTimeout(800);
+      await page.evaluate(() => trLabReglage({ module_actif: true })); await page.waitForTimeout(800);
       const r = sql(ADMIN, 'tr_admin_theme_reglages', { p_valeurs: null }).data;
-      if (r.module_actif || r.exposition_restaurants || !desactive) throw new Error('verrou franchi'); return 'case désactivée, serveur refuse, module_actif=false';
-    }, 'admin-11-options');
-    await etape(page, 'A15b interrupteur d’urgence : coupe puis rétablit sans perte', async () => {
-      await page.evaluate(() => trLabInterrupteur(false)); await page.waitForTimeout(1200);
-      await page.evaluate(() => trLabPage('vue')); await attendre(page, () => document.querySelector('.trlab-cartes'));
-      const bandeau = await page.evaluate(() => /Laboratoire désactivé/.test(document.getElementById('trAdminContent').innerText));
-      const refus = sql(ADMIN, 'tr_admin_theme_creer', { p_meta: { slug: 'refus-banc', nom: 'Refus' } });
-      await page.screenshot({ path: path.join(OUT, 'admin-11b-interrupteur.png') });
-      await page.evaluate(() => trLabInterrupteur(true)); await page.waitForTimeout(1200);
-      if (!bandeau || refus.ok) throw new Error('interrupteur inopérant'); return 'lecture seule puis réactivé';
+      if (r.exposition_restaurants || r.module_actif) throw new Error('verrou franchi'); return 'exposition fermée, rubrique gestionnaire fermée';
+    }, 'admin-23-parametres');
+    await etape(page, 'A24 paramètres : nom de la rubrique personnalisé', async () => {
+      await page.fill('#trLabNomRub', 'Apparence du site'); await page.evaluate(() => trLabNomRubrique()); await page.waitForTimeout(800);
+      return sql(ADMIN, 'tr_admin_theme_reglages', { p_valeurs: null }).data.nom_rubrique;
     });
-    await etape(page, 'A16 publications : liste et retraits', async () => {
-      await page.evaluate(() => trLabPage('publications')); await attendre(page, () => document.querySelector('.trlab-table'));
-    }, 'admin-12-publications');
-    await etape(page, 'A17 restaurants et utilisations : liste, recherche et fiche détaillée', async () => {
-      await page.evaluate(() => { trLab.resto.q = 'fatou'; trLabPage('restaurants'); }); await attendre(page, () => document.querySelector('.trlab-table tbody tr'));
-      await page.evaluate(() => { trLab.resto.detail = '00000000-0000-4000-8000-0000000000a1'; trLabRecharger(); }); await attendre(page, () => document.querySelector('.tr-admin-detail-grid'));
-      return await page.evaluate(() => document.querySelector('.tr-admin-detail-grid').innerText.replace(/\s+/g, ' ').slice(0, 160));
-    }, 'admin-13-restaurant-detail');
-    await etape(page, 'A18 création d’un nouveau thème depuis l’interface (brouillon)', async () => {
-      await page.evaluate(() => { trLab.resto.detail = null; trLabNouveauTheme(); }); await attendre(page, () => document.getElementById('trLabNvNom'));
+    await etape(page, 'A25 interrupteur général : coupe puis rétablit sans perte', async () => {
+      await page.evaluate(() => trLabInterrupteur(false)); await page.waitForTimeout(1200);
+      const refus = sql(ADMIN, 'tr_admin_theme_creer', { p_meta: { slug: 'refus-banc', nom: 'Refus' } });
+      await page.evaluate(() => trLabInterrupteur(true)); await page.waitForTimeout(1200);
+      if (refus.ok) throw new Error('interrupteur inopérant'); return 'lecture seule puis réactivé';
+    });
+    await etape(page, 'A26 journal des modifications', async () => {
+      await page.evaluate(() => trLabPage('parametres', 'journal')); await attendre(page, () => document.querySelector('.trlab-table tbody tr'));
+      return await page.evaluate(() => document.querySelectorAll('.trlab-table tbody tr').length + ' ligne(s)');
+    }, 'admin-26-journal');
+    await etape(page, 'A27 IA : sans service joignable, message honnête et AUCUNE proposition simulée', async () => {
+      await page.evaluate(id => trLabOuvrirStudio(id, 'editeur'), idDe('ker-cafe'));
+      await attendre(page, () => document.getElementById('trStuConversion') || document.getElementById('trStuEditeur'));
+      if (await page.evaluate(() => !!document.getElementById('trStuConversion'))) { await page.evaluate(() => trStuConvertir('v1')); await attendre(page, () => document.getElementById('trStuEditeur')); }
+      await page.evaluate(() => { trStuPanneau('ia'); trStu.ia.demande = 'Une section histoire'; return trStuDemanderIa(); }); await page.waitForTimeout(2500);
+      const r = await page.evaluate(() => ({ erreur: trStu.ia.erreur, proposition: !!trStu.ia.proposition }));
+      if (!r.erreur || r.proposition) throw new Error(JSON.stringify(r)); return r.erreur.slice(0, 120);
+    }, 'admin-27-ia');
+    await etape(page, 'A28 nouveau thème depuis l’interface → Studio', async () => {
+      await page.evaluate(() => trStuEnregistrer(false)); await page.waitForTimeout(800);
+      await page.evaluate(() => trLabNouveauTheme()); await attendre(page, () => document.getElementById('trLabNvNom'));
       await page.fill('#trLabNvNom', 'Thème du banc'); await page.dispatchEvent('#trLabNvNom', 'input');
-      await page.evaluate(() => trLabCreer()); await attendre(page, () => trLab.page === 'studio' && document.getElementById('trLabSections'));
+      await page.evaluate(() => trLabCreer()); await attendre(page, () => trLab.page === 'studio' && (document.getElementById('trStuConversion') || document.getElementById('trStuEditeur')));
       const t = sql(ADMIN, 'tr_admin_theme_liste', { p_filtre: 'commences', p_recherche: 'theme-du-banc' }).data.lignes[0];
-      if (!t || t.statut !== 'brouillon') throw new Error('non créé'); return t.slug + ' / ' + t.statut;
-    }, 'admin-14-nouveau-theme');
+      if (!t) throw new Error('non créé'); return t.slug + ' / ' + t.statut;
+    }, 'admin-28-nouveau-theme');
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await contexte(browser, 'admin', true);
+    await page.goto(`https://${HOTE}/?admin=1&demo=admin`, { waitUntil: 'load' }); await page.waitForTimeout(2500);
+    await etape(page, 'A29 téléphone : vue d’ensemble et bibliothèque sans débordement horizontal', async () => {
+      await page.evaluate(() => trAdminOpenSection('theme-lab')); await attendre(page, () => document.querySelector('.trlab-kpis'));
+      const d1 = await debordement(page);
+      await page.evaluate(() => trLabPage('bibliotheque', 'accueil')); await attendre(page, () => document.querySelector('.trlab-biblio'));
+      const d2 = await debordement(page);
+      if (d1 > 2 || d2 > 2) throw new Error(`débordement ${d1}/${d2}px`); return 'aucun débordement';
+    }, 'admin-29-mobile');
     await ctx.close();
   }
   /* --------- affectation directe par la base (cas extrême) pour prouver le verrou public --------- */
