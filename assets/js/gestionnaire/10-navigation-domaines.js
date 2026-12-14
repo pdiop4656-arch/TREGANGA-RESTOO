@@ -494,6 +494,7 @@ function renderDashSection(key){
     accounting: dashAccounting, categories: dashCategories, variants: dashVariants,
     payments: dashPayments, customers: dashCustomers, qrcode: dashQrcode,
     staff: dashStaff, library: dashLibrary, settings: dashSettings, abonnement: dashAbonnement,
+    themes: (typeof dashThemes === 'function' ? dashThemes : dashOverview),
   };
   const bodyHtml = (renderers[key]||dashOverview)();
   const setupHtml = restaurantSetupChecklistHtml();

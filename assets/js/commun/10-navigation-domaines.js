@@ -15,6 +15,7 @@ const NAV_ITEMS = [
   ['customers','users','Clients'],
   ['qrcode','qrcode','QR Code'],
   ['staff','userGroup','Personnel'],
+  ['themes','palette','Thèmes et personnalisation'], // visible seulement si l'administration active le module (vérifié par le serveur)
   ['settings','settings','Paramètres'],
 ];
 

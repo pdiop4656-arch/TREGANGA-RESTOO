@@ -971,6 +971,7 @@ const TR_ADMIN_SECTIONS = [
   {id:'campaigns', label:'Mail collectif', icon:'send', title:'Mail collectif', subtitle:'Préparation, sélection, contrôle de quota et suivi des campagnes Gmail.'},
   {id:'reports', label:'Rapports et statistiques', icon:'chart', title:'Rapports et statistiques', subtitle:'Synthèse structurée des indicateurs réellement disponibles.'},
   {id:'settings', label:'Sécurité et paramètres', icon:'shield-cog', title:'Sécurité et paramètres', subtitle:'Contrôles d’accès, connexion Gmail, journal administratif et personnalisation des modèles.'},
+  {id:'theme-lab', label:'Laboratoire de thèmes', icon:'palette', title:'Laboratoire de thèmes', subtitle:'Création, tests, publication, boutique et suivi des thèmes des sites restaurants. Chaque action est vérifiée et journalisée par la base de données.'},
   {id:'advanced', label:'Paramètres avancés', icon:'sliders', title:'Paramètres avancés', subtitle:'Centre de contrôle de la plateforme : canaux, fonctionnalités, modèles d’e-mail, restaurants, assistance, journal et diagnostics. Chaque action est vérifiée et appliquée par la base de données.'},
   {id:'system-health', label:'Santé du système', icon:'heart-pulse', title:'Santé du système', subtitle:'Contrôles techniques ponctuels, sources mesurées et incidents; les services non vérifiés restent explicitement inconnus.'}
 ];
@@ -1003,7 +1004,8 @@ function trAdminIcon(name){
     chart:'<path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 6-7"/><path d="M17 6h3v3"/>',
     'shield-cog':'<path d="M12 3 20 6v5c0 5-3.2 8.2-8 10-4.8-1.8-8-5-8-10V6z"/><path d="m9.5 12 1.7 1.7 3.5-3.8"/>',
     sliders:'<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
-    'heart-pulse':'<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/><path d="M3.5 12h4l2-3.5 3.1 7 2.2-4h5.7"/>'
+    'heart-pulse':'<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/><path d="M3.5 12h4l2-3.5 3.1 7 2.2-4h5.7"/>',
+    palette:'<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.8 1.7-1.6 0-.9-.7-1.3-.7-2.2 0-.9.7-1.6 1.6-1.6H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3Z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/>'
   };
   return `<svg class="tr-admin-svg-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${shapes[name]||shapes.dashboard}</svg>`;
 }
@@ -1062,7 +1064,9 @@ async function restoreSession(){
     // Ce chemin public passe avant toute session déjà présente.
     const restoSlug = restaurantSlugFromLocation();
     const publicQrPreload = restoSlug
-      ? preloadRestaurantPublicBySlug(restoSlug)
+      ? ((typeof trThemeDemoDemande === 'function' && trThemeDemoDemande(restoSlug))
+          ? Promise.resolve(trThemeDemoPrecharge())   // prévisualisation de thème avec données fictives
+          : preloadRestaurantPublicBySlug(restoSlug))
       : null;
 
     if(restoSlug){
