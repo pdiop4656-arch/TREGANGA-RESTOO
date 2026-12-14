@@ -1,4 +1,4 @@
--- TerangaResto — Laboratoire de thèmes : THÈMES INITIAUX (PRÉPARÉ, NON APPLIQUÉ).
+-- TerangaResto — Laboratoire de thèmes : THÈMES INITIAUX (APPLIQUÉ EN PRODUCTION le 2026-12-14 par les migrations Supabase laboratoire_themes_1 à 6).
 -- À appliquer APRÈS 20261214_laboratoire_themes.sql. Idempotent (aucun doublon si relancé).
 --
 -- Sept thèmes ORIGINAUX, conçus pour TerangaResto à partir des pratiques relevées dans les analyses

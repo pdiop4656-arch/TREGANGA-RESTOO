@@ -60,7 +60,7 @@ async function trLabAction(nom, args, message) {
 }
 function trLabErreur(error) {
   if (error && error.code === 'MIGRATION_ABSENTE') return trAdminPanel('Migration non appliquée',
-    `<div class="tr-admin-callout"><strong>Le Laboratoire de thèmes n’est pas encore installé sur le serveur.</strong> Les fichiers <code>supabase/migrations-preparees/20261214_laboratoire_themes.sql</code> puis <code>20261214_laboratoire_themes_amorce.sql</code> doivent être appliqués à la base. Aucune donnée n’est affichée tant que ce n’est pas fait : rien n’est simulé.</div>`);
+    `<div class="tr-admin-callout"><strong>Le Laboratoire de thèmes n’est pas encore installé sur le serveur.</strong> Les fichiers <code>supabase/migrations-appliquees/2026-12-14/20261214_laboratoire_themes.sql</code> puis <code>20261214_laboratoire_themes_amorce.sql</code> doivent être appliqués à la base. Aucune donnée n’est affichée tant que ce n’est pas fait : rien n’est simulé.</div>`);
   return trAdminPanel('Action refusée ou impossible', `<p class="tr-admin-muted">${trLabE(error && error.message || 'Erreur inconnue.')}</p>`);
 }
 

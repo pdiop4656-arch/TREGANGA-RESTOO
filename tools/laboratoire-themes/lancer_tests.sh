@@ -7,8 +7,8 @@ H=${PGHOST:-/tmp/pgtl}; P=${PGPORT:-5499}
 Q="psql -h $H -p $P -U postgres -v ON_ERROR_STOP=1 -q"
 $Q -c "drop database if exists tl_test" -c "create database tl_test"
 $Q -d tl_test -f tools/laboratoire-themes/socle_local.sql
-$Q -d tl_test -f supabase/migrations-preparees/20261214_laboratoire_themes.sql 2>&1 | grep -v NOTICE || true
-[ -f supabase/migrations-preparees/20261214_laboratoire_themes_amorce.sql ] && $Q -d tl_test -f supabase/migrations-preparees/20261214_laboratoire_themes_amorce.sql
+$Q -d tl_test -f supabase/migrations-appliquees/2026-12-14/20261214_laboratoire_themes.sql 2>&1 | grep -v NOTICE || true
+[ -f supabase/migrations-appliquees/2026-12-14/20261214_laboratoire_themes_amorce.sql ] && $Q -d tl_test -f supabase/migrations-appliquees/2026-12-14/20261214_laboratoire_themes_amorce.sql
 $Q -d tl_test -At -f tools/laboratoire-themes/tests_serveur.sql | grep -E "^(OK|ECHEC)|^[0-9]+\|"
 echo "--- retour arrière (achats confirmés présents : doit REFUSER) ---"
 $Q -d tl_test -f supabase/migrations-preparees/20261214_laboratoire_themes_retour.sql 2>&1 | grep -E "ERROR|interrompu" | head -2 || true

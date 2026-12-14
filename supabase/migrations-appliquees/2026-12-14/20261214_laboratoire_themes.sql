@@ -1,4 +1,4 @@
--- TerangaResto — LABORATOIRE DE THÈMES (PRÉPARÉ, NON APPLIQUÉ).
+-- TerangaResto — LABORATOIRE DE THÈMES (APPLIQUÉ EN PRODUCTION le 2026-12-14 par les migrations Supabase laboratoire_themes_1 à 6).
 -- Migration ADDITIVE : aucune table existante n'est modifiée ni supprimée, aucune donnée existante
 -- n'est touchée. Un seul déclencheur est ajouté sur public.restaurants (AFTER INSERT) : il attribue
 -- le thème par défaut aux NOUVEAUX restaurants, seulement si l'administrateur en a choisi un.
@@ -1383,5 +1383,14 @@ begin
   revoke all on function public.tr_theme_vitrine(uuid) from public;
   grant execute on function public.tr_theme_vitrine(uuid) to anon, authenticated;
 end $$;
+
+-- 17. Chemin de recherche figé pour les fonctions utilitaires (recommandation de l'analyseur Supabase).
+alter function public.tr__theme_polices() set search_path = public;
+alter function public.tr__theme_version_figee() set search_path = public;
+alter function public.tr__theme_achat_non_supprimable() set search_path = public;
+alter function public.tr__theme_valider(jsonb, text) set search_path = public;
+alter function public.tr__theme_empreinte(jsonb, text) set search_path = public;
+alter function public.tr__theme_prix_effectif(public.tr_theme_commerce) set search_path = public;
+alter function public.tr__theme_en_promo(public.tr_theme_commerce) set search_path = public;
 
 commit;
