@@ -191,7 +191,7 @@ function trThemeChargerRendu() {
   });
   return trThemeRenduPromesse;
 }
-const trThemeEstConstruit = def => !!(def && def.page && Array.isArray(def.page.sections));
+const trThemeEstConstruit = def => !!(def && ((def.page && Array.isArray(def.page.sections)) || (Array.isArray(def.pages) && def.pages.length)));
 function trThemeEditeurDemande() { try { return new URLSearchParams(location.search).get('tr_editeur') === '1' && !!trThemeParametresApercu(); } catch (e) { return false; } }
 function trThemePageConstruite(sf, theme) {
   let page = document.getElementById('trbPage');
@@ -205,7 +205,7 @@ function trThemePageConstruite(sf, theme) {
     sf.classList.add('trb-actif');
     const ed = trThemeEditeurDemande();
     page.classList.toggle('trb-mode-edition', ed);
-    TRB.rendre(theme.definition, page, {editeur: ed, surCode: ed ? (id, r) => { try { window.parent.postMessage({type: 'trb-code-retire', id, retirees: r}, location.origin); } catch (e) {} } : null});
+    TRB.rendre(theme.definition, page, {editeur: ed, page: ed && theme.page_editee != null ? theme.page_editee : null, surCode: ed ? (id, r) => { try { window.parent.postMessage({type: 'trb-code-retire', id, retirees: r}, location.origin); } catch (e) {} } : null});
     if (ed) trThemeChargerCanevas();
     try { if (ed) window.parent.postMessage({type: 'trb-rendu', ok: true}, location.origin); } catch (e) {}
   }).catch(err => { try { window.parent.postMessage({type: 'tr-theme-apercu-pret', ok: false, message: String(err.message || err)}, location.origin); } catch (e) {} });

@@ -40,6 +40,10 @@ end $$;
 
 -- 2. THÈMES : cycle de vie étendu + présentation commerciale --------------------------------------------
 alter table public.tr_themes add column if not exists presentation jsonb not null default '{}'::jsonb;
+alter table public.tr_themes add column if not exists auteur text not null default '' check (length(auteur) <= 80);
+alter table public.tr_themes add column if not exists version_libelle text not null default '' check (length(version_libelle) <= 30);
+alter table public.tr_themes add column if not exists informations text not null default '' check (length(informations) <= 4000);
+alter table public.tr_theme_reglages add column if not exists nom_module text not null default 'Laboratoire de thèmes';
 alter table public.tr_themes drop constraint if exists tr_themes_statut_check;
 alter table public.tr_themes add constraint tr_themes_statut_check
   check (statut in ('brouillon','creation','test','attente','valide','publie','archive','suspendu'));
@@ -52,11 +56,12 @@ end $$;
 -- 3. BIBLIOTHÈQUE CENTRALE -----------------------------------------------------------------------------
 create table if not exists public.tr_theme_ressources (
   id uuid primary key default gen_random_uuid(),
-  bibliotheque text not null check (bibliotheque in ('section','modele','composant','animation','style','palette','typographie','media')),
+  bibliotheque text not null check (bibliotheque in ('section','modele','composant','animation','style','palette','typographie','media','icone')),
+  masque_studio boolean not null default false,
   nom text not null check (length(btrim(nom)) between 1 and 80),
   categorie text not null default '' check (length(categorie) <= 40),
   description text not null default '' check (length(description) <= 1000),
-  contenu jsonb not null default '{}'::jsonb check (length(contenu::text) <= 200000),
+  contenu jsonb not null default '{}'::jsonb check (length(contenu::text) <= 1500000),
   apercu text check (apercu is null or apercu ~ '^(/assets/|https://)'),
   etiquettes text[] not null default '{}'::text[],
   favori boolean not null default false,
@@ -71,6 +76,7 @@ create table if not exists public.tr_theme_ressources (
   cree_le timestamptz not null default now(),
   maj_le timestamptz not null default now()
 );
+alter table public.tr_theme_ressources add column if not exists masque_studio boolean not null default false;
 create index if not exists tr_theme_ressources_biblio on public.tr_theme_ressources (bibliotheque, archive, categorie);
 create table if not exists public.tr_theme_ressources_versions (
   id bigint generated always as identity primary key,
@@ -127,7 +133,7 @@ create or replace function public.tr__theme_types_noeuds()
 returns text[] language sql immutable set search_path = public as $$
   select array[
     'section','conteneur','colonnes',
-    'titre','texte','image','bouton','icone','separateur','espace','video','liste','carte','badge','code','barre_annonce',
+    'titre','texte','image','bouton','icone','separateur','espace','video','liste','carte','badge','code','barre_annonce','galerie','accordeon','onglets','diaporama','forme',
     'logo','nom_restaurant','navigation','entete','pied_de_page','reseaux_sociaux','contact','horaires','localisation','livraison',
     'grille_produits','liste_produits','produit_vedette','categories','bouton_panier','resume_panier','bouton_commander',
     'natif_entete','natif_hero','natif_categories','natif_menu','natif_galerie','natif_meilleures_ventes','natif_avis','natif_infos'
@@ -145,13 +151,19 @@ begin
   if not ((n->>'type') = any(public.tr__theme_types_noeuds())) then raise exception 'Type d''élément inconnu : %', left(coalesce(n->>'type', '?'), 40) using errcode = '22023'; end if;
   if n->>'type' = 'code' then
     code := coalesce(n->'props'->>'html', '');
-    if code ~* '(<\s*(script|iframe|object|embed|base|meta|link|frame|frameset|applet)\y|\son[a-z]+\s*=|javascript:|vbscript:|data:text/html)' then
+    -- Rendu « isole » : le code ne s'exécute que dans un cadre sandbox sans même origine ; seuls <base> et
+    -- les redirections <meta http-equiv> sont refusés. Rendu intégré : HTML strict, sans script ni événement.
+    if coalesce(n->'props'->>'rendu', '') = 'isole' then
+      if code ~* '(<\s*base\y|<\s*meta[^>]*http-equiv)' then
+        raise exception 'Bloc de code « % » : <base> et <meta http-equiv> sont interdits.', left(coalesce(n->'props'->>'nom', n->>'id'), 40) using errcode = '22023';
+      end if;
+    elsif code ~* '(<\s*(script|iframe|object|embed|base|meta|link|frame|frameset|applet)\y|\son[a-z]+\s*=|javascript:|vbscript:|data:text/html)' then
       raise exception 'Bloc de code « % » : le HTML ne peut contenir ni balise script/iframe/object/embed/base/meta/link, ni attribut on…=, ni javascript:. Placez le JavaScript dans l''onglet JS (exécuté dans un cadre isolé).', left(coalesce(n->'props'->>'nom', n->>'id'), 40) using errcode = '22023';
     end if;
-    if length(code) > 60000 or length(coalesce(n->'props'->>'css', '')) > 40000 or length(coalesce(n->'props'->>'js', '')) > 40000 then
-      raise exception 'Bloc de code trop volumineux (HTML 60 Ko, CSS 40 Ko, JS 40 Ko).' using errcode = '22023';
+    if length(code) > 400000 or length(coalesce(n->'props'->>'css', '')) > 300000 or length(coalesce(n->'props'->>'js', '')) > 300000 then
+      raise exception 'Bloc de code trop volumineux (HTML 400 Ko, CSS 300 Ko, JS 300 Ko).' using errcode = '22023';
     end if;
-    perform public.tr__theme_valider_css(coalesce(n->'props'->>'css', ''));
+    if coalesce(n->'props'->>'rendu', '') <> 'isole' then perform public.tr__theme_valider_css(coalesce(n->'props'->>'css', '')); end if;
   end if;
   if n ? 'css' then perform public.tr__theme_valider_css(coalesce(n->>'css', '')); end if;
   if jsonb_typeof(n->'children') = 'array' then
@@ -182,14 +194,14 @@ end $$;
 create or replace function public.tr__theme_valider(p_def jsonb, p_css text)
 returns void language plpgsql immutable set search_path = public as $$
 declare
-  k text; v text; s jsonb; ids text[] := '{}'; total int := 0;
+  k text; v text; s jsonb; pg jsonb; ids text[] := '{}'; total int := 0;
   sections_ok text[] := array['hero','galerie','categories','menu','meilleures_ventes','infos','avis'];
   couleurs text[] := array['primary','primaryHover','secondary','dark','lightBg','cardBg','textMain','textMuted','border','headerBg','headerText','footerBg','footerText'];
 begin
   if p_def is null or jsonb_typeof(p_def) <> 'object' then
     raise exception 'Définition invalide : un objet JSON est attendu.' using errcode = '22023';
   end if;
-  if length(p_def::text) > 600000 then raise exception 'Définition trop volumineuse (600 Ko maximum).' using errcode = '22023'; end if;
+  if length(p_def::text) > 2500000 then raise exception 'Définition trop volumineuse (2,5 Mo maximum).' using errcode = '22023'; end if;
   if length(coalesce(p_css, '')) > 60000 then raise exception 'CSS global trop volumineux (60 Ko maximum).' using errcode = '22023'; end if;
   if p_def ? 'tokens' then
     if jsonb_typeof(p_def->'tokens') <> 'object' then raise exception 'tokens doit être un objet.' using errcode = '22023'; end if;
@@ -215,7 +227,22 @@ begin
       ids := ids || (s->>'id');
     end loop;
   end if;
-  -- Schéma 2 : arbre de page.
+  -- Schéma 2 : pages multiples (20 au plus, chemins uniques) puis arbre de chaque page.
+  if p_def ? 'pages' then
+    if jsonb_typeof(p_def->'pages') <> 'array' or jsonb_array_length(p_def->'pages') > 20 then raise exception 'pages doit être une liste de 20 pages au plus.' using errcode = '22023'; end if;
+    ids := '{}';
+    for pg in select * from jsonb_array_elements(p_def->'pages') loop
+      if jsonb_typeof(pg) <> 'object' or jsonb_typeof(pg->'sections') <> 'array' then raise exception 'Page invalide (sections attendues).' using errcode = '22023'; end if;
+      if coalesce(pg->>'chemin', '') !~ '^[a-z0-9-]{0,40}$' then raise exception 'Adresse de page invalide : % (lettres minuscules, chiffres, tirets).', left(pg->>'chemin', 40) using errcode = '22023'; end if;
+      if length(coalesce(pg->>'nom', '')) > 60 then raise exception 'Nom de page trop long (60 caractères).' using errcode = '22023'; end if;
+      if coalesce(pg->>'chemin', '') = any(ids) then raise exception 'Deux pages ont la même adresse : « % ».', coalesce(pg->>'chemin', '') using errcode = '22023'; end if;
+      ids := ids || coalesce(pg->>'chemin', '');
+      for s in select * from jsonb_array_elements(pg->'sections') loop
+        total := total + public.tr__theme_valider_noeud(s, 1);
+        if total > 6000 then raise exception 'Trop d''éléments dans le thème (6000 maximum).' using errcode = '22023'; end if;
+      end loop;
+    end loop;
+  end if;
   if p_def ? 'page' then
     if jsonb_typeof(p_def->'page') <> 'object' or jsonb_typeof(p_def->'page'->'sections') <> 'array' then
       raise exception 'page.sections doit être une liste.' using errcode = '22023';
@@ -256,7 +283,7 @@ returns jsonb language sql stable security definer set search_path = public as $
     'id', t.id, 'slug', t.slug, 'nom', t.nom, 'description', t.description, 'statut', t.statut,
     'categorie_id', t.categorie_id, 'categorie', cat.nom,
     'image_couverture', t.image_couverture, 'images', t.images, 'caracteristiques', t.caracteristiques,
-    'presentation', t.presentation,
+    'presentation', t.presentation, 'auteur', t.auteur, 'version_libelle', t.version_libelle, 'informations', t.informations,
     'suspendu_motif', t.suspendu_motif,
     'cree_le', t.cree_le, 'maj_le', t.maj_le, 'publie_le', t.publie_le,
     'version_publiee', (select jsonb_build_object('id', v.id, 'numero', v.numero, 'figee_le', v.figee_le) from public.tr_theme_versions v where v.id = t.version_publiee_id),
@@ -277,7 +304,7 @@ returns jsonb language sql stable security definer set search_path = public as $
     'revenus_fcfa', (select coalesce(sum(x.prix_fcfa), 0) from public.tr_theme_achats x where x.theme_id = t.id and x.statut = 'confirme'),
     'schema', (select coalesce((v.definition->>'schema')::int, 1) from public.tr_theme_versions v where v.theme_id = t.id
                  order by (v.etat = 'brouillon') desc, v.numero desc limit 1),
-    'definition_apercu', (select v.definition - 'page' from public.tr_theme_versions v where v.theme_id = t.id
+    'definition_apercu', (select v.definition - 'page' - 'pages' from public.tr_theme_versions v where v.theme_id = t.id
                             order by (v.id = t.version_publiee_id) desc, (v.id = t.version_test_id) desc, v.numero desc limit 1))
   from public.tr_themes t left join public.tr_theme_categories cat on cat.id = t.categorie_id
   where t.id = p_theme;
@@ -495,7 +522,8 @@ end $$;
 
 -- 13. BIBLIOTHÈQUE CENTRALE : lecture, enregistrement, actions -------------------------------------------
 create or replace function public.tr_admin_theme_ressources(p_bibliotheque text default null, p_recherche text default null,
-  p_categorie text default null, p_favoris boolean default false, p_archives boolean default false, p_page int default 1, p_taille int default 48)
+  p_categorie text default null, p_favoris boolean default false, p_archives boolean default false, p_page int default 1, p_taille int default 48,
+  p_studio boolean default false, p_ids uuid[] default null)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare q text := nullif(btrim(coalesce(p_recherche, '')), ''); v_taille int := least(greatest(coalesce(p_taille, 48), 1), 200);
   v_page int := greatest(coalesce(p_page, 1), 1); v_total int; v_lignes jsonb;
@@ -504,11 +532,13 @@ begin
   select count(*), coalesce(jsonb_agg(x order by x.favori desc, x.maj_le desc) filter (where x.rang > (v_page - 1) * v_taille and x.rang <= v_page * v_taille), '[]'::jsonb)
     into v_total, v_lignes
   from (select r.id, r.bibliotheque, r.nom, r.categorie, r.description, r.apercu, r.etiquettes, r.favori, r.archive, r.origine, r.version,
-               r.mime, r.taille, r.chemin_stockage, r.cree_le, r.maj_le, r.contenu,
+               r.mime, r.taille, r.chemin_stockage, r.cree_le, r.maj_le, r.contenu, r.masque_studio,
                row_number() over (order by r.favori desc, r.maj_le desc) as rang
           from public.tr_theme_ressources r
          where (p_bibliotheque is null or r.bibliotheque = p_bibliotheque)
            and (r.archive = coalesce(p_archives, false))
+           and (not coalesce(p_studio, false) or not r.masque_studio)
+           and (p_ids is null or r.id = any(p_ids))
            and (not coalesce(p_favoris, false) or r.favori)
            and (p_categorie is null or p_categorie = '' or r.categorie = p_categorie)
            and (q is null or r.nom ilike '%' || q || '%' or r.description ilike '%' || q || '%' or q = any(r.etiquettes))) x;
@@ -590,6 +620,8 @@ begin
   when 'defavori' then update public.tr_theme_ressources set favori = false where id = p_id;
   when 'archiver' then update public.tr_theme_ressources set archive = true, favori = false, maj_le = now() where id = p_id;
   when 'desarchiver' then update public.tr_theme_ressources set archive = false, maj_le = now() where id = p_id;
+  when 'masquer' then update public.tr_theme_ressources set masque_studio = true where id = p_id;
+  when 'afficher' then update public.tr_theme_ressources set masque_studio = false where id = p_id;
   when 'dupliquer' then
     insert into public.tr_theme_ressources (bibliotheque, nom, categorie, description, contenu, apercu, etiquettes, origine, cree_par, maj_par)
     values (r.bibliotheque, left(r.nom, 70) || ' (copie)', r.categorie, r.description, r.contenu, r.apercu, r.etiquettes, 'admin', auth.uid(), auth.uid())
@@ -698,6 +730,7 @@ begin
       exposition_restaurants = expo,
       module_actif = case when not expo then false else coalesce((p_valeurs->>'module_actif')::boolean, module_actif) end,
       nom_rubrique = coalesce(nullif(btrim(p_valeurs->>'nom_rubrique'), ''), nom_rubrique),
+      nom_module = coalesce(left(nullif(btrim(p_valeurs->>'nom_module'), ''), 40), nom_module),
       boutique_active = coalesce((p_valeurs->>'boutique_active')::boolean, boutique_active),
       consultations_autorisees = coalesce((p_valeurs->>'consultations_autorisees')::boolean, consultations_autorisees),
       previsualisations_autorisees = coalesce((p_valeurs->>'previsualisations_autorisees')::boolean, previsualisations_autorisees),
@@ -737,7 +770,7 @@ create or replace function public.tr__theme_fiche_publique(p_theme uuid)
 returns jsonb language sql stable security definer set search_path = public as $$
   select public.tr__theme_fiche(p_theme) - 'revenus_fcfa' - 'achats' - 'previsualisations' - 'consultations' - 'selections'
          - 'restaurants' - 'version_test' - 'version_brouillon' - 'suspendu_motif' - 'statut' - 'popularite'
-         || jsonb_build_object('definition_apercu', (select v.definition - 'page' from public.tr_themes t join public.tr_theme_versions v on v.id = t.version_publiee_id where t.id = p_theme),
+         || jsonb_build_object('definition_apercu', (select v.definition - 'page' - 'pages' from public.tr_themes t join public.tr_theme_versions v on v.id = t.version_publiee_id where t.id = p_theme),
                                'populaire', (select (public.tr__theme_fiche(p_theme)->>'popularite')::int > 0));
 $$;
 revoke all on function public.tr__theme_fiche_publique(uuid) from public, anon, authenticated;
@@ -854,16 +887,110 @@ end $$;
 -- 18. EXPORT (journalisé) -----------------------------------------------------------------------------------
 create or replace function public.tr_admin_theme_exporter(p_theme uuid)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare t public.tr_themes; v public.tr_theme_versions;
+declare t public.tr_themes; v public.tr_theme_versions; defs text;
 begin
   perform public.tr_exiger_admin_plateforme();
   select * into t from public.tr_themes where id = p_theme;
   if not found then raise exception 'Thème introuvable.' using errcode = 'P0002'; end if;
   select * into v from public.tr_theme_versions where theme_id = p_theme order by (etat = 'brouillon') desc, numero desc limit 1;
+  select string_agg(definition::text, ' ') into defs from public.tr_theme_versions where theme_id = p_theme;
   perform public.tr_journaliser('theme', 'export:' || t.slug, null, jsonb_build_object('version', v.numero));
   return jsonb_build_object('format', 'terangaresto-theme', 'format_version', 2, 'exporte_le', now(),
-    'theme', jsonb_build_object('nom', t.nom, 'slug', t.slug, 'description', t.description, 'caracteristiques', t.caracteristiques, 'presentation', t.presentation),
-    'version', v.numero, 'definition', v.definition, 'css', v.css);
+    'theme', jsonb_build_object('nom', t.nom, 'slug', t.slug, 'description', t.description, 'caracteristiques', t.caracteristiques, 'presentation', t.presentation,
+                                'image_couverture', t.image_couverture, 'images', t.images, 'auteur', t.auteur, 'version_libelle', t.version_libelle, 'informations', t.informations,
+                                'categorie', (select nom from public.tr_theme_categories where id = t.categorie_id),
+                                'etiquettes', coalesce((select jsonb_agg(e.nom) from public.tr_theme_etiquettes_liens l join public.tr_theme_etiquettes e on e.id = l.etiquette_id where l.theme_id = t.id), '[]'::jsonb)),
+    'version', v.numero, 'definition', v.definition, 'css', v.css,
+    'versions', coalesce((select jsonb_agg(jsonb_build_object('numero', x.numero, 'etat', x.etat, 'cree_le', x.cree_le, 'figee_le', x.figee_le, 'definition', x.definition, 'css', x.css) order by x.numero)
+                          from public.tr_theme_versions x where x.theme_id = p_theme), '[]'::jsonb),
+    'ressources', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'bibliotheque', r.bibliotheque, 'nom', r.nom, 'categorie', r.categorie, 'contenu', r.contenu, 'mime', r.mime))
+                            from public.tr_theme_ressources r where defs like '%' || r.id::text || '%' or (r.contenu->>'url' is not null and defs like '%' || (r.contenu->>'url') || '%')), '[]'::jsonb));
+end $$;
+
+-- 18b. INFORMATIONS DU THÈME (nom modifiable à tout moment : l'identifiant technique ne change jamais)
+create or replace function public.tr_admin_theme_enregistrer_meta(p_theme uuid, p_meta jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare avant jsonb; t public.tr_themes;
+begin
+  perform public.tr__theme_exiger_admin_ecriture();
+  select to_jsonb(x) into avant from public.tr_themes x where id = p_theme;
+  if avant is null then raise exception 'Thème introuvable.' using errcode = 'P0002'; end if;
+  if p_meta ? 'nom' and length(btrim(coalesce(p_meta->>'nom', ''))) < 2 then raise exception 'Le nom doit contenir au moins 2 caractères.' using errcode = '22023'; end if;
+  if coalesce(p_meta->>'image_couverture', '') <> '' and p_meta->>'image_couverture' !~ '^(https://|/assets/)' then raise exception 'Image principale : adresse https:// attendue.' using errcode = '22023'; end if;
+  update public.tr_themes set
+    nom = coalesce(left(nullif(btrim(p_meta->>'nom'), ''), 80), nom),
+    slug = coalesce(nullif(lower(btrim(p_meta->>'slug')), ''), slug),
+    categorie_id = case when p_meta ? 'categorie_id' then nullif(p_meta->>'categorie_id', '')::uuid else categorie_id end,
+    description = case when p_meta ? 'description' then left(coalesce(p_meta->>'description', ''), 2000) else description end,
+    image_couverture = case when p_meta ? 'image_couverture' then nullif(p_meta->>'image_couverture', '') else image_couverture end,
+    images = case when p_meta ? 'images' then p_meta->'images' else images end,
+    caracteristiques = case when p_meta ? 'caracteristiques' then p_meta->'caracteristiques' else caracteristiques end,
+    auteur = case when p_meta ? 'auteur' then left(coalesce(p_meta->>'auteur', ''), 80) else auteur end,
+    version_libelle = case when p_meta ? 'version_libelle' then left(coalesce(p_meta->>'version_libelle', ''), 30) else version_libelle end,
+    informations = case when p_meta ? 'informations' then left(coalesce(p_meta->>'informations', ''), 4000) else informations end,
+    maj_le = now()
+  where id = p_theme returning * into t;
+  perform public.tr_journaliser('theme', 'modification:' || t.slug, avant - 'cree_le' - 'maj_le', to_jsonb(t) - 'cree_le' - 'maj_le');
+  return public.tr__theme_fiche(p_theme);
+end $$;
+
+-- 18c. ÉTAT DES PROTECTIONS (lecture seule, pour Paramètres avancés > Sécurité)
+create or replace function public.tr_admin_theme_securite()
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  perform public.tr_exiger_admin_plateforme();
+  return jsonb_build_object(
+    'tables', coalesce((select jsonb_agg(jsonb_build_object('table', c.relname, 'rls', c.relrowsecurity,
+                'acces_direct', has_table_privilege('authenticated', c.oid, 'SELECT') or has_table_privilege('anon', c.oid, 'SELECT')) order by c.relname)
+              from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'tr\_theme%'), '[]'::jsonb),
+    'fonctions_admin', (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'tr\_admin\_theme%'),
+    'fonctions_admin_anon', (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'tr\_admin\_theme%' and has_function_privilege('anon', oid, 'EXECUTE')),
+    'stockage_politiques', (select count(*) from pg_policies where schemaname = 'storage' and policyname like 'theme medias admin%'),
+    'reglages', (select jsonb_build_object('laboratoire_actif', laboratoire_actif, 'exposition_restaurants', exposition_restaurants, 'module_actif', module_actif) from public.tr_theme_reglages where id = 1),
+    'administrateurs', (select count(*) from public.tr_admins_plateforme),
+    'journal_30j', (select count(*) from public.tr_journal_plateforme where categorie = 'theme' and cree_le > now() - interval '30 days'));
+end $$;
+
+-- 18d. INSTALLATION DES RESSOURCES FOURNIES ET DES THÈMES DE DÉMONSTRATION (administrateurs uniquement)
+-- Le paquet est le fichier /assets/data/laboratoire-fournis.json (généré à partir du dépôt). Idempotent :
+-- une ressource système (même bibliothèque + nom) ou un thème (même identifiant) déjà présents ne sont pas
+-- recréés ni modifiés. Chaque thème est revalidé, créé en état « test » et n'est jamais mis à disposition.
+create or replace function public.tr_admin_theme_installer_fournis(p_ressources jsonb, p_themes jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare r jsonb; t jsonb; th uuid; v bigint; cat uuid; nr int := 0; nt int := 0; d jsonb; c text;
+begin
+  perform public.tr__theme_exiger_admin_ecriture();
+  if jsonb_typeof(coalesce(p_ressources, '[]'::jsonb)) <> 'array' or jsonb_typeof(coalesce(p_themes, '[]'::jsonb)) <> 'array' then raise exception 'Paquet invalide.' using errcode = '22023'; end if;
+  for r in select * from jsonb_array_elements(coalesce(p_ressources, '[]'::jsonb)) loop
+    if exists (select 1 from public.tr_theme_ressources where bibliotheque = r->>'bibliotheque' and nom = r->>'nom' and origine = 'systeme') then continue; end if;
+    if r->'contenu' ? 'noeud' then perform public.tr__theme_valider_noeud(r->'contenu'->'noeud', 1); end if;
+    if r->'contenu' ? 'sections' then perform public.tr__theme_valider(jsonb_build_object('page', jsonb_build_object('sections', r->'contenu'->'sections')), ''); end if;
+    if r->'contenu' ? 'tokens' then perform public.tr__theme_valider(jsonb_build_object('tokens', r->'contenu'->'tokens'), ''); end if;
+    insert into public.tr_theme_ressources (bibliotheque, nom, categorie, description, contenu, origine, cree_par, maj_par)
+    values (r->>'bibliotheque', left(r->>'nom', 80), left(coalesce(r->>'categorie', ''), 40), left(coalesce(r->>'description', ''), 1000), coalesce(r->'contenu', '{}'::jsonb), 'systeme', auth.uid(), auth.uid());
+    nr := nr + 1;
+  end loop;
+  for t in select * from jsonb_array_elements(coalesce(p_themes, '[]'::jsonb)) loop
+    if coalesce(t->>'slug', '') !~ '^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$' then raise exception 'Identifiant de thème invalide.' using errcode = '22023'; end if;
+    if exists (select 1 from public.tr_themes where slug = t->>'slug') then continue; end if;
+    d := t->'definition'; c := coalesce(t->>'css', '');
+    perform public.tr__theme_valider(d, c);
+    select id into cat from public.tr_theme_categories where nom = t->>'categorie';
+    insert into public.tr_themes (slug, nom, categorie_id, description, caracteristiques, statut, auteur, version_libelle)
+    values (t->>'slug', left(t->>'nom', 80), cat, left(coalesce(t->>'description', ''), 2000), coalesce(t->'caracteristiques', '[]'::jsonb), 'test', 'TerangaResto', '1.0') returning id into th;
+    insert into public.tr_theme_commerce (theme_id) values (th);
+    insert into public.tr_theme_versions (theme_id, numero, etat, definition, css, empreinte, note, figee_le)
+    values (th, 1, 'test', d, c, public.tr__theme_empreinte(d, c), 'Thème de démonstration TerangaResto', now()) returning id into v;
+    update public.tr_themes set version_test_id = v where id = th;
+    insert into public.tr_theme_revisions (theme_id, version_id, definition, css, empreinte, action, auteur_email)
+    values (th, v, d, c, public.tr__theme_empreinte(d, c), 'theme_initial', 'systeme');
+    insert into public.tr_theme_etiquettes_liens (theme_id, etiquette_id)
+      select th, e.id from public.tr_theme_etiquettes e where e.nom in (select jsonb_array_elements_text(coalesce(t->'etiquettes', '[]'::jsonb))) on conflict do nothing;
+    nt := nt + 1;
+  end loop;
+  perform public.tr_journaliser('theme', 'installation_fournis', null, jsonb_build_object('ressources', nr, 'themes', nt));
+  return jsonb_build_object('ressources_ajoutees', nr, 'themes_ajoutes', nt,
+    'ressources_systeme', (select count(*) from public.tr_theme_ressources where origine = 'systeme'), 'themes', (select count(*) from public.tr_themes));
 end $$;
 
 -- 19. DROITS D'EXÉCUTION -------------------------------------------------------------------------------------
@@ -875,10 +1002,10 @@ begin
   end loop;
   foreach f in array array[
     'tr_admin_theme_enregistrer_brouillon(uuid,jsonb,text,text,boolean)','tr_admin_theme_presentation(uuid,jsonb)',
-    'tr_admin_theme_ressources(text,text,text,boolean,boolean,int,int)','tr_admin_theme_ressources_compteurs()',
+    'tr_admin_theme_ressources(text,text,text,boolean,boolean,int,int,boolean,uuid[])','tr_admin_theme_ressources_compteurs()',
     'tr_admin_theme_ressource_enregistrer(uuid,jsonb)','tr_admin_theme_ressource_action(uuid,text)','tr_admin_theme_ressource_versions(uuid)',
     'tr_admin_theme_produits(uuid,text,text)','tr_admin_theme_restaurants_apercu(text)','tr_admin_theme_ia_autoriser(text,text)',
-    'tr_admin_theme_exporter(uuid)'] loop
+    'tr_admin_theme_exporter(uuid)','tr_admin_theme_enregistrer_meta(uuid,jsonb)','tr_admin_theme_securite()','tr_admin_theme_installer_fournis(jsonb,jsonb)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;

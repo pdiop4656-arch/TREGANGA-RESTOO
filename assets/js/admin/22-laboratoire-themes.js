@@ -227,53 +227,35 @@ function trLabVisibleGestionnaire(t) { const c = t.commerce || {}; return t.stat
 
 /* 1. VUE D'ENSEMBLE ------------------------------------------------------------------------------ */
 async function trLabVue() {
-  const d = await trLabRpc('tr_admin_theme_tableau'); const k = d.compteurs || {}, r = d.reglages || {}, res = d.ressources || {};
-  const comp = (filtre, titre, ton) => `<button type="button" class="trlab-kpi ${ton || ''}" onclick="trLabOuvrirBiblio('${filtre}')"><strong>${Number(k[filtre] || 0)}</strong><span>${trLabE(titre)}</span></button>`;
-  const val = (v, titre, action) => `<button type="button" class="trlab-kpi" onclick="${action}"><strong>${trLabE(v)}</strong><span>${trLabE(titre)}</span></button>`;
-  const ligneTheme = x => `<li><button type="button" class="tr-admin-inline-link" onclick="trLabOuvrirStudio('${x.id}')">${trLabE(x.nom)}</button> ${trLabStatut(x.statut)}<span class="tr-admin-muted"> · ${trLabD(x.date)}</span></li>`;
-  const liste = (l, vide) => (l || []).length ? `<ul class="trlab-liste">${l.map(ligneTheme).join('')}</ul>` : `<p class="tr-admin-muted" style="font-size:12px">${vide}</p>`;
-  const pop = (d.par_theme || []).filter(t => t.restaurants || t.selections || t.previsualisations || t.achats || t.consultations)
-    .sort((a, b) => (b.restaurants * 3 + b.selections * 2 + b.consultations) - (a.restaurants * 3 + a.selections * 2 + a.consultations)).slice(0, 6);
-  const etat = [
-    ['Laboratoire', r.laboratoire_actif ? ['Actif', 'good'] : ['Désactivé (urgence)', 'bad']],
-    ['Exposition aux restaurants', r.exposition_restaurants ? ['Ouverte', 'warn'] : ['Fermée (phase 1)', 'good']],
-    ['Rubrique des gestionnaires', r.module_actif ? ['Visible', 'warn'] : ['Masquée', '']],
-    ['Boutique', r.boutique_active && r.exposition_restaurants && r.module_actif ? ['Ouverte', 'warn'] : ['Fermée', '']],
-    ['Achats', r.achats_autorises && r.exposition_restaurants && r.module_actif ? ['Autorisés', 'warn'] : ['Fermés', '']],
-    ['Application aux sites publics', r.utilisation_active && r.exposition_restaurants ? ['Active', 'warn'] : ['Aucune application', '']],
-    ['Publication interne', r.publication_active ? ['Autorisée', 'good'] : ['Bloquée', 'bad']],
-    ['Assistance IA', r.ia_active ? ['Active · ' + r.ia_quota_jour + ' / jour', 'good'] : ['Désactivée', '']]];
-  const alertes = d.alertes || [];
+  const d = await trLabRpc('tr_admin_theme_tableau'); const k = d.compteurs || {}, r = d.reglages || {};
+  const carte = (filtre, titre, aide) => `<button type="button" class="trlab-carte" onclick="trLabOuvrirBiblio('${filtre}')"><strong>${Number(k[filtre] || 0)}</strong><span>${trLabE(titre)}</span><small>${trLabE(aide)}</small></button>`;
+  const autre = (val, titre, aide, cible) => `<button type="button" class="trlab-carte" onclick="${cible}"><strong>${trLabE(val)}</strong><span>${trLabE(titre)}</span><small>${trLabE(aide)}</small></button>`;
+  const pop = (d.par_theme || []).filter(t => t.restaurants || t.selections || t.previsualisations || t.achats)
+    .sort((a, b) => (b.restaurants + b.selections) - (a.restaurants + a.selections) || b.previsualisations - a.previsualisations).slice(0, 8);
   return `${trLabBandeauPhase(r)}
-    <div class="trlab-vue">
-      <div class="trlab-vue-principal">
-        ${trAdminPanel('Thèmes', `<div class="trlab-kpis">${comp('tous', 'Au total')}${comp('commences', 'En création')}${comp('test', 'En test')}${comp('valides', 'Validés')}${comp('publies', 'Publiés')}${comp('disponibles', 'Disponibles')}${comp('masques', 'Publiés masqués')}${comp('archives', 'Archivés / suspendus')}</div>
-          <div class="trlab-kpis" style="margin-top:8px">${comp('gratuits', 'Gratuits')}${comp('payants', 'Payants')}${comp('premium', 'Premium')}${comp('utilises', 'Utilisés')}
-          ${val(d.consultations, 'Consultations', "trLabOuvrirBiblio('tous','populaires')")}${val(d.restaurants_avec_theme, 'Utilisations', "trLabPage('parametres','restaurants')")}${val(d.achats_confirmes, 'Achats confirmés', "trLab.achats.statut='confirme';trLabPage('classement','tarifs')")}${val(trLabPrix(d.revenus_fcfa), 'Revenus confirmés', "trLab.achats.statut='confirme';trLabPage('classement','tarifs')")}</div>`, 'Chaque chiffre est lu dans la base et ouvre la liste correspondante. Rien n’est estimé.')}
-        <div class="trlab-deux">
-          ${trAdminPanel('Dernières créations', liste(d.dernieres_creations, 'Aucun thème créé.'))}
-          ${trAdminPanel('Dernières modifications', liste(d.dernieres_modifications, 'Aucune modification.'))}
-          ${trAdminPanel('Dernières publications', liste(d.dernieres_publications, 'Aucune publication pour l’instant.'))}
-          ${trAdminPanel('Les plus utilisés', pop.length ? `<ul class="trlab-liste">${pop.map(t => `<li><button type="button" class="tr-admin-inline-link" onclick="trLabOuvrirStudio('${t.id}')">${trLabE(t.nom)}</button><span class="tr-admin-muted"> · ${t.restaurants} restaurant(s) · ${t.selections} sélection(s) · ${t.consultations} consultation(s)</span></li>`).join('')}</ul>` : '<p class="tr-admin-muted" style="font-size:12px">Aucune utilisation réelle enregistrée : ce classement se remplira avec les sélections et consultations des restaurants.</p>')}
-        </div>
-        ${trAdminPanel('Activité récente', (d.activite || []).length ? `<ul class="trlab-liste">${d.activite.map(x => `<li><code style="font-size:11px">${trLabE(x.element)}</code><span class="tr-admin-muted"> · ${trLabE(x.admin || 'système')} · ${trLabD(x.date)}</span></li>`).join('')}</ul><button type="button" class="tr-admin-inline-link" onclick="trLabPage('parametres','journal')">Voir tout le journal</button>` : '<p class="tr-admin-muted" style="font-size:12px">Aucune action enregistrée.</p>')}
-      </div>
-      <div class="trlab-vue-cote">
-        ${trAdminPanel('Raccourcis', `<div class="trlab-raccourcis">
-          <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabNouveauTheme()"><i class="fa-solid fa-plus"></i> Créer un thème</button>
-          <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabPage('studio')"><i class="fa-solid fa-wand-magic-sparkles"></i> Ouvrir le Studio</button>
-          <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabPage('bibliotheque','accueil')"><i class="fa-solid fa-book-open"></i> Bibliothèque</button>
-          <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabPage('classement')"><i class="fa-solid fa-arrow-down-short-wide"></i> Classement</button></div>`)}
-        ${trAdminPanel('Alertes', alertes.length ? `<ul class="trlab-liste">${alertes.map(a => `<li class="trlab-alerte ${trLabE(a.niveau)}">${a.theme ? `<button type="button" class="tr-admin-inline-link" onclick="trLabOuvrirStudio('${a.theme}')">${trLabE(a.texte)}</button>` : a.cible === 'achats' ? `<button type="button" class="tr-admin-inline-link" onclick="trLab.achats.statut='en_attente';trLabPage('classement','tarifs')">${trLabE(a.texte)}</button>` : trLabE(a.texte)}</li>`).join('')}</ul>` : '<p class="tr-admin-muted" style="font-size:12px">Aucune alerte.</p>')}
-        ${trAdminPanel('État du système', `<dl class="trlab-etat">${etat.map(([l, [v, ton]]) => `<div><dt>${trLabE(l)}</dt><dd>${trLabChip(v, ton)}</dd></div>`).join('')}</dl><button type="button" class="tr-admin-inline-link" onclick="trLabPage('parametres','general')">Modifier les interrupteurs</button>`)}
-        ${trAdminPanel('Bibliothèque', `<dl class="trlab-etat">${[['section', 'Sections'], ['modele', 'Modèles'], ['composant', 'Composants'], ['animation', 'Animations'], ['palette', 'Palettes'], ['typographie', 'Typographies'], ['media', 'Médias']].map(([b, l]) => `<div><dt><button type="button" class="tr-admin-inline-link" onclick="trLabOuvrirRessources('${b}')">${l}</button></dt><dd>${Number(res[b] || 0)}</dd></div>`).join('')}</dl>`)}
-      </div></div>`;
+    ${trAdminPanel('Thèmes', `<div class="trlab-cartes">
+      ${carte('tous', 'Thèmes au total', 'Tous états confondus')}${carte('publics', 'Publics', 'Visibles des gestionnaires')}${carte('test', 'En test', 'Administration uniquement')}
+      ${carte('commences', 'Commencés', 'Brouillons')}${carte('attente', 'En attente', 'À valider')}${carte('publies', 'Publiés', 'Version officielle')}
+      ${carte('masques', 'Publiés masqués', 'Non visibles des nouveaux')}${carte('vente', 'En vente', 'Payants achetables')}${carte('gratuits', 'Gratuits', 'Accès gratuit')}
+      ${carte('payants', 'Payants', 'Achat unique')}${carte('promotions', 'En promotion', 'Prix réduit actif')}${carte('premium', 'Réservés Premium', 'Formule Premium')}
+      ${carte('archives', 'Archivés / suspendus', 'Retirés')}${carte('utilises', 'Utilisés', 'Par au moins un restaurant')}${carte('non_utilises', 'Non utilisés', 'Aucun restaurant')}</div>`, 'Chaque carte ouvre la liste réelle correspondante.')}
+    ${trAdminPanel('Utilisation et ventes', `<div class="trlab-cartes">
+      ${autre(d.restaurants_avec_theme, 'Restaurants avec un thème', 'Affectations enregistrées', "trLabPage('restaurants')")}
+      ${autre(d.achats_confirmes, 'Achats confirmés', 'Paiement confirmé', "trLab.achats.statut='confirme';trLabPage('tarifs')")}
+      ${autre(d.achats_en_attente, 'Achats en attente', 'À confirmer', "trLab.achats.statut='en_attente';trLabPage('tarifs')")}
+      ${autre(trLabPrix(d.revenus_fcfa), 'Revenus confirmés', 'Somme des achats confirmés', "trLab.achats.statut='confirme';trLabPage('tarifs')")}
+      ${autre(d.previsualisations, 'Prévisualisations', 'Administration et gestionnaires', "trLabOuvrirBiblio('tous','populaires')")}
+      ${autre(d.consultations, 'Consultations de fiches', 'Gestionnaires', "trLabOuvrirBiblio('tous','populaires')")}
+      ${autre(d.selections, 'Sélections', 'Thèmes appliqués par les restaurants', "trLabOuvrirBiblio('populaires','populaires')")}</div>`, 'Valeurs lues dans les tables ; aucune donnée n’est estimée.')}
+    ${trAdminPanel('Thèmes les plus utilisés', pop.length ? `<div class="tr-admin-table-wrap"><table class="trlab-table"><thead><tr><th>Thème</th><th>Statut</th><th>Restaurants</th><th>Sélections</th><th>Prévisualisations</th><th>Achats</th></tr></thead><tbody>
+      ${pop.map(t => `<tr><td data-l="Thème"><button type="button" class="tr-admin-inline-link" onclick="trLabOuvrirStudio('${t.id}')">${trLabE(t.nom)}</button></td><td data-l="Statut">${trLabStatut(t.statut)}</td><td data-l="Restaurants">${t.restaurants}</td><td data-l="Sélections">${t.selections}</td><td data-l="Prévisualisations">${t.previsualisations}</td><td data-l="Achats">${t.achats}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="tr-admin-empty">Aucune utilisation enregistrée pour l’instant : ce classement se remplira avec les prévisualisations, sélections et achats réels.</div>')}`;
 }
 function trLabBandeauPhase(r) {
   r = r || {};
-  if (r.laboratoire_actif === false) return `<div class="tr-admin-callout" style="margin-bottom:12px;border-color:#c0392b"><strong>Laboratoire désactivé (interrupteur d’urgence).</strong> Lecture seule : aucune modification possible, aucun thème appliqué nulle part. Aucune donnée n’a été supprimée. <button type="button" class="tr-admin-inline-link" onclick="trLabPage('parametres','general')">Réactiver dans Paramètres avancés</button></div>`;
-  if (!r.exposition_restaurants) return `<div class="tr-admin-callout" style="margin-bottom:12px"><strong>Phase 1 — administration uniquement.</strong> Verrou serveur actif : la rubrique des gestionnaires, la boutique, l’achat, l’application aux sites publics et le thème par défaut sont fermés pour tous les restaurants et employés, quels que soient les réglages. Vous pouvez tout créer, tester, publier en interne et prévisualiser ici. L’ouverture exige une confirmation explicite dans Paramètres avancés.</div>`;
-  return r.module_actif ? '' : `<div class="tr-admin-callout" style="margin-bottom:12px"><strong>Rubrique gestionnaire désactivée.</strong> Activez-la dans <button type="button" class="tr-admin-inline-link" onclick="trLabPage('parametres','general')">Paramètres avancés</button> quand les thèmes sont prêts.</div>`;
+  if (r.laboratoire_actif === false) return `<div class="tr-admin-callout" style="margin-bottom:12px;border-color:#c0392b"><strong>Laboratoire désactivé (interrupteur d’urgence).</strong> Lecture seule : aucune modification possible, aucun thème appliqué nulle part. Aucune donnée n’a été supprimée. <button type="button" class="tr-admin-inline-link" onclick="trLabPage('options')">Réactiver dans Options avancées</button></div>`;
+  if (!r.exposition_restaurants) return `<div class="tr-admin-callout" style="margin-bottom:12px"><strong>Phase 1 — administration uniquement.</strong> Verrou serveur actif : la rubrique des gestionnaires, la boutique, l’achat, l’application aux sites publics et le thème par défaut sont fermés pour tous les restaurants et employés, quels que soient les réglages. Vous pouvez tout créer, tester, publier en interne et prévisualiser ici. L’ouverture aux restaurants nécessitera votre autorisation explicite.</div>`;
+  return r.module_actif ? '' : `<div class="tr-admin-callout" style="margin-bottom:12px"><strong>Rubrique gestionnaire désactivée.</strong> Activez-la dans <button type="button" class="tr-admin-inline-link" onclick="trLabPage('options')">Options avancées</button> quand les thèmes sont prêts.</div>`;
 }
 function trLabOuvrirBiblio(filtre, tri) { Object.assign(trLab.biblio, {filtre: TR_LAB_BIBLIO[filtre] ? filtre : 'tous', page: 1, tri: tri || trLab.biblio.tri}); trLabPage('bibliotheque', 'themes'); }
 function trLabOuvrirRessources(b) { Object.assign(trLab.ress, {biblio: b, q: '', categorie: '', page: 1, archives: false, favoris: false}); trLabPage('bibliotheque', 'ressources'); }

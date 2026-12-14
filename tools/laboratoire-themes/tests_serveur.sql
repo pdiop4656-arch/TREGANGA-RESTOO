@@ -138,7 +138,7 @@ select banc.ok('K01 interrupteur : écritures d''administration refusées, lectu
   and (public.tr_admin_theme_tableau()->'compteurs'->>'tous')::int > 0);
 select banc.ok('K02 interrupteur : autres réglages refusés tant qu''il est coupé', banc.erreur($q$select public.tr_admin_theme_reglages('{"boutique_active":false}')$q$) ilike '%désactivé%');
 select public.tr_admin_theme_reglages('{"laboratoire_actif":true}');
-select banc.ok('K03 interrupteur : réactivation, aucune donnée perdue', (public.tr_admin_theme_tableau()->'compteurs'->>'tous')::int = 10);
+select banc.ok('K03 interrupteur : réactivation, aucune donnée perdue', (public.tr_admin_theme_tableau()->'compteurs'->>'tous')::int = 20);
 reset role;
 -- ===== Simulation de l'AUTORISATION FUTURE du propriétaire (migration dédiée, hors interface) =====
 -- Les tests suivants vérifient le fonctionnement complet une fois l'ouverture autorisée.
@@ -320,8 +320,8 @@ select banc.qui('00000000-0000-0000-0000-00000000a001');
 select banc.ok('T38 vue d''ensemble : compteurs réels cohérents avec les listes',
   (public.tr_admin_theme_tableau()->'compteurs'->>'tous')::int = (public.tr_admin_theme_liste('tous')->>'total')::int
   and (public.tr_admin_theme_tableau()->>'achats_confirmes')::int = 1 and (public.tr_admin_theme_tableau()->>'revenus_fcfa')::int = 15000);
-select banc.ok('T39 thèmes initiaux : 7 thèmes en test, jamais disponibles au catalogue',
-  jsonb_array_length(public.tr_admin_theme_liste('test', null, 'nom', 1, 50)->'lignes') = 7
+select banc.ok('T39 thèmes initiaux : 7 thèmes v1 + 10 thèmes de démonstration en test, jamais disponibles au catalogue',
+  jsonb_array_length(public.tr_admin_theme_liste('test', null, 'nom', 1, 50)->'lignes') = 17
   and not exists (select 1 from jsonb_array_elements(public.tr_admin_theme_liste('test', null, 'nom', 1, 50)->'lignes') x where (x->'commerce'->>'disponible_catalogue')::boolean));
 select banc.ok('T39b thèmes initiaux : aucune vente ni statistique inventée',
   not exists (select 1 from jsonb_array_elements(public.tr_admin_theme_liste('test', null, 'nom', 1, 50)->'lignes') x
@@ -380,7 +380,7 @@ select banc.ok('V10 bibliothèque : ressources système présentes (sections, mo
   and (public.tr_admin_theme_ressources_compteurs()->'ressources'->'modele'->>'total')::int >= 3
   and (public.tr_admin_theme_ressources_compteurs()->'ressources'->'palette'->>'total')::int >= 5);
 create temp table v2r as select (public.tr_admin_theme_ressource_enregistrer(null, '{"bibliotheque":"section","nom":"Ma section","contenu":{"noeud":{"id":"q1","type":"section","children":[]}}}'::jsonb)->>'id')::uuid id;
-select banc.ok('V10b bibliothèque : liste paginée, recherche et catégories', (public.tr_admin_theme_ressources('section', 'Nos plats')->>'total')::int = 1 and (public.tr_admin_theme_ressources('palette', null, null, false, false, 1, 3)->>'total')::int >= 5 and jsonb_array_length(public.tr_admin_theme_ressources('palette', null, null, false, false, 1, 3)->'lignes') = 3);
+select banc.ok('V10b bibliothèque : liste paginée, recherche et catégories', (public.tr_admin_theme_ressources('section', 'Grille de la carte')->>'total')::int = 1 and (public.tr_admin_theme_ressources('palette', null, null, false, false, 1, 3)->>'total')::int >= 5 and jsonb_array_length(public.tr_admin_theme_ressources('palette', null, null, false, false, 1, 3)->'lignes') = 3);
 select banc.ok('V11 ressource : contenu invalide refusé', banc.erreur($q$select public.tr_admin_theme_ressource_enregistrer(null, '{"bibliotheque":"section","nom":"X","contenu":{"noeud":{"id":"q1","type":"pirate"}}}'::jsonb)$q$) ilike '%inconnu%');
 select public.tr_admin_theme_ressource_enregistrer((select id from v2r), '{"contenu":{"noeud":{"id":"q1","type":"section","props":{"nom":"v2"},"children":[]}}}'::jsonb);
 reset role;
@@ -446,5 +446,25 @@ select banc.ok('V22 données métier toujours intactes après les tests v2',
   (select p from banc.empreinte_metier) = (select md5(string_agg(t::text, ',' order by id)) from public.products t)
   and (select o from banc.empreinte_metier) = (select md5(string_agg(t::text, ',' order by id)) from public.orders t));
 
+
+-- ============================ v3 : pages, nouveaux éléments, installation, masquage ============================
+set role authenticated; select banc.qui('00000000-0000-0000-0000-00000000a001');
+select banc.ok('W01 thème multi-pages accepté (diaporama, forme, galerie)', banc.erreur($q$select public.tr_admin_theme_enregistrer_brouillon((select id from v2t), '{"schema":2,"pages":[{"id":"a","nom":"Accueil","chemin":"","sections":[{"id":"s1","type":"section","children":[{"id":"d1","type":"diaporama","props":{}},{"id":"f1","type":"forme","props":{}}]}]},{"id":"b","nom":"Carte","chemin":"carte","sections":[{"id":"s2","type":"section","children":[{"id":"g1","type":"galerie"}]}]}]}'::jsonb, '', null, false)$q$) is null);
+select banc.ok('W02 deux pages à la même adresse refusées', banc.erreur($q$select public.tr_admin_theme_enregistrer_brouillon((select id from v2t), '{"pages":[{"id":"a","chemin":"x","sections":[]},{"id":"b","chemin":"x","sections":[]}]}'::jsonb, '', null, false)$q$) ilike '%même adresse%');
+select banc.ok('W03 adresse de page invalide refusée', banc.erreur($q$select public.tr_admin_theme_enregistrer_brouillon((select id from v2t), '{"pages":[{"id":"a","chemin":"../x","sections":[]}]}'::jsonb, '', null, false)$q$) ilike '%adresse de page%');
+select banc.ok('W04 installation des fournis idempotente (rien n''est recréé)', (public.tr_admin_theme_installer_fournis('[{"bibliotheque":"palette","nom":"Teranga Soleil","contenu":{"tokens":{"primary":"#112233"}}}]'::jsonb, '[{"slug":"epure","nom":"Épure","definition":{"schema":2,"pages":[]}}]'::jsonb)->>'ressources_ajoutees')::int = 0
+  and (public.tr_admin_theme_installer_fournis('[]'::jsonb, '[{"slug":"epure","nom":"x","definition":{}}]'::jsonb)->>'themes_ajoutes')::int = 0);
+select banc.ok('W05 installation : thème invalide refusé', banc.erreur($q$select public.tr_admin_theme_installer_fournis('[]'::jsonb, '[{"slug":"nouveau-test","nom":"X","definition":{"pages":[{"id":"a","chemin":"","sections":[{"id":"z","type":"pirate"}]}]}}]'::jsonb)$q$) ilike '%inconnu%');
+create temp table w6 as select (public.tr_admin_theme_ressources('section', null, null, false, false, 1, 1)->'lignes'->0->>'id')::uuid id;
+select public.tr_admin_theme_ressource_action((select id from w6), 'masquer');
+select banc.ok('W06 masquer dans le Studio sans supprimer', not exists (select 1 from jsonb_array_elements(public.tr_admin_theme_ressources('section', null, null, false, false, 1, 200, true)->'lignes') x where (x->>'id')::uuid = (select id from w6))
+  and exists (select 1 from jsonb_array_elements(public.tr_admin_theme_ressources('section', null, null, false, false, 1, 200, false)->'lignes') x where (x->>'id')::uuid = (select id from w6)));
+select public.tr_admin_theme_ressource_action((select id from w6), 'afficher');
+select banc.ok('W07 sélection par identifiants (trousse)', (public.tr_admin_theme_ressources(null, null, null, false, false, 1, 50, false, array[(select id from w6)])->>'total')::int = 1);
+select banc.ok('W08 dix thèmes de démonstration : 3 pages chacun, en test, invisibles du catalogue',
+  (select count(*) from jsonb_array_elements(public.tr_admin_theme_liste('test', null, 'nom', 1, 50)->'lignes') x where x->>'slug' in ('epure','prestige','maison-gastronomique','neo','teranga-revisite','elegance','audace','gazette','express','grand-ecran')) = 10);
+reset role;
+select banc.ok('W08b thèmes de démonstration : chaque définition a 3 pages',
+  (select count(*) from public.tr_theme_versions v join public.tr_themes t on t.id = v.theme_id where t.slug in ('epure','prestige','maison-gastronomique','neo','teranga-revisite','elegance','audace','gazette','express','grand-ecran') and jsonb_array_length(v.definition->'pages') = 3) = 10);
 select format('%s %s%s', case when ok then 'OK    ' else 'ECHEC ' end, test, case when detail <> '' then ' — ' || detail else '' end) as resultat from banc.res order by n;
 select count(*) filter (where ok) as reussis, count(*) filter (where not ok) as echecs, count(*) as total from banc.res;

@@ -90,8 +90,26 @@
   }
 
   /* ------------------------------------------------------------------ données dynamiques du restaurant */
-  const R = () => (typeof RESTAURANT !== 'undefined' ? RESTAURANT : {});
-  const nomResto = () => (typeof RESTO_NAME !== 'undefined' && RESTO_NAME) || R().name || 'Votre restaurant';
+  // Source de données : le restaurant réellement affiché (vitrine) ou, pour les miniatures et l'aperçu isolé
+  // du Studio, un jeu de DÉMONSTRATION clairement fictif (jamais enregistré, jamais copié dans un thème).
+  let SRC = null;
+  const svgDemo = (fond, assiette, a, b, c) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="${fond}"/><ellipse cx="200" cy="165" rx="150" ry="112" fill="rgba(0,0,0,.12)"/><circle cx="200" cy="150" r="118" fill="${assiette}"/><circle cx="200" cy="150" r="92" fill="#fffaf2" opacity=".55"/><ellipse cx="175" cy="140" rx="62" ry="44" fill="${a}"/><ellipse cx="232" cy="168" rx="46" ry="30" fill="${b}"/><circle cx="214" cy="118" r="16" fill="${c}"/><circle cx="150" cy="176" r="11" fill="${c}"/></svg>`);
+  const DEMO = (() => {
+    const im = [svgDemo('#e9dccb', '#f7efe3', '#c9762c', '#6f8f3a', '#d94f2b'), svgDemo('#d9e4e8', '#f4f7f8', '#e0a23b', '#a63d2f', '#4f7d3a'), svgDemo('#efe3d3', '#fbf5ec', '#7a3e1d', '#e8c26a', '#2f6b4f'),
+      svgDemo('#f1d9c6', '#fff6ee', '#b5532a', '#f2b544', '#6a8f2e'), svgDemo('#dfe8d8', '#f6faf3', '#c8462f', '#f0c05a', '#3c6e47'), svgDemo('#e8dff0', '#f8f4fb', '#8a3f6b', '#d59a3f', '#4d7a3c')];
+    const pr = [['Thiéboudienne', 'Riz au poisson, légumes mijotés', 3500, 'plats'], ['Yassa poulet', 'Poulet mariné aux oignons et citron', 3000, 'plats'], ['Mafé', 'Sauce arachide, bœuf fondant', 3200, 'plats'],
+      ['Dibi agneau', 'Grillé au feu de bois, oignons', 4500, 'grillades'], ['Brochettes', 'Bœuf épicé, frites maison', 2800, 'grillades'], ['Pastels', 'Beignets au poisson (6 pièces)', 1500, 'entrees'],
+      ['Bissap', 'Jus d’hibiscus frais', 800, 'boissons'], ['Bouye', 'Jus de pain de singe', 1000, 'boissons']];
+    return {restaurant: {id: 'demo', name: 'Restaurant de démonstration', type: 'Cuisine sénégalaise', city: 'Dakar', address: 'Avenue de la Démonstration', phone: '+221 33 000 00 00',
+        hours: Array.from({length: 7}, (_, i) => ({open: i !== 0, from: '11:00', to: '23:00'})), delivery: {enabled: true, zones: [{enabled: true, fee: 1000}]},
+        social: {whatsapp: {enabled: true, value: '221770000000'}, instagram: {enabled: true, value: 'demo'}, facebook: {enabled: true, value: 'demo'}}, galleryPhotos: im.slice(0, 3)},
+      produits: pr.map(([name, desc, price, cat], i) => ({id: 'demo-' + i, name, desc, price, cat, active: true, available: true, photo: im[i % im.length], created_at: '2026-12-0' + (i + 1), __demo: true,
+        variants: i === 0 ? [{name: 'Grande'}] : []})),
+      categories: [{cle: 'plats', libelle: 'Plats', accueil: true}, {cle: 'grillades', libelle: 'Grillades', accueil: true}, {cle: 'entrees', libelle: 'Entrées', accueil: true}, {cle: 'boissons', libelle: 'Boissons', accueil: true}],
+      ventes: ['Thiéboudienne', 'Yassa poulet', 'Dibi agneau', 'Bissap']};
+  })();
+  const R = () => SRC ? SRC.restaurant : (typeof RESTAURANT !== 'undefined' ? RESTAURANT : {});
+  const nomResto = () => SRC ? SRC.restaurant.name : ((typeof RESTO_NAME !== 'undefined' && RESTO_NAME) || R().name || 'Votre restaurant');
   function remplacerVariables(s) {
     const r = R(), soc = r.social || {};
     const vars = {'restaurant.nom': nomResto(), 'restaurant.telephone': r.phone || '', 'restaurant.adresse': r.address || '', 'restaurant.ville': r.city || '',
@@ -99,13 +117,15 @@
       'restaurant.whatsapp': (soc.whatsapp && soc.whatsapp.enabled && soc.whatsapp.value) || ''};
     return String(s || '').replace(/\{\{\s*([a-z.]+)\s*\}\}/g, (m, k) => (k in vars ? E(vars[k]) : m));
   }
-  const produitsVisibles = () => (typeof PRODUCTS !== 'undefined' ? PRODUCTS : []).filter(p => p && p.active);
+  const produitsVisibles = () => (SRC ? SRC.produits : (typeof PRODUCTS !== 'undefined' ? PRODUCTS : [])).filter(p => p && p.active);
   const categories = () => {
+    if (SRC) return SRC.categories;
     const cs = typeof catsState !== 'undefined' ? catsState : {};
     const vis = typeof catsHomeVisible !== 'undefined' ? catsHomeVisible : {};
     return Object.keys(cs).map(k => ({cle: k, libelle: cs[k], accueil: vis[k] !== false}));
   };
   function meilleuresVentes() {
+    if (SRC) return (SRC.ventes || []).map(n => SRC.produits.find(p => p.name === n)).filter(Boolean);
     const tally = {};
     (typeof DEMO_ORDERS !== 'undefined' ? DEMO_ORDERS : []).forEach(o => (o.items || []).forEach(it => {
       let nom, q = 1;
@@ -142,15 +162,16 @@
   const prix = n => (typeof fmt === 'function' ? fmt(n) : (Number(n) || 0).toLocaleString('fr-FR') + ' FCFA');
   const photo = p => {
     const src = (Array.isArray(p.gallery_photos) && p.gallery_photos[0]) || p.photo || '';
-    const s = typeof safeImageSrc === 'function' ? safeImageSrc(src) : (urlImg(src) || '');
+    const s = p.__demo && /^data:image\/svg\+xml/.test(src) ? src : (typeof safeImageSrc === 'function' ? safeImageSrc(src) : (urlImg(src) || ''));
     return s ? `<img src="${E(s)}" alt="${E(p.name)}" loading="lazy" decoding="async">` : `<span class="trb-sans-photo"><i class="fa-solid fa-utensils"></i></span>`;
   };
-  function carteProduit(p, o) {
-    if (o.modele === 'classique' && typeof productCardHtml === 'function') return productCardHtml(p);
+  function carteProduit(p, o, i) {
+    if (o.modele === 'classique' && typeof productCardHtml === 'function' && !SRC) return productCardHtml(p);
     const indispo = p.available === false;
     const variantes = Array.isArray(p.variants) && p.variants.length ? `<span class="trb-p-badge">Options</span>` : '';
     const bouton = o.afficherBouton !== false ? `<button type="button" class="trb-p-btn" data-quick-add-product-id="${E(p.id)}" aria-label="Ajouter ${E(p.name)}">${o.texteBouton ? E(o.texteBouton) : '<i class="fa-solid fa-plus"></i>'}</button>` : '';
-    return `<article class="trb-p trb-p-${E(o.modele || 'carte')}${indispo ? ' trb-p-indispo' : ''}">
+    const eff = ` trb-pe-${E(choix(o.effetImage, ['zoom', 'assombrir', 'noir_blanc', 'aucun'], 'zoom'))} trb-pb-${E(choix(o.effetBouton, ['aucun', 'pulsation', 'soulever', 'tourner'], 'aucun'))}${o.apparition && o.apparition !== 'aucune' ? ` trb-p-app trb-p-app-${E(choix(o.apparition, ['fondu', 'glisser', 'zoom'], 'fondu'))}` : ''}${o.prixEnAvant ? ' trb-p-prix-avant' : ''}`;
+    return `<article class="trb-p trb-p-${E(o.modele || 'carte')}${indispo ? ' trb-p-indispo' : ''}${eff}" style="--i:${Number(i) || 0}">
       ${o.modele !== 'minimal' ? `<div class="trb-p-img" data-open-product-id="${E(p.id)}">${photo(p)}${indispo ? '<span class="trb-p-rupture">Rupture</span>' : ''}${variantes}</div>` : ''}
       <div class="trb-p-corps"><h3 class="trb-p-nom" data-open-product-id="${E(p.id)}">${E(p.name)}</h3>
         ${o.afficherDescription !== false && p.desc ? `<p class="trb-p-desc">${E(p.desc)}</p>` : ''}
@@ -209,13 +230,14 @@
     {cle: 'alt', libelle: 'Texte alternatif', type: 'texte'}, {cle: 'ajustement', libelle: 'Affichage', type: 'choix', options: [['cover', 'Remplir (recadrer)'], ['contain', 'Contenir'], ['fill', 'Étirer'], ['none', 'Taille réelle']]},
     {cle: 'ratio', libelle: 'Format', type: 'choix', options: [['', 'Libre'], ['1/1', 'Carré'], ['4/3', '4/3'], ['3/4', '3/4 portrait'], ['16/9', '16/9'], ['21/9', 'Panoramique']]},
     {cle: 'posX', libelle: 'Cadrage horizontal (%)', type: 'nombre', min: 0, max: 100}, {cle: 'posY', libelle: 'Cadrage vertical (%)', type: 'nombre', min: 0, max: 100},
-    {cle: 'opacite', libelle: 'Opacité (0–1)', type: 'nombre', min: 0, max: 1, pas: 0.05}, {cle: 'lien', libelle: 'Lien', type: 'lien'}, {cle: 'legende', libelle: 'Légende', type: 'texte'}],
+    {cle: 'zoom', libelle: 'Zoom du recadrage (%)', type: 'nombre', min: 100, max: 300}, {cle: 'opacite', libelle: 'Opacité (0–1)', type: 'nombre', min: 0, max: 1, pas: 0.05}, {cle: 'lien', libelle: 'Lien', type: 'lien'}, {cle: 'legende', libelle: 'Légende', type: 'texte'}],
     defauts: () => ({src: '', alt: '', ajustement: 'cover', ratio: '4/3', posX: 50, posY: 50, opacite: 1}),
     rendu: n => { const p = n.props || {}, s = urlImg(p.src), sm = urlImg(p.srcMobile);
       if (!s) return `<div class="trb-vide-media"><i class="fa-regular fa-image"></i><span>Choisissez une image</span></div>`;
-      const st = `object-fit:${choix(p.ajustement, ['cover', 'contain', 'fill', 'none'], 'cover')};object-position:${nombre(p.posX, 0, 100, 50)}% ${nombre(p.posY, 0, 100, 50)}%;opacity:${nombre(p.opacite, 0, 1, 1)};${p.ratio && /^\d{1,2}\/\d{1,2}$/.test(p.ratio) ? `aspect-ratio:${p.ratio};` : ''}`;
+      const z = nombre(p.zoom, 100, 300, 100);
+      const st = `object-fit:${choix(p.ajustement, ['cover', 'contain', 'fill', 'none'], 'cover')};object-position:${nombre(p.posX, 0, 100, 50)}% ${nombre(p.posY, 0, 100, 50)}%;opacity:${nombre(p.opacite, 0, 1, 1)};${p.ratio && /^\d{1,2}\/\d{1,2}$/.test(p.ratio) ? `aspect-ratio:${p.ratio};` : ''}${z > 100 ? `transform:scale(${z / 100});transform-origin:${nombre(p.posX, 0, 100, 50)}% ${nombre(p.posY, 0, 100, 50)}%;` : ''}`;
       const img = `<picture>${sm ? `<source media="(max-width:640px)" srcset="${E(sm)}">` : ''}<img class="trb-img" src="${E(s)}" alt="${E(p.alt)}" loading="lazy" decoding="async" style="${st}"></picture>`;
-      return `<figure class="trb-figure">${p.lien && urlLien(p.lien) ? `<a href="${E(p.lien)}">${img}</a>` : img}${p.legende ? `<figcaption>${E(p.legende)}</figcaption>` : ''}</figure>`; }});
+      return `<figure class="trb-figure"${z > 100 ? ' style="overflow:hidden"' : ''}>${p.lien && urlLien(p.lien) ? `<a href="${E(p.lien)}">${img}</a>` : img}${p.legende ? `<figcaption>${E(p.legende)}</figcaption>` : ''}</figure>`; }});
   def('bouton', {libelle: 'Bouton', icone: 'fa-hand-pointer', champs: [{cle: 'texte', libelle: 'Texte', type: 'texte'}, {cle: 'action', libelle: 'Action', type: 'choix', options: ACTIONS_BOUTON},
     {cle: 'cible', libelle: 'Lien ou ancre (#menu)', type: 'lien'}, {cle: 'style', libelle: 'Style', type: 'choix', options: [['plein', 'Plein'], ['contour', 'Contour'], ['texte', 'Texte seul'], ['doux', 'Doux']]},
     {cle: 'taille', libelle: 'Taille', type: 'choix', options: [['p', 'Petit'], ['m', 'Moyen'], ['g', 'Grand']]}, {cle: 'icone', libelle: 'Icône', type: 'icone'},
@@ -276,16 +298,17 @@
     defauts: () => ({liens: [{texte: 'Accueil', cible: '#accueil'}, {texte: 'Menu', cible: '#menu'}, {texte: 'Contact', cible: '#contact'}], orientation: 'h'}),
     rendu: n => navHtml(n.props || {})});
   def('entete', {libelle: 'En-tête complet', groupe: 'En-tête et navigation', icone: 'fa-window-maximize', champs: [
-    {cle: 'variante', libelle: 'Type d’en-tête', type: 'choix', options: [['classique', 'Classique'], ['transparent', 'Transparent (sur la bannière)'], ['collant', 'Fixe en haut (reste visible)'], ['centre', 'Logo centré']]},
+    {cle: 'variante', libelle: 'Type d’en-tête', type: 'choix', options: [['classique', 'Classique'], ['transparent', 'Transparent (sur la bannière)'], ['collant', 'Fixe en haut (reste visible)'], ['centre', 'Logo centré'], ['minimal', 'Minimal (logo + menu mobile)'], ['barre', 'Avec barre d’informations'], ['pilule', 'Flottant arrondi']]},
+    {cle: 'infos', libelle: 'Texte de la barre d’informations', type: 'texte', variables: true, si: p => p.variante === 'barre'},
     {cle: 'logoSource', libelle: 'Logo', type: 'choix', options: [['restaurant', 'Logo du restaurant'], ['image', 'Image personnalisée']]}, {cle: 'logoSrc', libelle: 'Image du logo', type: 'image'},
     {cle: 'afficherNom', libelle: 'Afficher le nom', type: 'bascule'},
-    {cle: 'liens', libelle: 'Liens du menu', type: 'liste', sousChamps: [{cle: 'texte', libelle: 'Texte', type: 'texte'}, {cle: 'cible', libelle: 'Ancre ou lien', type: 'lien'}]},
+    {cle: 'liens', libelle: 'Liens du menu', type: 'liste', sousChamps: [{cle: 'texte', libelle: 'Texte', type: 'texte'}, {cle: 'cible', libelle: 'Page (#/menu), ancre (#contact) ou lien', type: 'lien'}, {cle: 'sous', libelle: 'Menu déroulant (une ligne « Texte|lien » par entrée)', type: 'zone'}]},
     {cle: 'boutonTexte', libelle: 'Bouton d’action', type: 'texte'}, {cle: 'boutonAction', libelle: 'Action du bouton', type: 'choix', options: ACTIONS_BOUTON},
     {cle: 'panier', libelle: 'Icône panier', type: 'bascule'}, {cle: 'telephone', libelle: 'Afficher le téléphone', type: 'bascule'}],
     defauts: () => ({variante: 'classique', logoSource: 'restaurant', afficherNom: true, liens: [{texte: 'Accueil', cible: '#accueil'}, {texte: 'Menu', cible: '#menu'}, {texte: 'Contact', cible: '#contact'}], boutonTexte: 'Commander', boutonAction: 'menu', panier: true}),
-    rendu: n => { const p = n.props || {}, v = choix(p.variante, ['classique', 'transparent', 'collant', 'centre'], 'classique');
+    rendu: n => { const p = n.props || {}, v = choix(p.variante, ['classique', 'transparent', 'collant', 'centre', 'minimal', 'barre', 'pilule'], 'classique');
       const r = R();
-      return `<header class="trb-entete trb-entete-${v}"><div class="trb-entete-in">
+      return `<header class="trb-entete trb-entete-${v}">${v === 'barre' ? `<div class="trb-entete-infos"><span>${remplacerVariables(E(p.infos || '{{restaurant.adresse}} · {{restaurant.telephone}}'))}</span>${W.reseaux_sociaux.rendu({props: {style: 'simple', taille: 14}})}</div>` : ''}<div class="trb-entete-in">
         ${logoHtml({source: p.logoSource, src: p.logoSrc, taille: 42, afficherNom: p.afficherNom})}
         <nav class="trb-entete-nav">${navHtml({liens: p.liens, orientation: 'h'})}</nav>
         <div class="trb-entete-actions">${p.telephone && r.phone ? `<a class="trb-entete-tel" href="tel:${E(String(r.phone).replace(/[^\d+]/g, ''))}"><i class="fa-solid fa-phone"></i> ${E(r.phone)}</a>` : ''}
@@ -320,11 +343,12 @@
       const url = (k, v) => k === 'whatsapp' ? `https://wa.me/${String(v).replace(/\D/g, '')}` : (/^https:\/\//.test(v) ? v : `https://${k}.com/${String(v).replace(/^@/, '')}`);
       const l = Object.keys(ic).filter(k => s[k] && s[k].enabled && s[k].value).map(k => `<a class="trb-reseau trb-reseau-${E(p.style || 'rond')}" href="${E(url(k, s[k].value))}" target="_blank" rel="noopener noreferrer" aria-label="${k}" style="font-size:${nombre(p.taille, 14, 60, 22)}px"><i class="fa-brands ${ic[k]}"></i></a>`);
       return `<div class="trb-reseaux">${l.join('') || '<span class="trb-muet">Aucun réseau social renseigné par le restaurant.</span>'}</div>`; }});
-  def('livraison', {libelle: 'Retrait et livraison', groupe: 'Commande', icone: 'fa-truck', champs: [{cle: 'titre', libelle: 'Titre', type: 'texte'}],
+  def('livraison', {libelle: 'Retrait et livraison', groupe: 'Commande', icone: 'fa-truck', champs: [{cle: 'titre', libelle: 'Titre', type: 'texte'}, {cle: 'boutons', libelle: 'Afficher comme boutons de commande', type: 'bascule'}],
     defauts: () => ({titre: 'Comment commander'}),
     rendu: n => { const p = n.props || {}, d = R().delivery || {}, zones = (Array.isArray(d.zones) ? d.zones : []).filter(z => z.enabled !== false);
       const items = [['fa-utensils', 'Sur place'], ['fa-bag-shopping', 'À emporter']];
       if (d.enabled) items.push(['fa-motorcycle', 'Livraison' + (zones.length ? ` · dès ${prix(Math.min(...zones.map(z => Number(z.fee) || 0)))}` : '')]);
+      if (p.boutons) return `<div class="trb-livraison">${p.titre ? `<h3>${E(p.titre)}</h3>` : ''}<div class="trb-livraison-modes">${items.map(([i, t]) => `<button type="button" class="trb-btn trb-btn-doux trb-btn-m" data-tr-action="menu"><i class="fa-solid ${i}"></i> ${E(t)}</button>`).join('')}</div></div>`;
       return `<div class="trb-livraison">${p.titre ? `<h3>${E(p.titre)}</h3>` : ''}<div class="trb-livraison-modes">${items.map(([i, t]) => `<span><i class="fa-solid ${i}"></i> ${E(t)}</span>`).join('')}</div></div>`; }});
   def('pied_de_page', {libelle: 'Pied de page', groupe: 'Pied de page', icone: 'fa-window-minimize', champs: [
     {cle: 'colonnes', libelle: 'Colonnes', type: 'liste', sousChamps: [{cle: 'type', libelle: 'Contenu', type: 'choix', options: [['logo', 'Logo et présentation'], ['liens', 'Liens'], ['contact', 'Coordonnées'], ['horaires', 'Horaires'], ['reseaux', 'Réseaux sociaux'], ['texte', 'Texte libre']]}, {cle: 'titre', libelle: 'Titre', type: 'texte'}, {cle: 'texte', libelle: 'Texte / liens (Texte|#ancre par ligne)', type: 'zone'}]},
@@ -350,7 +374,12 @@
     {cle: 'categorieRang', libelle: 'ou rang de la catégorie (1 = première)', type: 'nombre', min: 0, max: 30, si: p => p.source === 'categorie'},
     {cle: 'limite', libelle: 'Nombre maximum (0 = tous)', type: 'nombre', min: 0, max: 200}, {cle: 'tri', libelle: 'Tri', type: 'choix', options: [['ordre', 'Ordre du restaurant'], ['prix_asc', 'Prix croissant'], ['prix_desc', 'Prix décroissant'], ['nom', 'Nom']]}];
   def('grille_produits', {libelle: 'Grille de produits', groupe: 'Menu et produits', icone: 'fa-grip', dynamique: true, champs: CHAMPS_PRODUITS.concat([
-    {cle: 'colonnes', libelle: 'Colonnes par écran', type: 'colonnes'}, {cle: 'modele', libelle: 'Modèle de carte', type: 'choix', options: [['carte', 'Carte moderne'], ['classique', 'Carte TerangaResto'], ['horizontal', 'Horizontale'], ['image', 'Image en avant'], ['minimal', 'Sans image']]},
+    {cle: 'disposition', libelle: 'Disposition', type: 'choix', options: [['grille', 'Grille'], ['carrousel', 'Carrousel (défilement avec flèches)'], ['liste_v', 'Liste verticale'], ['liste_h', 'Liste horizontale (défilement)'], ['editorial', 'Éditoriale (grande carte + petites)'], ['compact', 'Compacte (petites images)']]},
+    {cle: 'colonnes', libelle: 'Colonnes par écran', type: 'colonnes'}, {cle: 'modele', libelle: 'Modèle de carte', type: 'choix', options: [['carte', 'Carte moderne'], ['classique', 'Carte TerangaResto'], ['horizontal', 'Image et texte côte à côte'], ['image', 'Image dominante (texte sur photo)'], ['premium', 'Premium (cadre élégant)'], ['minimal', 'Sans image']]},
+    {cle: 'prixEnAvant', libelle: 'Prix mis en évidence', type: 'bascule'},
+    {cle: 'effetImage', libelle: 'Effet sur l’image au survol', type: 'choix', options: [['zoom', 'Zoom'], ['assombrir', 'Assombrir'], ['noir_blanc', 'Noir et blanc → couleur'], ['aucun', 'Aucun']]},
+    {cle: 'effetBouton', libelle: 'Effet sur le bouton', type: 'choix', options: [['aucun', 'Aucun'], ['pulsation', 'Pulsation'], ['soulever', 'Soulever au survol'], ['tourner', 'Rotation au survol']]},
+    {cle: 'apparition', libelle: 'Apparition des produits', type: 'choix', options: [['aucune', 'Aucune'], ['fondu', 'Fondu en cascade'], ['glisser', 'Glissement en cascade'], ['zoom', 'Zoom en cascade']]},
     {cle: 'afficherPrix', libelle: 'Afficher le prix', type: 'bascule'}, {cle: 'afficherDescription', libelle: 'Afficher la description', type: 'bascule'}, {cle: 'afficherBouton', libelle: 'Bouton d’ajout au panier', type: 'bascule'}, {cle: 'texteBouton', libelle: 'Texte du bouton (vide = +)', type: 'texte'},
     {cle: 'filtres', libelle: 'Filtres par catégorie au-dessus', type: 'bascule'}, {cle: 'recherche', libelle: 'Champ de recherche', type: 'bascule'}, {cle: 'vide', libelle: 'Message si aucun produit', type: 'texte'}]),
     defauts: () => ({titre: 'Notre carte', source: 'tous', limite: 8, colonnes: {d: 4, t: 3, m: 2}, modele: 'carte', afficherPrix: true, afficherDescription: true, afficherBouton: true, vide: 'Aucun produit à afficher pour le moment.'}),
@@ -360,8 +389,12 @@
       return `<div class="trb-produits">${p.titre ? `<div class="trb-entete-bloc"><h2>${remplacerVariables(E(p.titre))}</h2>${p.sousTitre ? `<p>${E(p.sousTitre)}</p>` : ''}</div>` : ''}
         ${p.filtres ? `<div class="trb-filtres">${[{cle: 'all', libelle: 'Tout'}].concat(cats).map(c => `<button type="button" class="${filtre === c.cle ? 'actif' : ''}" data-trb-filtre="${E(n.id)}" data-cat="${E(c.cle)}">${E(c.libelle)}</button>`).join('')}</div>` : ''}
         ${p.recherche ? `<input type="search" class="trb-recherche" placeholder="Rechercher un plat" value="${E(ctx.etat(n.id, 'q') || '')}" data-trb-recherche="${E(n.id)}" aria-label="Rechercher un plat">` : ''}
-        <div class="trb-grille">${l.map(x => carteProduit(x, p)).join('') || `<p class="trb-muet">${E(p.vide || 'Aucun produit à afficher.')}</p>`}</div></div>`; },
-    cssSupp: (n, sel) => { const c = (n.props || {}).colonnes || {}; return `${sel} .trb-grille{grid-template-columns:repeat(${nombre(c.d, 1, 6, 4)},minmax(0,1fr))}${MEDIA.t}{${sel} .trb-grille{grid-template-columns:repeat(${nombre(c.t, 1, 6, 3)},minmax(0,1fr))}}${MEDIA.m}{${sel} .trb-grille{grid-template-columns:repeat(${nombre(c.m, 1, 3, 2)},minmax(0,1fr))}}`; }});
+        ${(() => { const d = choix(p.disposition, ['grille', 'carrousel', 'liste_v', 'liste_h', 'editorial', 'compact'], 'grille'), defile = d === 'carrousel' || d === 'liste_h';
+          return `<div class="trb-defile-zone">${defile ? `<button type="button" class="trb-fleche trb-fleche-g" data-trb-defiler="-1" aria-label="Précédent"><i class="fa-solid fa-chevron-left"></i></button>` : ''}<div class="trb-grille trb-grille-${d}">${l.map((x, i) => carteProduit(x, d === 'liste_v' || d === 'liste_h' ? Object.assign({}, p, {modele: p.modele === 'minimal' ? 'minimal' : 'horizontal'}) : d === 'compact' ? Object.assign({}, p, {modele: 'compact'}) : p, i)).join('') || `<p class="trb-muet">${E(p.vide || 'Aucun produit à afficher.')}</p>`}</div>${defile ? `<button type="button" class="trb-fleche trb-fleche-d" data-trb-defiler="1" aria-label="Suivant"><i class="fa-solid fa-chevron-right"></i></button>` : ''}</div>`; })()}</div>`; },
+    cssSupp: (n, sel) => { const p = n.props || {}, c = p.colonnes || {}, d = p.disposition || 'grille';
+      if (d === 'carrousel' || d === 'liste_h') return `${sel} .trb-grille{grid-auto-columns:calc(${100 / nombre(c.d, 1, 6, 4)}% - 14px)}${MEDIA.t}{${sel} .trb-grille{grid-auto-columns:calc(${100 / nombre(c.t, 1, 6, 3)}% - 14px)}}${MEDIA.m}{${sel} .trb-grille{grid-auto-columns:calc(${100 / nombre(c.m, 1, 3, 1)}% - 10px)}}`;
+      if (d === 'liste_v') return `${sel} .trb-grille{grid-template-columns:repeat(${Math.min(2, nombre(c.d, 1, 2, 1))},minmax(0,1fr))}${MEDIA.m}{${sel} .trb-grille{grid-template-columns:1fr}}`;
+      return `${sel} .trb-grille{grid-template-columns:repeat(${nombre(c.d, 1, 6, 4)},minmax(0,1fr))}${MEDIA.t}{${sel} .trb-grille{grid-template-columns:repeat(${nombre(c.t, 1, 6, 3)},minmax(0,1fr))}}${MEDIA.m}{${sel} .trb-grille{grid-template-columns:repeat(${nombre(c.m, 1, 3, 2)},minmax(0,1fr))}}`; }});
   def('liste_produits', {libelle: 'Liste de menu', groupe: 'Menu et produits', icone: 'fa-list', dynamique: true, champs: CHAMPS_PRODUITS.concat([{cle: 'grouper', libelle: 'Grouper par catégorie', type: 'bascule'}, {cle: 'pointilles', libelle: 'Pointillés jusqu’au prix', type: 'bascule'}, {cle: 'photos', libelle: 'Petites photos', type: 'bascule'}]),
     defauts: () => ({titre: 'Le menu', source: 'tous', limite: 0, grouper: true, pointilles: true, photos: false}),
     rendu: n => { const p = n.props || {}, l = selectionProduits(p);
@@ -383,13 +416,16 @@
         <div class="trb-vedette-txt">${p.surTitre ? `<span class="trb-surtitre">${E(p.surTitre)}</span>` : ''}<h2>${E(x.name)}</h2>${x.desc ? `<p>${E(x.desc)}</p>` : ''}<div class="trb-vedette-prix">${E(prix(x.price))}</div>
           <button type="button" class="trb-btn trb-btn-plein trb-btn-m" data-quick-add-product-id="${E(x.id)}"><i class="fa-solid fa-plus"></i> ${E(p.texteBouton || 'Ajouter')}</button></div></div>`; }});
   def('categories', {libelle: 'Catégories', groupe: 'Menu et produits', icone: 'fa-tags', dynamique: true, champs: [
-    {cle: 'titre', libelle: 'Titre', type: 'texte'}, {cle: 'modele', libelle: 'Présentation', type: 'choix', options: [['pastilles', 'Pastilles'], ['cartes', 'Cartes avec image'], ['ronds', 'Ronds avec image'], ['liste', 'Liste']]},
+    {cle: 'titre', libelle: 'Titre', type: 'texte'}, {cle: 'modele', libelle: 'Présentation', type: 'choix', options: [['pastilles', 'Pastilles horizontales'], ['cartes', 'Cartes avec image'], ['ronds', 'Ronds avec image'], ['carrousel', 'Carrousel d’images'], ['icones', 'Icônes'], ['verticale', 'Liste verticale'], ['liste', 'Liste simple']]},
     {cle: 'accueilSeulement', libelle: 'Seulement les catégories choisies pour l’accueil', type: 'bascule'}, {cle: 'action', libelle: 'Au clic', type: 'choix', options: [['filtrer', 'Filtrer les grilles de produits de la page'], ['menu', 'Ouvrir le menu complet sur la catégorie']]}],
     defauts: () => ({titre: '', modele: 'cartes', accueilSeulement: true, action: 'filtrer'}),
     rendu: n => { const p = n.props || {}, covers = typeof storefrontCategoryCoverPhoto === 'function' ? storefrontCategoryCoverPhoto : null;
       const cats = categories().filter(c => !p.accueilSeulement || c.accueil).filter(c => produitsVisibles().some(x => x.cat === c.cle));
-      const img = c => { const u = covers ? covers(c.cle) : ((produitsVisibles().find(x => x.cat === c.cle) || {}).photo || ''); const s = typeof safeImageSrc === 'function' ? safeImageSrc(u) : urlImg(u); return s ? `<img src="${E(s)}" alt="" loading="lazy">` : `<i class="fa-solid fa-utensils"></i>`; };
-      return `<div class="trb-cats trb-cats-${E(choix(p.modele, ['pastilles', 'cartes', 'ronds', 'liste'], 'cartes'))}">${p.titre ? `<h2>${E(p.titre)}</h2>` : ''}<div class="trb-cats-liste">${cats.map(c => `<button type="button" class="trb-cat" data-trb-cat="${E(c.cle)}" data-trb-cat-action="${E(p.action || 'filtrer')}">${p.modele === 'cartes' || p.modele === 'ronds' ? `<span class="trb-cat-img">${img(c)}</span>` : ''}<span class="trb-cat-nom">${E(c.libelle)}</span></button>`).join('') || '<span class="trb-muet">Aucune catégorie avec des produits.</span>'}</div></div>`; }});
+      const img = c => { const pr = produitsVisibles().find(x => x.cat === c.cle) || {}; if (SRC) return pr.photo ? `<img src="${E(pr.photo)}" alt="" loading="lazy">` : `<i class="fa-solid fa-utensils"></i>`;
+        const u = covers ? covers(c.cle) : (pr.photo || ''); const s = typeof safeImageSrc === 'function' ? safeImageSrc(u) : urlImg(u); return s ? `<img src="${E(s)}" alt="" loading="lazy">` : `<i class="fa-solid fa-utensils"></i>`; };
+      const ico = c => { const t = (c.libelle + ' ' + c.cle).toLowerCase(); const m = [[/boisson|jus|drink|cocktail/, 'fa-mug-hot'], [/dessert|glace|sucr|gâteau|gateau/, 'fa-ice-cream'], [/pizza/, 'fa-pizza-slice'], [/burger|sandwich/, 'fa-burger'], [/grill|brochette|viande|dibi/, 'fa-drumstick-bite'], [/poisson|fruits de mer/, 'fa-fish'], [/entr|salade/, 'fa-leaf'], [/petit|déj|dej|café|cafe/, 'fa-mug-saucer']].find(([r]) => r.test(t)); return m ? m[1] : 'fa-utensils'; };
+      const mod = choix(p.modele, ['pastilles', 'cartes', 'ronds', 'carrousel', 'icones', 'verticale', 'liste'], 'cartes'), avecImg = ['cartes', 'ronds', 'carrousel'].includes(mod);
+      return `<div class="trb-cats trb-cats-${E(mod)}">${p.titre ? `<h2>${E(p.titre)}</h2>` : ''}<div class="trb-cats-liste">${cats.map(c => `<button type="button" class="trb-cat" data-trb-cat="${E(c.cle)}" data-trb-cat-action="${E(p.action || 'filtrer')}">${avecImg ? `<span class="trb-cat-img">${img(c)}</span>` : mod === 'icones' ? `<span class="trb-cat-ic"><i class="fa-solid ${ico(c)}"></i></span>` : ''}<span class="trb-cat-nom">${E(c.libelle)}</span>${mod === 'verticale' ? `<span class="trb-cat-nb">${produitsVisibles().filter(x => x.cat === c.cle).length}</span><i class="fa-solid fa-chevron-right"></i>` : ''}</button>`).join('') || '<span class="trb-muet">Aucune catégorie avec des produits.</span>'}</div></div>`; }});
   def('bouton_panier', {libelle: 'Bouton panier', groupe: 'Commande', icone: 'fa-bag-shopping', dynamique: true, champs: [{cle: 'texte', libelle: 'Texte', type: 'texte'}, {cle: 'afficherTotal', libelle: 'Afficher le total', type: 'bascule'}, {cle: 'style', libelle: 'Style', type: 'choix', options: [['plein', 'Plein'], ['contour', 'Contour']]}],
     defauts: () => ({texte: 'Mon panier', afficherTotal: true, style: 'plein'}),
     rendu: n => { const p = n.props || {}; return `<button type="button" class="trb-btn trb-btn-${E(p.style || 'plein')} trb-btn-m" data-tr-action="panier"><i class="fa-solid fa-bag-shopping"></i> ${E(p.texte || 'Panier')} <span class="trb-panier-nb" data-trb-panier-nb>0</span>${p.afficherTotal ? ' · <span data-trb-panier-total>0</span>' : ''}</button>`; }});
@@ -398,8 +434,52 @@
     rendu: n => { const p = n.props || {}; return `<div class="trb-resume" data-trb-resume>${p.titre ? `<h3>${E(p.titre)}</h3>` : ''}<div data-trb-resume-corps data-vide="${E(p.vide || '')}"></div><div class="trb-resume-actions"><button type="button" class="trb-btn trb-btn-contour trb-btn-p" data-tr-action="panier">Voir le panier</button><button type="button" class="trb-btn trb-btn-plein trb-btn-p" data-tr-action="commander">Commander</button></div></div>`; }});
   def('bouton_commander', {libelle: 'Bouton commander', groupe: 'Commande', icone: 'fa-cart-arrow-down', champs: W.bouton.champs, defauts: () => ({texte: 'Commander maintenant', action: 'commander', style: 'plein', taille: 'g', icone: 'fa-solid fa-cart-arrow-down', alignement: 'center'}), rendu: n => W.bouton.rendu(n)});
 
+  def('diaporama', {libelle: 'Diaporama (slider)', groupe: 'Base', icone: 'fa-images', champs: [
+    {cle: 'slides', libelle: 'Diapositives', type: 'liste', sousChamps: [{cle: 'image', libelle: 'Image', type: 'image'}, {cle: 'surTitre', libelle: 'Sur-titre', type: 'texte'}, {cle: 'titre', libelle: 'Titre', type: 'texte', variables: true}, {cle: 'texte', libelle: 'Texte', type: 'zone'}, {cle: 'boutonTexte', libelle: 'Bouton', type: 'texte'}, {cle: 'boutonAction', libelle: 'Action', type: 'choix', options: ACTIONS_BOUTON}, {cle: 'cible', libelle: 'Lien', type: 'lien'}]},
+    {cle: 'hauteur', libelle: 'Hauteur', type: 'choix', options: [['ecran', 'Plein écran'], ['grande', 'Grande (70 %)'], ['moyenne', 'Moyenne (520 px)'], ['petite', 'Petite (380 px)']]},
+    {cle: 'auto', libelle: 'Défilement automatique', type: 'bascule'}, {cle: 'intervalle', libelle: 'Intervalle (ms)', type: 'nombre', min: 2000, max: 20000, pas: 500},
+    {cle: 'effet', libelle: 'Transition', type: 'choix', options: [['fondu', 'Fondu'], ['glissement', 'Glissement'], ['zoom', 'Zoom lent (Ken Burns)']]},
+    {cle: 'voile', libelle: 'Assombrissement (0–0,9)', type: 'nombre', min: 0, max: 0.9, pas: 0.05}, {cle: 'alignement', libelle: 'Alignement du texte', type: 'choix', options: [['gauche', 'Gauche'], ['centre', 'Centre']]}, {cle: 'fleches', libelle: 'Flèches et points', type: 'bascule'}],
+    defauts: () => ({slides: [{titre: '{{restaurant.nom}}', texte: 'Bienvenue', boutonTexte: 'Voir le menu', boutonAction: 'menu'}, {titre: 'Spécialités maison', texte: 'Préparées chaque jour', boutonTexte: 'Commander', boutonAction: 'commander'}], hauteur: 'grande', auto: true, intervalle: 5000, effet: 'fondu', voile: 0.45, alignement: 'gauche', fleches: true}),
+    rendu: n => { const p = n.props || {}, l = (Array.isArray(p.slides) ? p.slides : []).slice(0, 10), h = {ecran: '100vh', grande: '70vh', moyenne: '520px', petite: '380px'}[p.hauteur] || '70vh';
+      const ef = choix(p.effet, ['fondu', 'glissement', 'zoom'], 'fondu');
+      return `<div class="trb-diapo trb-diapo-${ef}${p.alignement === 'centre' ? ' trb-diapo-centre' : ''}" data-trb-diapo="${p.auto !== false ? nombre(p.intervalle, 2000, 20000, 5000) : 0}" style="height:${h};min-height:320px">
+        ${l.map((x, i) => { const u = urlImg(x.image); return `<div class="trb-slide${i === 0 ? ' actif' : ''}" data-i="${i}">${u ? `<div class="trb-slide-img" style="background-image:url('${E(u)}')"></div>` : '<div class="trb-slide-img trb-slide-vide"></div>'}<div class="trb-slide-voile" style="opacity:${nombre(p.voile, 0, 0.9, 0.45)}"></div>
+          <div class="trb-slide-txt">${x.surTitre ? `<span class="trb-surtitre">${E(x.surTitre)}</span>` : ''}${x.titre ? `<h2>${remplacerVariables(E(x.titre))}</h2>` : ''}${x.texte ? `<p>${remplacerVariables(E(x.texte))}</p>` : ''}${x.boutonTexte ? boutonHtml({texte: x.boutonTexte, action: x.boutonAction || 'menu', cible: x.cible, style: 'plein', taille: 'g'}, 'trb-btn') : ''}</div></div>`; }).join('')}
+        ${p.fleches !== false && l.length > 1 ? `<button type="button" class="trb-fleche trb-fleche-g" data-trb-diapo-aller="-1" aria-label="Diapositive précédente"><i class="fa-solid fa-chevron-left"></i></button><button type="button" class="trb-fleche trb-fleche-d" data-trb-diapo-aller="1" aria-label="Diapositive suivante"><i class="fa-solid fa-chevron-right"></i></button><div class="trb-points">${l.map((_, i) => `<button type="button" class="${i === 0 ? 'actif' : ''}" data-trb-diapo-point="${i}" aria-label="Diapositive ${i + 1}"></button>`).join('')}</div>` : ''}</div>`; }});
+  def('forme', {libelle: 'Forme décorative', groupe: 'Base', icone: 'fa-shapes', champs: [
+    {cle: 'forme', libelle: 'Forme', type: 'choix', options: [['cercle', 'Cercle'], ['carre', 'Carré arrondi'], ['blob', 'Forme organique'], ['vague', 'Vague (séparateur)'], ['triangle', 'Triangle'], ['etoile', 'Étoile'], ['ligne', 'Trait épais']]},
+    {cle: 'couleur', libelle: 'Couleur', type: 'couleur'}, {cle: 'largeur', libelle: 'Largeur (px, 0 = pleine)', type: 'nombre', min: 0, max: 1600}, {cle: 'hauteur', libelle: 'Hauteur (px)', type: 'nombre', min: 4, max: 800},
+    {cle: 'rotation', libelle: 'Rotation (°)', type: 'nombre', min: -180, max: 180}, {cle: 'opacite', libelle: 'Opacité (0–1)', type: 'nombre', min: 0, max: 1, pas: 0.05}, {cle: 'alignement', libelle: 'Position', type: 'choix', options: [['center', 'Centre'], ['flex-start', 'Gauche'], ['flex-end', 'Droite']]}],
+    defauts: () => ({forme: 'blob', couleur: 'var(--primary)', largeur: 220, hauteur: 220, rotation: 0, opacite: 1, alignement: 'center'}),
+    rendu: n => { const p = n.props || {}, c = couleur(p.couleur) || 'var(--primary,#e63946)', f = choix(p.forme, ['cercle', 'carre', 'blob', 'vague', 'triangle', 'etoile', 'ligne'], 'blob');
+      const w = nombre(p.largeur, 0, 1600, 220), h = nombre(p.hauteur, 4, 800, 220);
+      const chemins = {cercle: '<circle cx="50" cy="50" r="50"/>', carre: '<rect width="100" height="100" rx="18"/>', blob: '<path d="M78 14c13 10 20 29 16 46-4 18-18 33-36 37S20 92 10 76 0 37 13 21 64 4 78 14z"/>', vague: '<path d="M0 60 Q25 20 50 55 T100 50 V100 H0z"/>', triangle: '<path d="M50 4 96 92H4z"/>', etoile: '<path d="M50 4l13 30 32 3-24 21 7 32-28-17-28 17 7-32L5 37l32-3z"/>', ligne: '<rect y="35" width="100" height="30" rx="15"/>'};
+      return `<div class="trb-forme" style="display:flex;justify-content:${choix(p.alignement, ['center', 'flex-start', 'flex-end'], 'center')}"><svg viewBox="0 0 100 100" preserveAspectRatio="${f === 'vague' || f === 'ligne' ? 'none' : 'xMidYMid meet'}" style="width:${w ? w + 'px' : '100%'};height:${h}px;fill:${c};opacity:${nombre(p.opacite, 0, 1, 1)};transform:rotate(${nombre(p.rotation, -180, 180, 0)}deg)" aria-hidden="true">${chemins[f]}</svg></div>`; }});
+  def('galerie', {libelle: 'Galerie d’images', groupe: 'Base', icone: 'fa-images', champs: [
+    {cle: 'images', libelle: 'Images', type: 'liste', sousChamps: [{cle: 'src', libelle: 'Image', type: 'image'}, {cle: 'alt', libelle: 'Description', type: 'texte'}, {cle: 'legende', libelle: 'Légende', type: 'texte'}]},
+    {cle: 'disposition', libelle: 'Disposition', type: 'choix', options: [['grille', 'Grille'], ['mosaique', 'Mosaïque'], ['carrousel', 'Carrousel (défilement)']]},
+    {cle: 'colonnes', libelle: 'Colonnes par écran', type: 'colonnes'}, {cle: 'ratio', libelle: 'Format', type: 'choix', options: [['1/1', 'Carré'], ['4/3', '4/3'], ['3/4', 'Portrait'], ['16/9', '16/9']]},
+    {cle: 'espace', libelle: 'Espace (px)', type: 'nombre', min: 0, max: 60}, {cle: 'arrondi', libelle: 'Arrondi (px)', type: 'nombre', min: 0, max: 40}],
+    defauts: () => ({images: [{src: '', alt: ''}, {src: '', alt: ''}, {src: '', alt: ''}], disposition: 'grille', colonnes: {d: 3, t: 3, m: 2}, ratio: '4/3', espace: 12, arrondi: 12}),
+    rendu: n => { const p = n.props || {}, l = (Array.isArray(p.images) ? p.images : []).slice(0, 60), d = choix(p.disposition, ['grille', 'mosaique', 'carrousel'], 'grille'), r = choix(p.ratio, ['1/1', '4/3', '3/4', '16/9'], '4/3');
+      const cel = (x, i) => { const u = urlImg(x && x.src); return `<figure class="trb-gal-el"${d === 'mosaique' && i % 5 === 0 ? ' style="grid-row:span 2"' : ''}>${u ? `<img src="${E(u)}" alt="${E(x.alt || '')}" loading="lazy" style="${d === 'mosaique' ? 'height:100%;' : `aspect-ratio:${r};`}border-radius:${nombre(p.arrondi, 0, 40, 12)}px">` : `<div class="trb-vide-media" style="aspect-ratio:${r};min-height:0"><i class="fa-regular fa-image"></i></div>`}${x && x.legende ? `<figcaption>${E(x.legende)}</figcaption>` : ''}</figure>`; };
+      return `<div class="trb-galerie trb-gal-${d}" style="gap:${nombre(p.espace, 0, 60, 12)}px">${l.map(cel).join('') || '<div class="trb-vide-media">Ajoutez des images</div>'}</div>`; },
+    cssSupp: (n, sel) => { const c = (n.props || {}).colonnes || {}; if ((n.props || {}).disposition === 'carrousel') return `${sel} .trb-galerie{grid-auto-columns:calc(${100 / nombre(c.d, 1, 6, 3)}% - 10px)}${MEDIA.m}{${sel} .trb-galerie{grid-auto-columns:calc(${100 / nombre(c.m, 1, 4, 1)}% - 10px)}}`;
+      return `${sel} .trb-galerie{grid-template-columns:repeat(${nombre(c.d, 1, 6, 3)},minmax(0,1fr))}${MEDIA.t}{${sel} .trb-galerie{grid-template-columns:repeat(${nombre(c.t, 1, 6, 3)},minmax(0,1fr))}}${MEDIA.m}{${sel} .trb-galerie{grid-template-columns:repeat(${nombre(c.m, 1, 4, 2)},minmax(0,1fr))}}`; }});
+  def('accordeon', {libelle: 'Questions / accordéon', groupe: 'Éléments interactifs', icone: 'fa-list-ul', champs: [{cle: 'elements', libelle: 'Questions', type: 'liste', sousChamps: [{cle: 'titre', libelle: 'Question', type: 'texte'}, {cle: 'texte', libelle: 'Réponse', type: 'zone'}]}, {cle: 'premierOuvert', libelle: 'Première ouverte', type: 'bascule'}],
+    defauts: () => ({elements: [{titre: 'Livrez-vous à domicile ?', texte: 'Oui, dans les zones indiquées au moment de la commande.'}, {titre: 'Peut-on réserver ?', texte: 'Appelez-nous ou écrivez-nous sur WhatsApp.'}], premierOuvert: true}),
+    rendu: n => { const p = n.props || {}; return `<div class="trb-accordeon">${(Array.isArray(p.elements) ? p.elements : []).slice(0, 40).map((x, i) => `<details${p.premierOuvert && i === 0 ? ' open' : ''}><summary>${remplacerVariables(E(x.titre))}<i class="fa-solid fa-chevron-down"></i></summary><div>${remplacerVariables(E(x.texte)).replace(/\n/g, '<br>')}</div></details>`).join('')}</div>`; }});
+  def('onglets', {libelle: 'Onglets', groupe: 'Éléments interactifs', icone: 'fa-folder-open', champs: [{cle: 'elements', libelle: 'Onglets', type: 'liste', sousChamps: [{cle: 'titre', libelle: 'Titre', type: 'texte'}, {cle: 'texte', libelle: 'Contenu', type: 'zone'}]}],
+    defauts: () => ({elements: [{titre: 'Midi', texte: 'Formules du midi.'}, {titre: 'Soir', texte: 'Carte du soir.'}]}),
+    rendu: n => { const p = n.props || {}, nom = 'o' + String(n.id).replace(/[^A-Za-z0-9]/g, ''); const l = (Array.isArray(p.elements) ? p.elements : []).slice(0, 12);
+      return `<div class="trb-onglets">${l.map((x, i) => `<input type="radio" name="${nom}" id="${nom}${i}"${i === 0 ? ' checked' : ''}><label for="${nom}${i}">${E(x.titre)}</label>`).join('')}${l.map((x, i) => `<div class="trb-onglet-corps" data-i="${i}">${remplacerVariables(E(x.texte)).replace(/\n/g, '<br>')}</div>`).join('')}</div>`; },
+    cssSupp: (n, sel) => { const nom = 'o' + String(n.id).replace(/[^A-Za-z0-9]/g, ''); return Array.from({length: 12}, (_, i) => `${sel} #${nom}${i}:checked~.trb-onglet-corps[data-i="${i}"]{display:block}${sel} #${nom}${i}:checked+label{background:var(--primary);color:#fff;border-color:var(--primary)}`).join(''); }});
+
   // --- Code personnalisé
-  def('code', {libelle: 'Bloc de code', groupe: 'Avancé', icone: 'fa-code', champs: [{cle: 'nom', libelle: 'Nom du bloc', type: 'texte'}, {cle: 'code', libelle: 'HTML / CSS / JS', type: 'code'}, {cle: 'hauteur', libelle: 'Hauteur du cadre isolé (px, si JS)', type: 'nombre', min: 40, max: 3000}],
+  def('code', {libelle: 'Bloc de code', groupe: 'Avancé', icone: 'fa-code', champs: [{cle: 'nom', libelle: 'Nom du bloc', type: 'texte'}, {cle: 'code', libelle: 'HTML / CSS / JS', type: 'code'},
+    {cle: 'rendu', libelle: 'Mode de rendu', type: 'choix', options: [['integre', 'Intégré à la page (HTML + CSS, sans JavaScript)'], ['isole', 'Cadre isolé fidèle (HTML + CSS + JavaScript)']], aide: 'Le cadre isolé affiche votre code exactement, sans accès à la page ni aux données privées.'},
+    {cle: 'hauteur', libelle: 'Hauteur initiale du cadre isolé (px, ajustée automatiquement)', type: 'nombre', min: 40, max: 6000}],
     defauts: () => ({nom: 'Section personnalisée', html: '<div class="bloc">\n  <h2>Ma section</h2>\n  <p>Bonjour depuis {{restaurant.nom}}</p>\n</div>', css: '.bloc{padding:40px;text-align:center}', js: '', hauteur: 300}),
     rendu: (n, ctx) => rendreCode(n, ctx)});
 
@@ -429,7 +509,10 @@
   }
   function navHtml(p) {
     const l = (Array.isArray(p.liens) ? p.liens : []).slice(0, 12).filter(x => x && x.texte);
-    return `<ul class="trb-nav trb-nav-${p.orientation === 'v' ? 'v' : 'h'}">${l.map(x => `<li><a href="${E(urlLien(x.cible) || '#')}">${E(x.texte)}</a></li>`).join('')}</ul>`;
+    const sous = x => String(x.sous || '').split('\n').map(z => z.split('|')).filter(z => z[0] && z[0].trim()).slice(0, 12);
+    return `<ul class="trb-nav trb-nav-${p.orientation === 'v' ? 'v' : 'h'}">${l.map(x => { const ss = sous(x);
+      return ss.length ? `<li class="trb-nav-deroulant"><a href="${E(urlLien(x.cible) || '#')}" aria-haspopup="true">${E(x.texte)} <i class="fa-solid fa-chevron-down"></i></a><ul class="trb-sous-menu">${ss.map(([t, c]) => `<li><a href="${E(urlLien((c || '').trim()) || '#')}">${E(t.trim())}</a></li>`).join('')}</ul></li>`
+        : `<li><a href="${E(urlLien(x.cible) || '#')}">${E(x.texte)}</a></li>`; }).join('')}</ul>`;
   }
 
   /* ------------------------------------------------------------------ blocs de code */
@@ -439,12 +522,16 @@
   function rendreCode(n, ctx) {
     const p = n.props || {};
     const html = remplacerVariables(p.html || '');
-    if (String(p.js || '').trim()) {
+    if (String(p.js || '').trim() || p.rendu === 'isole') {
       // JavaScript : uniquement dans un cadre isolé (pas de même origine, aucun accès réseau, aucun accès à la page).
       const donnees = JSON.stringify(donneesPubliques()).replace(/</g, '\\u003c');
       const css = String(p.css || '').replace(/<\/style/gi, '');
       const js = String(p.js || '').replace(/<\/script/gi, '<\\/script');
-      const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; media-src https:; style-src 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src https://fonts.gstatic.com https://cdnjs.cloudflare.com; script-src 'unsafe-inline'"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;font-family:system-ui,sans-serif}${css}</style></head><body>${assainir(html).html}<script>window.TR_DONNEES=${donnees};<\/script><script>${js}<\/script><script>(function(){function h(){parent.postMessage({trbCode:${JSON.stringify(n.id)},h:document.documentElement.scrollHeight},'*')}addEventListener('load',h);new ResizeObserver(h).observe(document.body);setTimeout(h,300)})();<\/script></body></html>`;
+      const tete = Array.isArray(p.liens) ? p.liens.filter(u => /^https:\/\/[^\s"'<>]{3,500}$/.test(u)).slice(0, 10).map(u => `<link rel="stylesheet" href="${E(u)}">`).join('') : '';
+      const corps = p.rendu === 'isole' ? String(html).replace(/<\s*base\b[^>]*>/gi, '').replace(/<\s*meta\b[^>]*http-equiv[^>]*>/gi, '') : assainir(html).html;
+      // Pont contrôlé : le code isolé peut demander d'ajouter un produit (identifiant vérifié par la page) ou d'ouvrir le panier.
+      const pont = `window.TR={ajouterAuPanier:function(id){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'ajouter',id:String(id)},'*')},ouvrirProduit:function(id){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'produit',id:String(id)},'*')},ouvrirPanier:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'panier'},'*')},commander:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'commander'},'*')},allerAuMenu:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'menu'},'*')}};`;
+      const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; media-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com"><meta name="viewport" content="width=device-width,initial-scale=1">${tete}<style>html,body{margin:0}${p.rendu === 'isole' ? '' : 'body{font-family:system-ui,sans-serif}'}${css}</style></head><body>${corps}<script>window.TR_DONNEES=${donnees};${pont}<\/script><script>${js}<\/script><script>(function(){function h(){parent.postMessage({trbCode:${JSON.stringify(n.id)},h:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight)},'*')}addEventListener('load',h);new ResizeObserver(h).observe(document.body);setTimeout(h,300);setTimeout(h,1500)})();<\/script></body></html>`;
       return `<iframe class="trb-code-cadre" data-trb-code="${E(n.id)}" sandbox="allow-scripts" title="${E(p.nom || 'Bloc de code')}" style="height:${nombre(p.hauteur, 40, 3000, 300)}px" srcdoc="${E(doc)}"></iframe>`;
     }
     const a = assainir(html, {prefixeId: 'c' + String(n.id).slice(0, 8) + '-'});
@@ -457,6 +544,7 @@
     zoom_avant: 'Zoom avant', zoom_arriere: 'Zoom arrière', rotation: 'Rotation', rebond: 'Rebond', basculer: 'Bascule 3D', flou: 'Netteté progressive', deplacement: 'Déplacement (distance libre)'};
   const ANIM_SURVOL = {aucune: 'Aucun', soulever: 'Soulever', agrandir: 'Agrandir', reduire: 'Réduire', lueur: 'Lueur', incliner: 'Incliner', tourner: 'Tourner', ombre: 'Ombre portée'};
   const ANIM_CONTINUE = {aucune: 'Aucune', flotter: 'Flotter', pulsation: 'Pulsation', rotation_lente: 'Rotation continue', secousse: 'Secousse', balancement: 'Balancement', clignotement: 'Clignotement doux'};
+  const ANIM_CLIC = {aucune: 'Aucune', pression: 'Pression (rétrécit puis revient)', pulsation: 'Pulsation', secousse: 'Secousse', rebond: 'Rebond', onde: 'Onde lumineuse'};
   const EASINGS = {'ease': 'Naturel', 'ease-out': 'Décélération', 'ease-in': 'Accélération', 'ease-in-out': 'Douce', 'linear': 'Linéaire', 'cubic-bezier(.34,1.56,.64,1)': 'Élastique'};
   const KEYFRAMES = `@keyframes trb-fondu{from{opacity:0}to{opacity:1}}
 @keyframes trb-glisser_haut{from{opacity:0;transform:translateY(var(--trb-dist,40px))}to{opacity:1;transform:none}}
@@ -475,7 +563,17 @@
 @keyframes trb-rotation_lente{to{transform:rotate(360deg)}}
 @keyframes trb-secousse{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
 @keyframes trb-balancement{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
-@keyframes trb-clignotement{0%,100%{opacity:1}50%{opacity:.55}}`;
+@keyframes trb-clignotement{0%,100%{opacity:1}50%{opacity:.55}}
+@keyframes trb-clic-pression{0%{transform:scale(1)}40%{transform:scale(.92)}100%{transform:scale(1)}}
+@keyframes trb-clic-pulsation{0%{transform:scale(1)}50%{transform:scale(1.08)}100%{transform:scale(1)}}
+@keyframes trb-clic-secousse{0%,100%{transform:translateX(0)}25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+@keyframes trb-clic-rebond{0%{transform:translateY(0)}35%{transform:translateY(-8px)}70%{transform:translateY(2px)}100%{transform:translateY(0)}}
+@keyframes trb-clic-onde{0%{box-shadow:0 0 0 0 rgba(255,255,255,.65)}100%{box-shadow:0 0 0 18px rgba(255,255,255,0)}}
+@keyframes trb-panier-ajout-rebond{0%,100%{transform:scale(1)}30%{transform:scale(1.35)}60%{transform:scale(.9)}}
+@keyframes trb-panier-ajout-secousse{0%,100%{transform:rotate(0)}25%{transform:rotate(-14deg)}75%{transform:rotate(14deg)}}
+@keyframes trb-panier-ajout-pulsation{0%{box-shadow:0 0 0 0 var(--primary,#e63946)}100%{box-shadow:0 0 0 16px transparent}}
+@keyframes trb-toast{0%{opacity:0;transform:translate(-50%,20px)}12%,85%{opacity:1;transform:translate(-50%,0)}100%{opacity:0;transform:translate(-50%,10px)}}
+@keyframes trb-p-fondu{from{opacity:0}to{opacity:1}}@keyframes trb-p-glisser{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}@keyframes trb-p-zoom{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}`;
   function cssAnimations(n, sel, compte) {
     const a = n.anim || {}, out = [];
     const app = a.appareils || {};
@@ -498,6 +596,8 @@
       const nom = nomPerso(c.type) || (ANIM_CONTINUE[c.type] ? 'trb-' + ({rotation_lente: 'rotation_lente', clignotement: 'clignotement'}[c.type] || c.type) : null);
       if (nom && compte.infinies++ < 12) out.push(`${sel} > *:first-child{animation:${nom} ${nombre(c.duree, 300, 20000, 3000)}ms ease-in-out infinite}`);
     }
+    const k = a.clic || {};
+    if (k.type && k.type !== 'aucune' && ANIM_CLIC[k.type]) out.push(`${sel}.trb-clic-go{animation:trb-clic-${k.type} ${nombre(k.duree, 100, 2000, 450)}ms ease-out}`);
     if (!out.length) return '';
     let css = out.join('\n');
     // Désactivation par appareil.
@@ -541,6 +641,35 @@
     return `${sel}>.trb-voile{background:${c};opacity:${nombre(s.voileOpacite, 0, 1, 0.4)}}`;
   }
 
+  /* Confinement CSS : celui de commun/16 s'il est chargé, sinon copie conforme (aperçu isolé du Studio). */
+  function cssInterdit(css) {
+    if (typeof trThemeCssInterdit === 'function') return trThemeCssInterdit(css);
+    const c = String(css || '');
+    if (/<|@import|@charset|@namespace|expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding/i.test(c)) return 'construction interdite';
+    if (/url\s*\(\s*['"]?\s*(?!https:\/\/|data:image\/(png|jpe?g|webp|gif);)/i.test(c)) return 'url() non autorisée';
+    if (/position\s*:\s*fixed/i.test(c)) return 'position: fixed interdit';
+    return '';
+  }
+  function confiner(css, portee) {
+    if (typeof trThemeConfinerCss === 'function') return trThemeConfinerCss(css, portee);
+    const src = String(css || '').replace(/\/\*[\s\S]*?\*\//g, ''); if (cssInterdit(src)) return '';
+    let i = 0;
+    function bloc(pp) { let res = '';
+      while (i < src.length) {
+        const ouvre = src.indexOf('{', i), ferme = src.indexOf('}', i);
+        if (ferme !== -1 && (ouvre === -1 || ferme < ouvre)) { i = ferme + 1; return res; }
+        if (ouvre === -1) { i = src.length; return res; }
+        const tete = src.slice(i, ouvre).trim(); i = ouvre + 1;
+        if (/^@(media|supports)\b/i.test(tete)) { res += `${tete}{${bloc(pp)}}`; continue; }
+        if (/^@(-webkit-)?keyframes\b/i.test(tete)) { let prof = 1, j = i; while (j < src.length && prof > 0) { if (src[j] === '{') prof++; else if (src[j] === '}') prof--; j++; } res += `${tete}{${src.slice(i, j - 1)}}`; i = j; continue; }
+        const fin = src.indexOf('}', i); const corps = src.slice(i, fin === -1 ? src.length : fin); i = fin === -1 ? src.length : fin + 1;
+        if (tete.startsWith('@')) continue;
+        const sels = tete.split(',').map(x => x.trim()).filter(Boolean).map(x => /^(:root|html|body)$/i.test(x) ? pp : `${pp} ${x.replace(/^(html|body)\s+/i, '')}`);
+        if (sels.length) res += `${sels.join(', ')}{${corps}}`;
+      } return res; }
+    return bloc(portee);
+  }
+
   /* ------------------------------------------------------------------ rendu d'un arbre */
   // Les règles des pages construites sont préfixées par #trbPage : elles l'emportent sur les styles
   // génériques de la vitrine d'origine (#view-storefront section, h2…), sans !important.
@@ -572,8 +701,8 @@
     if (mq.m) css += `${MEDIA.m}{${sel}{display:none!important}}`;
     if (w.cssSupp) css += w.cssSupp(n, sel);
     css += cssAnimations(n, sel, compte);
-    if (n.css && typeof trThemeConfinerCss === 'function') css += trThemeConfinerCss(n.css, sel);
-    if (n.type === 'code' && n.props && n.props.css && !String(n.props.js || '').trim() && typeof trThemeConfinerCss === 'function') css += trThemeConfinerCss(n.props.css, sel);
+    if (n.css) css += confiner(n.css, sel);
+    if (n.type === 'code' && n.props && n.props.css && !String(n.props.js || '').trim() && n.props.rendu !== 'isole') css += confiner(n.props.css, sel);
     return css;
   }
   function rendreNoeud(n, ctx, compte) {
@@ -583,6 +712,7 @@
     const enfants = () => (Array.isArray(n.children) ? n.children : []).map(c => rendreNoeud(c, ctx, compte)).join('') || (ctx.editeur && w.enfants ? `<div class="trb-vide-zone" data-trb-vide="${E(n.id)}">Glissez un élément ici</div>` : '');
     let inner;
     try { inner = w.rendu(n, Object.assign({}, ctx, {enfants})); } catch (e) { inner = `<div class="trb-erreur">Élément « ${E(w.libelle)} » : ${E(e.message)}</div>`; }
+    if (n.anim && n.anim.clic && n.anim.clic.type && n.anim.clic.type !== 'aucune') (ctx.clic = ctx.clic || {})[n.id] = 1;
     const a = n.anim && n.anim.entree && n.anim.entree.type && n.anim.entree.type !== 'aucune';
     const cls = ['trb-n', 'trb-t-' + n.type, a ? 'trb-a' : '', /^[A-Za-z0-9_ -]{1,80}$/.test(n.classe || '') ? n.classe : ''].filter(Boolean).join(' ');
     const tag = w.balise || 'div';
@@ -614,19 +744,53 @@
 
   /* Rendu complet : def = définition (schéma 2), cible = élément conteneur.
      options.editeur : ajoute les zones vides ; options.surCode(id, retirees) : signale les balises retirées. */
+  /* Pages : def.pages = [{id, nom, chemin, sections}] ; ancien format def.page = page d'accueil seule.
+     Navigation publique par « #/chemin » (aucun rechargement, aucune nouvelle adresse côté serveur). */
+  function pagesDe(defn) {
+    if (defn && Array.isArray(defn.pages) && defn.pages.length) return defn.pages;
+    return [{id: 'accueil', nom: 'Accueil', chemin: '', sections: (defn && defn.page && Array.isArray(defn.page.sections)) ? defn.page.sections : []}];
+  }
+  function cheminHash() { const m = /^#\/([a-z0-9-]{0,40})/.exec(location.hash || ''); return m ? m[1] : null; }
+  function pageCourante(defn, o) {
+    const l = pagesDe(defn), ch = o && o.page != null ? o.page : cheminHash();
+    return (ch != null && l.find(p => (p.chemin || '') === ch)) || l[0];
+  }
+  function cssJetons(defn) {
+    const t = (defn && defn.tokens) || {}, r = [];
+    const pf = police(t.fontBody), ph = police(t.fontHeading), pb = police(t.fontButton);
+    if (pf) r.push(`#trbPage{font-family:${famille(pf)}}`);
+    if (ph) r.push(`#trbPage h1,#trbPage h2,#trbPage h3,#trbPage h4,#trbPage .trb-titre{font-family:${famille(ph)}}`);
+    if (pb) r.push(`#trbPage .trb-btn,#trbPage .trb-p-btn{font-family:${famille(pb)}}`);
+    const tb = longueur(t.tailleTexte); if (tb) r.push(`#trbPage{font-size:${tb}}`);
+    if (t.interligne && isFinite(Number(t.interligne))) r.push(`#trbPage{line-height:${nombre(t.interligne, 1, 2.4, 1.6)}}`);
+    if (t.graisseTitres && /^[1-9]00$/.test(String(t.graisseTitres))) r.push(`#trbPage h1,#trbPage h2,#trbPage h3,#trbPage .trb-titre{font-weight:${t.graisseTitres}}`);
+    const el = longueur(t.espacementTitres); if (el) r.push(`#trbPage h1,#trbPage h2,#trbPage .trb-titre{letter-spacing:${el}}`);
+    if (t.casseBoutons) r.push(`#trbPage .trb-btn{text-transform:${choix(t.casseBoutons, ['none', 'uppercase'], 'none')}}`);
+    // Interactions du panier (thème) : ouverture/fermeture du tiroir d'origine, confirmation d'ajout.
+    const pa = ((defn && defn.interactions) || {}).panier || {};
+    const ouv = choix(pa.ouverture, ['glisser', 'fondu', 'zoom', 'aucune'], 'aucune');
+    if (ouv !== 'aucune') r.push(`#view-storefront.trb-actif~#cartDrawerOverlay:not(.hidden)>div:last-child,body.trb-panier-anim #cartDrawerOverlay:not(.hidden)>div:last-child{animation:trb-tiroir-${ouv} ${nombre(pa.duree, 150, 1200, 380)}ms cubic-bezier(.2,.8,.2,1)}
+@keyframes trb-tiroir-glisser{from{transform:translateX(100%)}to{transform:none}}@keyframes trb-tiroir-fondu{from{opacity:0}to{opacity:1}}@keyframes trb-tiroir-zoom{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}`);
+    return r.join('\n');
+  }
   function rendre(defn, cible, options) {
-    const o = options || {}, page = (defn && defn.page) || {sections: []};
-    const ctx = {css: [], editeur: !!o.editeur, etat: (id, k) => (etatLocal[id] || {})[k], signalerCode: o.surCode || null};
+    const o = options || {}, page = pageCourante(defn, o);
+    SRC = o.donnees === 'demo' ? DEMO : (o.donnees && typeof o.donnees === 'object' ? o.donnees : null);
+    cible.__trbSrc = SRC; cible.__trbOpts = o;
+    const ctx = {css: [], editeur: !!o.editeur, etat: (id, k) => (etatLocal[id] || {})[k], signalerCode: o.surCode || null, clic: {}};
     const compte = {infinies: 0};
     const html = (Array.isArray(page.sections) ? page.sections : []).map(s => rendreNoeud(s, ctx, compte)).join('');
+    cible.dataset.trbPageCourante = page.chemin || ''; cible.__trbClic = ctx.clic;
     restaurerNatifs(cible);   // remet les sections natives à leur place avant de reconstruire (jamais détruites)
-    cible.innerHTML = html || (o.editeur ? `<div class="trb-page-vide"><i class="fa-solid fa-wand-magic-sparkles"></i><p>Page vide : ajoutez une section avec le bouton « + » ou glissez un élément depuis le panneau.</p></div>` : '');
-    let st = document.getElementById('trbStyle');
-    if (!st) { st = document.createElement('style'); st.id = 'trbStyle'; document.head.appendChild(st); }
-    const persos = defn && defn.animations && typeof defn.animations.css === 'string' && typeof trThemeCssInterdit === 'function' && !trThemeCssInterdit(defn.animations.css)
+    cible.innerHTML = html || (o.editeur ? `<div class="trb-page-vide" data-trb-vide-page="1"><div class="trb-page-vide-in"><i class="fa-solid fa-plus"></i><strong>Page « ${E(page.nom || 'Accueil')} » vide</strong><p>Glissez ici un modèle ou un élément depuis le panneau de gauche, ou cliquez sur « + » pour ajouter une première section.</p></div></div>` : '');
+    const racineDoc = cible.getRootNode && cible.getRootNode() instanceof ShadowRoot ? cible.getRootNode() : document;
+    let st = racineDoc === document ? document.getElementById('trbStyle') : racineDoc.querySelector('#trbStyle');
+    if (!st) { st = document.createElement('style'); st.id = 'trbStyle'; (racineDoc === document ? document.head : racineDoc).appendChild(st); }
+    const persos = defn && defn.animations && typeof defn.animations.css === 'string' && !cssInterdit(defn.animations.css)
       ? defn.animations.css.replace(/@keyframes\s+([A-Za-z][A-Za-z0-9_-]{0,40})/g, '@keyframes trbp-$1') : '';
     if (!cssBasePrefixe) cssBasePrefixe = prefixer(CSS_BASE, '#trbPage');
-    st.textContent = cssBasePrefixe + '\n' + KEYFRAMES + '\n' + persos + '\n' + ctx.css.join('\n') + '\n@media (prefers-reduced-motion:reduce){.trb-n,.trb-n *{animation:none!important;transition:none!important}.trb-a-attente{opacity:1!important}}';
+    st.textContent = cssBasePrefixe + '\n' + KEYFRAMES + '\n' + persos + '\n' + cssJetons(defn) + '\n' + ctx.css.join('\n') + '\n@media (prefers-reduced-motion:reduce){.trb-n,.trb-n *{animation:none!important;transition:none!important}.trb-a-attente{opacity:1!important}}';
+    remplirEmplacements(cible, st);
     // Sections natives : déplacement des vrais nœuds de la vitrine (avec leur fonctionnement).
     cible.querySelectorAll('[data-trb-natif]').forEach(slot => {
       const el = document.querySelector(slot.dataset.trbNatif);
@@ -636,9 +800,15 @@
       if (el.id === 'tgHeader') { const mm = document.getElementById('tgMobileMenu'), ov = document.getElementById('tgOverlay'); [mm, ov].forEach(x => { if (x && !x.__trbOrigine) { x.__trbOrigine = document.createComment('trb-origine'); x.parentNode.insertBefore(x.__trbOrigine, x); } if (x) slot.appendChild(x); }); }
     });
     activerAnimations(cible);
+    activerDiaporamas(cible, !!o.editeur);
+    activerApparitionsProduits(cible);
     majPanier(cible);
+    cible.__trbInteractions = (defn && defn.interactions) || {};
+    if (!o.editeur && !SRC) brancherPanier(cible);
+    SRC = null;
     if (!cible.__trbEcoute) {
       cible.__trbEcoute = true;
+      if (!o.editeur && !o.sansNavigation) window.addEventListener('hashchange', () => { if (cheminHash() != null && cible.isConnected && cible.__trbDef) { rendre(cible.__trbDef, cible, Object.assign({}, cible.__trbOpts, {page: null})); window.scrollTo(0, 0); } });
       cible.addEventListener('click', ev => clicPage(ev, cible));
       cible.addEventListener('input', ev => { const r = ev.target.closest && ev.target.closest('[data-trb-recherche]'); if (r) { (etatLocal[r.dataset.trbRecherche] = etatLocal[r.dataset.trbRecherche] || {}).q = r.value; clearTimeout(cible.__trbT); cible.__trbT = setTimeout(() => { const pos = r.selectionStart; rendreUn(cible, r.dataset.trbRecherche); const nr = cible.querySelector(`[data-trb-recherche="${r.dataset.trbRecherche}"]`); if (nr) { nr.focus(); try { nr.setSelectionRange(pos, pos); } catch (e) {} } }, 200); } });
       setInterval(() => majPanier(cible), 800);
@@ -649,13 +819,75 @@
   function rendreUn(cible, id) {
     const n = trouver(cible.__trbDef, id); if (!n) return;
     const el = cible.querySelector(`[data-trb="${id}"]`); if (!el) return;
+    SRC = cible.__trbSrc || null;
     const ctx = {css: [], editeur: false, etat: (i, k) => (etatLocal[i] || {})[k]};
     const tmp = document.createElement('div'); tmp.innerHTML = rendreNoeud(n, ctx, {infinies: 99});
+    SRC = null;
     el.replaceWith(tmp.firstElementChild);
+    activerApparitionsProduits(cible);
+  }
+  /* Emplacements dynamiques dans le code : <div data-tr-element="grille_produits" data-tr-props='{"limite":6}'></div>
+     sont remplis par les vrais éléments TerangaResto (produits, catégories, panier…) du restaurant affiché. */
+  function remplirEmplacements(cible, st) {
+    const places = cible.querySelectorAll('[data-tr-element]'); if (!places.length) return;
+    places.forEach((pl, k) => {
+      const type = pl.getAttribute('data-tr-element'); if (!W[type] || W[type].natif || type === 'code' || type === 'section') return;
+      let props = {}; try { props = JSON.parse(pl.getAttribute('data-tr-props') || '{}') || {}; } catch (e) {}
+      const n = {id: 'em' + k + Math.random().toString(36).slice(2, 6), type, props: Object.assign(W[type].defauts(), props), styles: {d: {}, t: {}, m: {}}};
+      SRC = cible.__trbSrc || null;
+      const ctx = {css: [], editeur: false, etat: (i, kk) => (etatLocal[i] || {})[kk]};
+      pl.innerHTML = rendreNoeud(n, ctx, {infinies: 99});
+      SRC = null;
+      st.textContent += '\n' + ctx.css.join('\n');
+    });
+  }
+  function activerDiaporamas(cible, editeur) {
+    cible.querySelectorAll('[data-trb-diapo]').forEach(d => {
+      clearInterval(d.__t); const ms = Number(d.dataset.trbDiapo) || 0;
+      if (ms && !editeur && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) d.__t = setInterval(() => { if (!d.isConnected) { clearInterval(d.__t); return; } allerDiapo(d, 1); }, ms);
+    });
+  }
+  function allerDiapo(d, pas, index) {
+    const sl = [...d.querySelectorAll('.trb-slide')]; if (sl.length < 2) return;
+    const i = sl.findIndex(x => x.classList.contains('actif')), j = index != null ? index : (i + pas + sl.length) % sl.length;
+    sl.forEach((x, k) => x.classList.toggle('actif', k === j));
+    d.querySelectorAll('[data-trb-diapo-point]').forEach((x, k) => x.classList.toggle('actif', k === j));
+  }
+  function activerApparitionsProduits(cible) {
+    const l = [...cible.querySelectorAll('.trb-p-app:not(.trb-p-vu)')]; if (!l.length) return;
+    if (!('IntersectionObserver' in window)) { l.forEach(x => x.classList.add('trb-p-vu')); return; }
+    const ob = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('trb-p-vu'); ob.unobserve(e.target); } }), {threshold: 0.1});
+    l.forEach(x => ob.observe(x));
+  }
+  /* Confirmation d'ajout au panier (interactions du thème) : enveloppe UNE fois quickAddToCart de la vitrine,
+     sans en changer le comportement (le panier d'origine reste seul responsable de la commande). */
+  function brancherPanier(cible) {
+    document.body.classList.toggle('trb-panier-anim', !!(((cible.__trbInteractions || {}).panier || {}).ouverture));
+    if (window.__trbPanierBranche || typeof window.quickAddToCart !== 'function') return;
+    window.__trbPanierBranche = true;
+    const origine = window.quickAddToCart;
+    window.quickAddToCart = function () {
+      const r = origine.apply(this, arguments);
+      try {
+        const page = document.getElementById('trbPage'), pa = page && page.__trbInteractions && page.__trbInteractions.panier;
+        if (page && pa) {
+          const eff = choix(pa.ajout, ['rebond', 'secousse', 'pulsation', 'aucun'], 'rebond');
+          if (eff !== 'aucun') document.querySelectorAll('#trbPage .trb-panier-icone, #trbPage [data-tr-action="panier"], #floatingCartBtn').forEach(x => { x.style.animation = 'none'; void x.offsetWidth; x.style.animation = `trb-panier-ajout-${eff} 600ms ease`; });
+          if (pa.confirmation !== 'aucune') { const t = document.createElement('div'); t.className = 'trb-toast'; t.setAttribute('role', 'status'); t.textContent = String(pa.message || 'Ajouté au panier').slice(0, 60); page.appendChild(t); setTimeout(() => t.remove(), 2200); }
+        }
+      } catch (e) {}
+      return r;
+    };
   }
   function clicPage(ev, cible) {
     const t = ev.target instanceof Element ? ev.target : null; if (!t) return;
     if (cible.classList.contains('trb-mode-edition')) return;
+    const ck = t.closest('[data-trb]'); if (ck && ck.closest('#trbPage') === cible) { let x = ck; while (x && x !== cible) { if (x.dataset && x.dataset.trb && cible.__trbClic && cible.__trbClic[x.dataset.trb]) { x.classList.remove('trb-clic-go'); void x.offsetWidth; x.classList.add('trb-clic-go'); } x = x.parentElement; } }
+    const df = t.closest('[data-trb-defiler]');
+    if (df) { const z = df.parentElement.querySelector('.trb-grille'); if (z) z.scrollBy({left: Number(df.dataset.trbDefiler) * z.clientWidth * 0.8, behavior: 'smooth'}); return; }
+    const da = t.closest('[data-trb-diapo-aller],[data-trb-diapo-point]');
+    if (da) { const d = da.closest('[data-trb-diapo]'); clearInterval(d.__t); allerDiapo(d, Number(da.dataset.trbDiapoAller) || 0, da.dataset.trbDiapoPoint != null ? Number(da.dataset.trbDiapoPoint) : null); return; }
+    const nd = t.closest('.trb-menu-mobile .trb-nav-deroulant > a'); if (nd && nd.nextElementSibling) { ev.preventDefault(); nd.parentElement.classList.toggle('ouvert'); return; }
     const f = t.closest('[data-trb-filtre]');
     if (f) { (etatLocal[f.dataset.trbFiltre] = etatLocal[f.dataset.trbFiltre] || {}).cat = f.dataset.cat; rendreUn(cible, f.dataset.trbFiltre); return; }
     const cat = t.closest('[data-trb-cat]');
@@ -685,9 +917,24 @@
     (racine || document).querySelectorAll('[data-trb-natif] > *').forEach(el => { if (el.__trbOrigine && el.__trbOrigine.parentNode) el.__trbOrigine.parentNode.insertBefore(el, el.__trbOrigine); });
   }
 
+  window.addEventListener('message', ev => {
+    const d = ev.data; if (!d || typeof d !== 'object') return;
+    const cadres = [...document.querySelectorAll('iframe.trb-code-cadre')]; const f = cadres.find(x => x.contentWindow === ev.source); if (!f) return;
+    if (typeof d.trbCode === 'string' && d.trbCode === f.dataset.trbCode) f.style.height = Math.min(20000, Math.max(40, Number(d.h) || 0)) + 'px';
+    if (typeof d.trbPont === 'string' && d.trbPont === f.dataset.trbCode) {
+      const page = document.getElementById('trbPage'); if (page && page.classList.contains('trb-mode-edition')) return;
+      const p = (typeof PRODUCTS !== 'undefined' ? PRODUCTS : []).find(x => x && x.active && String(x.id) === String(d.id));
+      if (d.action === 'ajouter' && p && typeof quickAddToCart === 'function') quickAddToCart(p.id);
+      else if (d.action === 'produit' && p && typeof openProductModal === 'function') openProductModal(p.id);
+      else if (d.action === 'panier' && typeof openCart === 'function') openCart();
+      else if (d.action === 'commander') { if (typeof cartCount === 'function' && cartCount() > 0 && typeof openCheckout === 'function') openCheckout(); else if (page) allerAuMenu(page); }
+      else if (d.action === 'menu' && page) allerAuMenu(page);
+    }
+  });
+
   /* ------------------------------------------------------------------ outils d'arbre (Studio) */
   function parcourir(sections, fn, parent) { (sections || []).forEach((n, i) => { fn(n, parent, i); parcourir(n.children, fn, n); }); }
-  function trouver(defn, id) { let r = null; parcourir(defn && defn.page && defn.page.sections, n => { if (n.id === id) r = n; }); return r; }
+  function trouver(defn, id) { let r = null; pagesDe(defn).forEach(pg => parcourir(pg.sections, n => { if (n.id === id) r = n; })); return r; }
   function nouveauNoeud(type) {
     const w = W[type]; if (!w) return null;
     const n = {id: nouvelId(type.slice(0, 2)), type, props: w.defauts(), styles: {d: {}, t: {}, m: {}}};
@@ -813,16 +1060,58 @@ h1.trb-titre{font-size:clamp(2.1rem,5vw,3.6rem)}h2.trb-titre{font-size:clamp(1.6
 .trb-resume-total{display:flex;justify-content:space-between;margin-top:10px;padding-top:10px;border-top:1px solid rgba(127,127,127,.2)}.trb-resume-actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .trb-video{width:100%;border-radius:var(--radius-md,14px);overflow:hidden;background:#000}.trb-video iframe,.trb-video video{width:100%;height:100%;border:0;display:block}
 .trb-code-cadre{width:100%;border:0;display:block}
+.trb-galerie{display:grid}.trb-gal-el{margin:0;overflow:hidden}.trb-gal-el img{width:100%;object-fit:cover;display:block}.trb-gal-el figcaption{font-size:.82rem;opacity:.75;margin-top:4px}
+.trb-gal-mosaique{grid-auto-rows:160px}.trb-gal-carrousel{grid-auto-flow:column;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}.trb-gal-carrousel .trb-gal-el{scroll-snap-align:start}
+.trb-accordeon details{border-bottom:1px solid rgba(127,127,127,.25);padding:4px 0}.trb-accordeon summary{list-style:none;cursor:pointer;font-weight:700;padding:12px 0;display:flex;justify-content:space-between;gap:10px}
+.trb-accordeon summary::-webkit-details-marker{display:none}.trb-accordeon details[open] summary i{transform:rotate(180deg)}.trb-accordeon details>div{padding:0 0 12px;opacity:.85}
+.trb-onglets{display:flex;flex-wrap:wrap;gap:6px}.trb-onglets input{position:absolute;opacity:0;pointer-events:none}.trb-onglets label{border:1px solid var(--border,#ddd);border-radius:999px;padding:8px 16px;cursor:pointer;font-weight:700}
+.trb-onglet-corps{display:none;width:100%;padding:14px 2px}
 .trb-natif>*{margin:0}
+.trb-nav-deroulant{position:relative}.trb-nav-deroulant>a i{font-size:.7em;margin-left:3px}
+.trb-sous-menu{list-style:none;margin:0;padding:8px;position:absolute;top:100%;left:-8px;min-width:200px;background:var(--card-bg,#fff);color:var(--text-main,#1a1a1a);border-radius:12px;box-shadow:0 14px 34px rgba(0,0,0,.14);opacity:0;visibility:hidden;transform:translateY(6px);transition:all .2s;z-index:80}
+.trb-nav-deroulant:hover>.trb-sous-menu,.trb-nav-deroulant:focus-within>.trb-sous-menu{opacity:1;visibility:visible;transform:none}.trb-sous-menu a{display:block;padding:8px 10px;border-radius:8px;font-weight:500}.trb-sous-menu a:hover{background:rgba(127,127,127,.1)}
+.trb-nav-v .trb-sous-menu{position:static;opacity:1;visibility:visible;transform:none;box-shadow:none;display:none;padding:4px 0 0 12px;background:transparent}.trb-nav-v .ouvert>.trb-sous-menu{display:block}
+.trb-entete-infos{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 22px;font-size:.82rem;background:var(--dark,#1a1a1a);color:#fff}.trb-entete-infos .trb-reseau{color:#fff;background:none;width:auto;height:auto}
+.trb-entete-minimal .trb-entete-nav,.trb-entete-minimal .trb-entete-btn{display:none!important}.trb-entete-minimal .trb-burger{display:inline-flex}
+.trb-entete-pilule{background:transparent;border:0;padding:12px}.trb-entete-pilule .trb-entete-in{background:var(--card-bg,#fff);border-radius:999px;box-shadow:0 10px 30px rgba(0,0,0,.12);max-width:1100px}
+.trb-defile-zone{position:relative}
+.trb-grille-carrousel,.trb-grille-liste_h{display:grid!important;grid-auto-flow:column;grid-template-columns:none!important;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:4px 2px 10px}.trb-grille-carrousel::-webkit-scrollbar,.trb-grille-liste_h::-webkit-scrollbar{display:none}
+.trb-grille-carrousel>*,.trb-grille-liste_h>*{scroll-snap-align:start}
+.trb-fleche{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:42px;height:42px;border-radius:50%;border:0;background:var(--card-bg,#fff);color:var(--text-main,#222);box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer;display:flex;align-items:center;justify-content:center}
+.trb-fleche-g{left:-10px}.trb-fleche-d{right:-10px}
+.trb-grille-liste_v{display:grid;gap:12px}
+.trb-grille-editorial{display:grid}.trb-grille-editorial>.trb-p:first-child{grid-column:span 2;grid-row:span 2}.trb-grille-editorial>.trb-p:first-child .trb-p-img{aspect-ratio:auto;flex:1}.trb-grille-editorial>.trb-p:first-child .trb-p-nom{font-size:1.5rem}
+.trb-p-compact{flex-direction:row;align-items:center;gap:10px;padding:8px}.trb-p-compact .trb-p-img{width:64px;height:64px;aspect-ratio:1;border-radius:10px;flex-shrink:0}.trb-p-compact .trb-p-corps{padding:0}.trb-p-compact .trb-p-desc{display:none}
+.trb-p-premium{border:1px solid rgba(201,150,47,.45);box-shadow:none;background:linear-gradient(180deg,var(--card-bg,#fff),rgba(201,150,47,.06))}.trb-p-premium .trb-p-img{margin:10px;border-radius:calc(var(--radius-md,14px) - 4px)}.trb-p-premium .trb-p-nom{font-family:var(--trb-titre-police,Georgia,serif);font-size:1.15rem}.trb-p-premium .trb-p-prix{color:#b8860b}
+.trb-p-prix-avant .trb-p-prix{font-size:1.25rem;background:var(--primary);color:#fff;padding:3px 10px;border-radius:999px}
+.trb-pe-assombrir:hover .trb-p-img img{filter:brightness(.7)}.trb-pe-noir_blanc .trb-p-img img{filter:grayscale(1);transition:filter .4s,transform .4s}.trb-pe-noir_blanc:hover .trb-p-img img{filter:none}.trb-pe-aucun:hover .trb-p-img img{transform:none}
+.trb-pb-pulsation .trb-p-btn{animation:trb-pulsation 1.8s ease-in-out infinite}.trb-pb-soulever .trb-p-btn{transition:transform .2s}.trb-pb-soulever .trb-p-btn:hover{transform:translateY(-3px)}.trb-pb-tourner .trb-p-btn{transition:transform .3s}.trb-pb-tourner .trb-p-btn:hover{transform:rotate(90deg)}
+.trb-p-app{opacity:0}.trb-p-app.trb-p-vu{animation:var(--trb-p-anim) .6s ease-out calc(var(--i,0) * 70ms) both}.trb-p-app-fondu{--trb-p-anim:trb-p-fondu}.trb-p-app-glisser{--trb-p-anim:trb-p-glisser}.trb-p-app-zoom{--trb-p-anim:trb-p-zoom}
+.trb-cats-carrousel .trb-cats-liste{flex-wrap:nowrap;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.trb-cats-carrousel .trb-cat{position:relative;flex:0 0 200px;aspect-ratio:4/5;border-radius:var(--radius-md,14px);overflow:hidden;color:#fff;justify-content:flex-end;scroll-snap-align:start}
+.trb-cats-carrousel .trb-cat-img{position:absolute;inset:0;background:var(--dark,#222);display:flex;align-items:center;justify-content:center}.trb-cats-carrousel .trb-cat-img img{width:100%;height:100%;object-fit:cover}.trb-cats-carrousel .trb-cat-img::after{content:'';position:absolute;inset:0;background:linear-gradient(transparent 45%,rgba(0,0,0,.75))}.trb-cats-carrousel .trb-cat-nom{position:relative;z-index:1;padding:14px;font-weight:800;font-size:1.05rem}
+.trb-cats-icones .trb-cats-liste{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}.trb-cats-icones .trb-cat{background:var(--card-bg,#fff);border:1px solid var(--border,#eee);border-radius:var(--radius-md,14px);padding:16px 8px}.trb-cat-ic{width:52px;height:52px;border-radius:50%;background:var(--primary-soft,rgba(230,57,70,.1));color:var(--primary);display:flex;align-items:center;justify-content:center;font-size:1.3rem}.trb-cats-icones .trb-cat-nom{font-weight:700;font-size:.9rem}
+.trb-cats-verticale .trb-cats-liste{flex-direction:column;gap:0}.trb-cats-verticale .trb-cat{flex-direction:row;justify-content:flex-start;gap:12px;padding:14px 4px;border-bottom:1px solid rgba(127,127,127,.2);width:100%;text-align:left}.trb-cats-verticale .trb-cat-nom{flex:1;font-weight:700;font-size:1.05rem}.trb-cat-nb{opacity:.6;font-size:.85rem}
+.trb-cats-liste .trb-cat{white-space:nowrap}
+.trb-diapo{position:relative;overflow:hidden;border-radius:inherit;color:#fff}.trb-slide{position:absolute;inset:0;opacity:0;transition:opacity .8s ease,transform .8s ease;display:flex;align-items:center;pointer-events:none}.trb-slide.actif{opacity:1;pointer-events:auto}
+.trb-diapo-glissement .trb-slide{transform:translateX(6%)}.trb-diapo-glissement .trb-slide.actif{transform:none}
+.trb-slide-img{position:absolute;inset:0;background-size:cover;background-position:center}.trb-slide-vide{background:linear-gradient(135deg,var(--dark,#222),var(--primary,#a33))}.trb-diapo-zoom .trb-slide.actif .trb-slide-img{animation:trb-kenburns 9s ease-out both}@keyframes trb-kenburns{from{transform:scale(1)}to{transform:scale(1.12)}}
+.trb-slide-voile{position:absolute;inset:0;background:#000}.trb-slide-txt{position:relative;z-index:1;max-width:1200px;width:100%;margin:0 auto;padding:0 clamp(20px,6vw,80px);display:flex;flex-direction:column;gap:14px;align-items:flex-start}
+.trb-slide-txt h2{margin:0;font-size:clamp(2rem,5vw,3.8rem);line-height:1.08;color:#fff;font-family:var(--trb-titre-police,inherit)}.trb-slide-txt p{margin:0;font-size:1.1rem;max-width:620px;opacity:.9}
+.trb-diapo-centre .trb-slide-txt{align-items:center;text-align:center}
+.trb-diapo .trb-fleche-g{left:16px}.trb-diapo .trb-fleche-d{right:16px}.trb-points{position:absolute;bottom:18px;left:0;right:0;display:flex;justify-content:center;gap:8px;z-index:3}.trb-points button{width:10px;height:10px;border-radius:999px;border:0;background:rgba(255,255,255,.5);cursor:pointer;padding:0;transition:width .3s}.trb-points button.actif{width:28px;background:#fff}
+.trb-toast{position:fixed;left:50%;bottom:28px;z-index:5000;background:#111;color:#fff;padding:12px 20px;border-radius:999px;font-weight:700;box-shadow:0 12px 30px rgba(0,0,0,.3);animation:trb-toast 2.2s ease both}
+.trb-forme svg{display:block}
 #trbPage .trb-natif>#tgHeader{position:relative!important;width:100%}
 #trbPage .trb-natif>#tgAccueil{margin-top:0}
 .trb-muet{opacity:.6;font-size:.9rem}
 .trb-erreur{background:#fde8e6;color:#a1271b;padding:10px;border-radius:8px;font-size:.85rem}
 .trb-vide-zone{border:2px dashed rgba(127,127,127,.35);border-radius:10px;padding:18px;text-align:center;color:#888;font-size:.85rem;min-height:56px;display:flex;align-items:center;justify-content:center}
-.trb-page-vide{padding:120px 20px;text-align:center;color:#888}.trb-page-vide i{font-size:2.4rem;margin-bottom:10px}
+.trb-page-vide{padding:40px 24px;min-height:70vh;display:flex}.trb-page-vide-in{flex:1;border:3px dashed rgba(59,130,246,.35);border-radius:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#5b6475;text-align:center;padding:40px;background:repeating-linear-gradient(45deg,rgba(59,130,246,.03) 0 12px,transparent 12px 24px)}
+.trb-page-vide-in i{font-size:2.2rem;width:72px;height:72px;border-radius:50%;background:#3b82f6;color:#fff;display:flex;align-items:center;justify-content:center}.trb-page-vide-in strong{font-size:1.2rem;color:#1f2330}.trb-page-vide-in p{max-width:460px;margin:0}
 `;
 
-  window.TRB = {version: 2, widgets: W, appareils: APPAREILS, animations: {entree: ANIM_ENTREE, survol: ANIM_SURVOL, continue: ANIM_CONTINUE, easings: EASINGS},
+  window.TRB = {version: 3, widgets: W, appareils: APPAREILS, animations: {entree: ANIM_ENTREE, survol: ANIM_SURVOL, continue: ANIM_CONTINUE, clic: ANIM_CLIC, easings: EASINGS},
+    demo: DEMO, pagesDe, cssInterdit, confiner,
     rendre, rendreUn, restaurerNatifs, assainir, texteRiche, trouver, parcourir, nouveauNoeud, cloner, nouvelId, noeudsDepuisV1, iconeSure,
     valeurs: {couleur, longueur, urlImg, urlLien}, donneesPubliques, keyframes: KEYFRAMES, cssBase: () => CSS_BASE};
 })();
