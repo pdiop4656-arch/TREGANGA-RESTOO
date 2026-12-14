@@ -1,0 +1,1754 @@
+{
+  "format": "terangaresto-theme",
+  "format_version": 2,
+  "exporte_le": "2026-12-14T21:29:41.123Z",
+  "theme": {
+    "nom": "Teranga Prestige",
+    "slug": "teranga-prestige",
+    "description": "Thème élégant et chaleureux : bannière sombre dorée avec le plat le plus commandé, carte complète filtrable, meilleures ventes réelles, histoire de la maison, avis réels, infos pratiques et appel à commander. Animations douces, entièrement adapté au téléphone.",
+    "caracteristiques": [
+      "Bannière plein écran avec le produit le plus commandé",
+      "Carte complète avec recherche et filtres",
+      "Meilleures ventes calculées sur les vraies commandes",
+      "Avis clients réels",
+      "Horaires, contact et localisation automatiques",
+      "Animations douces (désactivées si le visiteur le demande)",
+      "Optimisé ordinateur, tablette et téléphone"
+    ],
+    "presentation": {
+      "ordinateur": {
+        "disposition": "image_droite",
+        "titre": "Teranga Prestige",
+        "sous_titre": "Élégant, chaleureux, prêt à vendre",
+        "fond": "#FBF7F1",
+        "bouton_texte": "Découvrir",
+        "bouton_couleur": "#B5532A",
+        "police": "Fraunces"
+      },
+      "telephone": {
+        "disposition": "maquette_telephone",
+        "fond": "#1C1410",
+        "couleur_titre": "#FFF8EE",
+        "couleur_texte": "rgba(255,248,238,.8)"
+      }
+    }
+  },
+  "version": 1,
+  "definition": {
+    "schema": 2,
+    "tokens": {
+      "primary": "#B5532A",
+      "primaryHover": "#93401E",
+      "secondary": "#D9A441",
+      "dark": "#1C1410",
+      "lightBg": "#FBF7F1",
+      "cardBg": "#FFFFFF",
+      "textMain": "#231A14",
+      "textMuted": "#7A6B5E",
+      "border": "#EADFD2",
+      "headerBg": "#FFFFFF",
+      "headerText": "#231A14",
+      "footerBg": "#140E0B",
+      "footerText": "#E9DCCB",
+      "fontHeading": "Fraunces",
+      "fontBody": "Manrope",
+      "radiusSm": "10px",
+      "radiusMd": "18px",
+      "radiusLg": "28px"
+    },
+    "boutons": {
+      "forme": "pilule"
+    },
+    "ombres": "douces",
+    "animations": {
+      "niveau": "douces",
+      "css": "@keyframes lueur {\n  0%, 100% { box-shadow: 0 0 0 0 rgba(255,255,255,.0) }\n  50% { box-shadow: 0 0 0 10px rgba(255,255,255,.18) }\n}"
+    },
+    "page": {
+      "sections": [
+        {
+          "id": "se002",
+          "type": "section",
+          "props": {
+            "nom": "Annonce",
+            "largeur": "pleine",
+            "contenuMax": 1200,
+            "hauteur": "auto"
+          },
+          "styles": {
+            "d": {},
+            "t": {},
+            "m": {}
+          },
+          "children": [
+            {
+              "id": "ba001",
+              "type": "barre_annonce",
+              "props": {
+                "texte": "Commandez en ligne en une minute · Sur place, à emporter ou en livraison selon le restaurant",
+                "icone": "fa-solid fa-bag-shopping",
+                "defilement": true
+              },
+              "styles": {
+                "d": {
+                  "fond": "#1C1410",
+                  "couleur": "#F3D9A4",
+                  "taillePolice": "13.5px",
+                  "graisse": "600"
+                },
+                "t": {},
+                "m": {}
+              }
+            }
+          ]
+        },
+        {
+          "id": "se004",
+          "type": "section",
+          "props": {
+            "nom": "En-tête",
+            "largeur": "pleine",
+            "contenuMax": 1200,
+            "hauteur": "auto"
+          },
+          "styles": {
+            "d": {},
+            "t": {},
+            "m": {}
+          },
+          "children": [
+            {
+              "id": "en003",
+              "type": "entete",
+              "props": {
+                "variante": "collant",
+                "logoSource": "restaurant",
+                "afficherNom": true,
+                "liens": [
+                  {
+                    "texte": "Accueil",
+                    "cible": "#accueil"
+                  },
+                  {
+                    "texte": "La carte",
+                    "cible": "#menu"
+                  },
+                  {
+                    "texte": "Notre maison",
+                    "cible": "#maison"
+                  },
+                  {
+                    "texte": "Infos",
+                    "cible": "#contact"
+                  }
+                ],
+                "boutonTexte": "Commander",
+                "boutonAction": "menu",
+                "panier": true,
+                "telephone": true
+              },
+              "styles": {
+                "d": {
+                  "ombre": "s"
+                },
+                "t": {},
+                "m": {}
+              }
+            }
+          ]
+        },
+        {
+          "id": "se00j",
+          "type": "section",
+          "props": {
+            "nom": "Bannière",
+            "largeur": "boite",
+            "contenuMax": 1200,
+            "hauteur": "auto",
+            "ancre": "accueil"
+          },
+          "styles": {
+            "d": {
+              "pt": "120px",
+              "pb": "120px",
+              "degrade": "radial-gradient(circle at 85% 15%, rgba(217,164,65,.28), transparent 45%), linear-gradient(140deg, #1C1410 0%, #3A2016 55%, #6E2E16 100%)",
+              "hauteurMin": "88vh"
+            },
+            "t": {
+              "pt": "88px",
+              "pb": "88px",
+              "hauteurMin": "auto"
+            },
+            "m": {
+              "pt": "64px",
+              "pb": "72px"
+            }
+          },
+          "children": [
+            {
+              "id": "co00i",
+              "type": "colonnes",
+              "props": {
+                "colonnes": {
+                  "d": 2,
+                  "t": 1,
+                  "m": 1
+                },
+                "espace": 56,
+                "aligner": "center"
+              },
+              "styles": {
+                "d": {},
+                "t": {},
+                "m": {}
+              },
+              "children": [
+                {
+                  "id": "co00f",
+                  "type": "conteneur",
+                  "props": {
+                    "direction": "column",
+                    "espace": 18,
+                    "justifier": "center"
+                  },
+                  "styles": {
+                    "d": {},
+                    "t": {},
+                    "m": {}
+                  },
+                  "children": [
+                    {
+                      "id": "ba005",
+                      "type": "badge",
+                      "props": {
+                        "texte": "Cuisine généreuse · faite maison",
+                        "forme": "pilule",
+                        "fond": "rgba(255,255,255,.12)",
+                        "couleur": "#F3D9A4"
+                      },
+                      "styles": {
+                        "d": {
+                          "espacementLettres": "1.5px",
+                          "casse": "uppercase"
+                        },
+                        "t": {},
+                        "m": {}
+                      }
+                    },
+                    {
+                      "id": "ti006",
+                      "type": "titre",
+                      "props": {
+                        "texte": "{{restaurant.nom}}",
+                        "balise": "h1"
+                      },
+                      "styles": {
+                        "d": {
+                          "couleur": "#FFF8EE",
+                          "taillePolice": "72px",
+                          "interligne": 1.02,
+                          "espacementLettres": "-1.5px"
+                        },
+                        "t": {
+                          "taillePolice": "56px"
+                        },
+                        "m": {
+                          "taillePolice": "42px"
+                        }
+                      },
+                      "anim": {
+                        "entree": {
+                          "type": "glisser_haut",
+                          "duree": 900,
+                          "delai": 100,
+                          "easing": "cubic-bezier(.34,1.56,.64,1)"
+                        }
+                      }
+                    },
+                    {
+                      "id": "te007",
+                      "type": "texte",
+                      "props": {
+                        "html": "<p>Des recettes de famille, des produits frais et le goût de la Teranga. Choisissez vos plats, nous les préparons à la commande.</p>"
+                      },
+                      "styles": {
+                        "d": {
+                          "couleur": "rgba(255,248,238,.82)",
+                          "taillePolice": "19px",
+                          "interligne": 1.6,
+                          "largeurMax": "540px"
+                        },
+                        "t": {},
+                        "m": {
+                          "taillePolice": "17px"
+                        }
+                      }
+                    },
+                    {
+                      "id": "co00a",
+                      "type": "conteneur",
+                      "props": {
+                        "direction": "row",
+                        "espace": 12,
+                        "envelopper": true
+                      },
+                      "styles": {
+                        "d": {
+                          "mt": "10px"
+                        },
+                        "t": {},
+                        "m": {}
+                      },
+                      "children": [
+                        {
+                          "id": "bo008",
+                          "type": "bouton",
+                          "props": {
+                            "texte": "Découvrir la carte",
+                            "action": "menu",
+                            "style": "plein",
+                            "taille": "g",
+                            "alignement": "flex-start",
+                            "icone": "fa-solid fa-utensils"
+                          },
+                          "styles": {
+                            "d": {},
+                            "t": {},
+                            "m": {}
+                          },
+                          "anim": {
+                            "entree": {
+                              "type": "glisser_haut",
+                              "duree": 850,
+                              "delai": 350,
+                              "easing": "ease-out",
+                              "distance": 36
+                            }
+                          }
+                        },
+                        {
+                          "id": "bo009",
+                          "type": "bouton",
+                          "props": {
+                            "texte": "Commander sur WhatsApp",
+                            "action": "whatsapp",
+                            "style": "contour",
+                            "taille": "g",
+                            "alignement": "flex-start",
+                            "icone": "fa-brands fa-whatsapp"
+                          },
+                          "styles": {
+                            "d": {},
+                            "t": {},
+                            "m": {}
+                          },
+                          "anim": {
+                            "entree": {
+                              "type": "glisser_haut",
+                              "duree": 850,
+                              "delai": 450,
+                              "easing": "ease-out",
+                              "distance": 36
+                            }
+                          },
+                          "css": ".trb-btn{color:#FFF8EE;border-color:rgba(255,248,238,.55);box-shadow:none}.trb-btn:hover{background:rgba(255,248,238,.1)}"
+                        }
+                      ]
+                    },
+                    {
+                      "id": "co00e",
+                      "type": "conteneur",
+                      "props": {
+                        "direction": "row",
+                        "espace": 22,
+                        "envelopper": true
+                      },
+                      "styles": {
+                        "d": {
+                          "mt": "18px"
+                        },
+                        "t": {},
+                        "m": {}
+                      },
+                      "children": [
+                        {
+                          "id": "li00b",
+                          "type": "liste",
+                          "props": {
+                            "elements": [
+                              {
+                                "icone": "fa-solid fa-leaf",
+                                "texte": "Produits frais"
+                              }
+                            ],
+                            "couleurIcone": "#D9A441"
+                          },
+                          "styles": {
+                            "d": {
+                              "couleur": "#F3E6D2",
+                              "taillePolice": "14px"
+                            },
+                            "t": {},
+                            "m": {}
+                          }
+                        },
+                        {
+                          "id": "li00c",
+                          "type": "liste",
+                          "props": {
+                            "elements": [
+                              {
+                                "icone": "fa-solid fa-fire-burner",
+                                "texte": "Préparé à la commande"
+                              }
+                            ],
+                            "couleurIcone": "#D9A441"
+                          },
+                          "styles": {
+                            "d": {
+                              "couleur": "#F3E6D2",
+                              "taillePolice": "14px"
+                            },
+                            "t": {},
+                            "m": {}
+                          }
+                        },
+                        {
+                          "id": "li00d",
+                          "type": "liste",
+                          "props": {
+                            "elements": [
+                              {
+                                "icone": "fa-solid fa-bolt",
+                                "texte": "Commande rapide"
+                              }
+                            ],
+                            "couleurIcone": "#D9A441"
+                          },
+                          "styles": {
+                            "d": {
+                              "couleur": "#F3E6D2",
+                              "taillePolice": "14px"
+                            },
+                            "t": {},
+                            "m": {}
+                          }
+                        }
+                      ],
+                      "anim": {
+                        "entree": {
+                          "type": "fondu",
+                          "duree": 850,
+                          "delai": 650,
+                          "easing": "ease-out",
+                          "distance": 36
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "co00h",
+                  "type": "conteneur",
+                  "props": {
+                    "direction": "column",
+                    "espace": 16,
+                    "justifier": "center"
+                  },
+                  "styles": {
+                    "d": {},
+                    "t": {},
+                    "m": {
+                      "mt": "8px"
+                    }
+                  },
+                  "children": [
+                    {
+                      "id": "pr00g",
+                      "type": "produit_vedette",
+                      "props": {
+                        "source": "meilleures_ventes",
+                        "surTitre": "Notre suggestion",
+                        "disposition": "fond",
+                        "texteBouton": "Ajouter au panier"
+                      },
+                      "styles": {
+                        "d": {
+                          "rayon": "28px",
+                          "ombre": "xl",
+                          "hauteurMin": "460px"
+                        },
+                        "t": {
+                          "hauteurMin": "380px"
+                        },
+                        "m": {
+                          "hauteurMin": "320px"
+                        }
+                      },
+                      "anim": {
+                        "entree": {
+                          "type": "zoom_avant",
+                          "duree": 900,
+                          "delai": 250,
+                          "easing": "cubic-bezier(.34,1.56,.64,1)"
+                        },
+                        "continue": {
+                          "type": "flotter",
+                          "duree": 6000
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "se00s",
+          "type": "section",
+          "props": {
+            "nom": "Nos engagements",
+            "largeur": "boite",
+            "contenuMax": 1200,
+            "hauteur": "auto"
+          },
+          "styles": {
+            "d": {
+              "pt": "96px",
+              "pb": "96px",
+              "fond": "#FBF7F1"
+            },
+            "t": {
+              "pt": "72px",
+              "pb": "72px"
+            },
+            "m": {
+              "pt": "56px",
+              "pb": "56px"
+            }
+          },
+          "children": [
+            {
+              "id": "co00m",
+              "type": "conteneur",
+              "props": {
+                "direction": "column",
+                "espace": 12,
+                "aligner": "center"
+              },
+              "styles": {
+                "d": {},
+                "t": {},
+                "m": {}
+              },
+              "children": [
+                {
+                  "id": "ba00k",
+                  "type": "badge",
+                  "props": {
+                    "texte": "Pourquoi nous",
+                    "forme": "pilule",
+                    "fond": "rgba(181,83,42,.10)",
+                    "couleur": "#B5532A"
+                  },
+                  "styles": {
+                    "d": {
+                      "espacementLettres": "1.5px",
+                      "casse": "uppercase"
+                    },
+                    "t": {},
+                    "m": {}
+                  }
+                },
+                {
+                  "id": "ti00l",
+                  "type": "titre",
+                  "props": {
+                    "texte": "Le goût du fait maison, la simplicité en plus",
+                    "balise": "h2"
+                  },
+                  "styles": {
+                    "d": {
+                      "alignement": "center",
+                      "largeurMax": "720px"
+                    },
+                    "t": {},
+                    "m": {}
+                  },
+                  "anim": {
+                    "entree": {
+                      "type": "glisser_haut",
+                      "duree": 850,
+                      "delai": 0,
+                      "easing": "ease-out",
+                      "distance": 36
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "co00r",
+              "type": "colonnes",
+              "props": {
+                "colonnes": {
+                  "d": 4,
+                  "t": 2,
+                  "m": 1
+                },
+                "espace": 20,
+                "aligner": "stretch"
+              },
+              "styles": {
+                "d": {},
+                "t": {},
+                "m": {}
+              },
+              "children": [
+                {
+                  "id": "ca00n",
+                  "type": "carte",
+                  "props": {
+                    "icone": "fa-solid fa-leaf",
+                    "titre": "Produits frais",
+                    "texte": "Sélectionnés avec soin pour des plats pleins de saveurs.",
+                    "disposition": "haut"
+                  },
+                  "styles": {
+                    "d": {
+                      "fond": "#FFFFFF",
+                      "rayon": "22px",
+                      "ombre": "s",
+                      "bordureLargeur": "1px",
+                      "bordureCouleur": "#EFE5D8",
+                      "bordureStyle": "solid"
+                    },
+                    "t": {},
+                    "m": {}
+                  },
+                  "anim": {
+                    "entree": {
+                      "type": "glisser_haut",
+                      "duree": 850,
+                      "delai": 0,
+                      "easing": "ease-out",
+                      "distance": 36
+                    },
+                    "survol": {
+                      "type": "soulever",
+                      "duree": 260
+                    }
+                  }
+                },
+                {
+                  "id": "ca00o",
+                  "type": "carte",
+                  "props": {
+                    "icone": "fa-solid fa-fire-burner",
+                    "titre": "Préparé à la commande",
+                    "texte": "Chaque plat est cuisiné au moment où vous le commandez.",
+                    "disposition": "haut"
+                  },
+                  "styles": {
+                    "d": {
+                      "fond": "#FFFFFF",
+                      "rayon": "22px",
+                      "ombre": "s",
+                      "bordureLargeur": "1px",
+                      "bordureCouleur": "#EFE5D8",
+                      "bordureStyle": "solid"
+                    },
+                    "t": {},
+                    "m": {}
+                  },
+                  "anim": {
+                    "entree": {
+                      "type": "glisser_haut",
+                      "duree": 850,
+                      "delai": 120,
+                      "easing": "ease-out",
+                      "distance": 36
+                    },
+                    "survol": {
+                      "type": "soulever",
+                      "duree": 260
+                    }
+                  }
+                },
+                {
+                  "id": "ca00p",
+                  "type": "carte",
+                  "props": {
+                    "icone": "fa-solid fa-bag-shopping",
+                    "titre": "Commande facile",
+                    "texte": "Ajoutez au panier, validez : c’est prêt en quelques clics.",
+                    "disposition": "haut"
+                  },
+                  "styles": {
+                    "d": {
+                      "fond": "#FFFFFF",
+                      "rayon": "22px",
+                      "ombre": "s",
+                      "bordureLargeur": "1px",
+                      "bordureCouleur": "#EFE5D8",
+                      "bordureStyle": "solid"
+                    },
+                    "t": {},
+                    "m": {}
+                  },
+                  "anim": {
+                    "entree": {
+                      "type": "glisser_haut",
+                      "duree": 850,
+                      "delai": 240,
+                      "easing": "ease-out",
+                      "distance": 36
+                    },
+                    "survol": {
+                      "type": "soulever",
+                      "duree": 260
+                    }
+                  }
+                },
+                {
+                  "id": "ca00q",
+                  "type": "carte",
+                  "props": {
+                    "icone": "fa-solid fa-heart",
+                    "titre": "L’esprit Teranga",
+                    "texte": "Un accueil chaleureux, sur place comme à distance.",
+                    "disposition": "haut"
+                  },
+                  "styles": {
+                    "d": {
+                      "fond": "#FFFFFF",
+                      "rayon": "22px",
+                      "ombre": "s",
+                      "bordureLargeur": "1px",
+                      "bordureCouleur": "#EFE5D8",
+                      "bordureStyle": "solid"
+                    },
+                    "t": {},
+                    "m": {}
+                  },
+                  "anim": {
+                    "entree": {
+                      "type": "glisser_haut",
+                      "duree": 850,
+                      "delai": 360,
+                      "easing": "ease-out",
+                      "distance": 36
+                    },
+                    "survol": {
+                      "type": "soulever",
+                      "duree": 260
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "se00x",
+          "type": "section",
+          "props": {
+            "nom": "Catégories",
+            "largeur": "boite",
+            "contenuMax": 1200,
+            "hauteur": "auto"
+          },
+          "styles": {
+            "d": {
+              "pt": "88px",
+              "pb": "40px"
+            },
+            "t": {
+              "pt": "64px",
+              "pb": "32px"
+            },
+            "m": {
+              "pt": "48px",
+              "pb": "24px"
+            }
+          },
+          "children": [
+            {
+              "id": "co00v",
+              "type": "conteneur",
+              "props": {
+                "direction": "column",
+                "espace": 10,
+                "aligner": "center"
+              },
+              "styles": {
+                "d": {},
+                "t": {},
+                "m": {}
+              },
+              "children": [
+                {
+                  "id": "ba00t",
+                  "type": "badge",
+                  "props": {
+                    "texte": "Explorer",
+                    "forme": "pilule",
+                    "fond": "rgba(181,83,42,.10)",
+                    "couleur": "#B5532A"
+                  },
+                  "styles": {
+                    "d": {
+                      "espacementLettres": "1.5px",
+                      "casse": "uppercase"
+                    },
+                    "t": {},
+                    "m": {}
+                  }
+                },
+                {
+                  "id": "ti00u",
+                  "type": "titre",
+                  "props": {
+                    "texte": "Que voulez-vous goûter aujourd’hui ?",
+                    "balise": "h2"
+                  },
+                  "styles": {
+                    "d": {
+                      "alignement": "center"
+                    },
+                    "t": {},
+                    "m": {}
+                  }
+                }
+              ]
+            },
+            {
+              "id": "ca00w",
+              "type": "categories",
+              "props": {
+                "titre": "",
+                "modele": "cartes",
+                "accueilSeulement": true,
+                "action": "filtrer"
+              },
+              "styles": {
+                "d": {
+                  "mt": "12px"
+                },
+                "t": {},
+                "m": {}
+              },
+              "anim": {
+                "entree": {
+                  "type": "glisser_haut",
+                  "duree": 850,
+                  "delai": 100,
+                  "easing": "ease-out",
+                  "distance": 36
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "se00z",
+          "type": "section",
+          "props": {
+            "nom": "La carte",
+            "largeur": "boite",
+            "contenuMax": 1200,
+            "hauteur": "auto",
+            "ancre": "menu"
+          },
+          "styles": {
+            "d": {
+              "pt": "48px",
+              "pb": "96px"
+            },
+            "t": {
+              "pt": "40px",
+              "pb": "72px"
+            },
+            "m": {
+              "pt": "24px",
+              "pb": "56px"
+            }
+          },
+          "children": [
+            {
+              "id": "gr00y",
+              "type": "grille_produits",
+              "props": {
+                "titre": "Notre carte",
+                "sousTitre": "Touchez un plat pour voir les détails et les options, ou ajoutez-le directement au panier.",
+                "source": "tous",
+                "limite": 0,
+                "colonnes": {
+                  "d": 4,
+                  "t": 3,
+                  "m": 2
+                },
+                "modele": "carte",
+                "afficherPrix": true,
+                "afficherDescription": true,
+                "afficherBouton": true,
+                "filtres": true,
+                "recherche": true,
+                "tri": "ordre",
+                "vide": "La carte arrive très bientôt."
+              },
+              "styles": {
+                "d": {},
+                "t": {},
+                "m": {}
+              },
+              "anim": {
+                "entree": {
+                  "type": "fondu",
+                  "duree": 850,
+                  "delai": 0,
+                  "easing": "ease-out",
+                  "distance": 36
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "se015",
+          "type": "section",
+          "props": {
+            "nom": "Les plus commandés",
+            "largeur": "boite",
+            "contenuMax": 1200,
+            "hauteur": "auto"
+          },
+          "styles": {
+            "d": {
+              "pt": "96px",
+              "pb": "96px",
+              "fond": "#1C1410",
+              "couleur": "#F3E6D2"
+            },
+            "t": {
+              "pt": "72px",
+              "pb": "72px"
+            },
+            "m": {
+              "pt": "56px",
+              "pb": "56px"
+            }
+          },
+          "children": [
+            {
+              "id": "co013",
+              "type": "conteneur",
+              "props": {
+                "direction": "column",
+                "espace": 10
+              },
+              "styles": {
+                "d": {},
+                "t": {},
+                "m": {}
+              },
+              "children": [
+                {
+                  "id": "ba010",
+                  "type": "badge",
+                  "props": {
+                    "texte": "Coups de cœur",
+                    "forme": "pilule",
+                    "fond": "rgba(255,255,255,.12)",
+                    "couleur": "#F3D9A4"
+                  },
+                  "styles": {
+                    "d": {
+                      "espacementLettres": "1.5px",
+                      "casse": "uppercase"
+                    },
+                    "t": {},
+                    "m": {}
+                  }
+                },
+                {
+                  "id": "ti011",
+                  "type": "titre",
+                  "props": {
+                    "texte": "Les plus commandés",
+                    "balise": "h2"
+                  },
+                  "styles": {
+                    "d": {
+                      "couleur": "#FFF8EE"
+                    },
+                    "t": {},
+                    "m": {}
+                  }
+                },
+                {
+                  "id": "te012",
+                  "type": "texte",
+                  "props": {
+                    "html": "<p>Calculé à partir des vraies commandes du restaurant.</p>"
+                  },
+                  "styles": {
+                    "d": {
+                      "couleur": "rgba(255,248,238,.7)"
+                    },
+                    "t": {},
+                    "m": {}
+                  }
+                }
+              ]
+            },
+            {
+              "id": "gr014",
+              "type": "grille_produits",
+              "props": {
+                "titre": "",
+                "source": "meilleures_ventes",
+                "limite": 4,
+                "colonnes": {
+                  "d": 4,
+                  "t": 2,
+                  "m": 2
+                },
+                "modele": "image",
+                "afficherPrix": true,
+                "afficherDescription": false,
+                "afficherBouton": true,
+                "vide": "Les meilleures ventes apparaîtront ici avec les premières commandes."
+              },
+              "styles": {
+                "d": {
+                  "mt": "16px"
+                },
+                "t": {},
+                "m": {}
+              },
+              "anim": {
+                "entree": {
+                  "type": "glisser_haut",
+                  "duree": 850,
+                  "delai": 120,
+                  "easing": "ease-out",
+                  "distance": 36
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "se01f",
+          "type": "section",
+          "props": {
+            "nom": "Notre maison",
+            "largeur": "boite",
+            "contenuMax": 1200,
+            "hauteur": "auto",
+            "ancre": "maison"
+          },
+          "styles": {
+            "d": {
+              "pt": "104px",
+              "pb": "104px",
+              "fond": "#F4ECE1"
+            },
+            "t": {
+              "pt": "72px",
+              "pb": "72px"
+            },
+            "m": {
+              "pt": "56px",
+              "pb": "56px"
+            }
+          },
+          "children": [
+            {
+              "id": "co01e",
+              "type": "colonnes",
+              "props": {
+                "colonnes": {
+                  "d": 2,
+                  "t": 1,
+                  "m": 1
+                },
+                "espace": 56,
+                "aligner": "center"
+              },
+              "styles": {
+                "d": {},
+                "t": {},
+                "m": {}
+              },
+              "children": [
+                {
+                  "id": "co01a",
+                  "type": "conteneur",
+                  "props": {
+                    "direction": "column",
+                    "espace": 16,
+                    "justifier": "center"
+                  },
+                  "styles": {
+                    "d": {},
+                    "t": {},
+                    "m": {}
+                  },
+                  "children": [
+                    {
+                      "id": "ba016",
+                      "type": "badge",
+                      "props": {
+                        "texte": "Notre maison",
+                        "forme": "pilule",
+                        "fond": "rgba(181,83,42,.10)",
+                        "couleur": "#B5532A"
+                      },
+                      "styles": {
+                        "d": {
+                          "espacementLettres": "1.5px",
+                          "casse": "uppercase"
+                        },
+                        "t": {},
+                        "m": {}
+                      }
+                    },
+                    {
+                      "id": "ti017",
+                      "type": "titre",
+                      "props": {
+                        "texte": "Une cuisine qui rassemble",
+                        "balise": "h2"
+                      },
+                      "styles": {
+                        "d": {
+                          "taillePolice": "44px"
+                        },
+                        "t": {},
+                        "m": {
+                          "taillePolice": "32px"
+                        }
+                      }
+                    },
+                    {
+                      "id": "te018",
+                      "type": "texte",
+                      "props": {
+                        "html": "<p>Chez <strong>{{restaurant.nom}}</strong>, chaque plat raconte une histoire : celle des recettes transmises, des marchés du matin et des repas partagés.</p><p>Que vous passiez nous voir ou que vous commandiez en ligne, nous mettons le même soin dans chaque assiette.</p>"
+                      },
+                      "styles": {
+                        "d": {
+                          "taillePolice": "17px",
+                          "interligne": 1.75,
+                          "couleur": "#4A3B30"
+                        },
+                        "t": {},
+                        "m": {}
+                      }
+                    },
+                    {
+                      "id": "bo019",
+                      "type": "bouton",
+                      "props": {
+                        "texte": "Voir la carte",
+                        "action": "menu",
+                        "style": "texte",
+                        "taille": "m",
+                        "alignement": "flex-start",
+                        "icone": "fa-solid fa-arrow-right"
+                      },
+                      "styles": {
+                        "d": {},
+                        "t": {},
+                        "m": {}
+                      }
+                    }
+                  ],
+                  "anim": {
+                    "entree": {
+                      "type": "glisser_droite",
+                      "duree": 850,
+                      "delai": 0,
+                      "easing": "ease-out",
+                      "distance": 36
+                    }
+                  }
+                },
+                {
+                  "id": "co01d",
+                  "type": "conteneur",
+                  "props": {
+                    "direction": "column",
+                    "espace": 18,
+                    "justifier": "center"
+                  },
+                  "styles": {
+                    "d": {},
+                    "t": {},
+                    "m": {}
+                  },
+                  "children": [
+                    {
+                      "id": "ca01b",
+                      "type": "carte",
+                      "props": {
+                        "icone": "fa-solid fa-award",
+                        "titre": "Notre promesse",
+                        "texte": "Des portions généreuses, des prix clairs et un service attentionné, à chaque commande.",
+                        "disposition": "haut"
+                      },
+                      "styles": {
+                        "d": {
+                          "fond": "#FFFFFF",
+                          "rayon": "24px",
+                          "ombre": "m",
+                          "pt": "8px",
+                          "pb": "8px"
+                        },
+                        "t": {},
+                        "m": {}
+                      }
+                    },
+                    {
+                      "id": "li01c",
+                      "type": "liste",
+                      "props": {
+                        "couleurIcone": "#B5532A",
+                        "elements": [
+                          {
+                            "icone": "fa-solid fa-check",
+                            "texte": "Commande en ligne simple et rapide"
+                          },
+                          {
+                            "icone": "fa-solid fa-check",
+                            "texte": "Paiement selon les moyens proposés par le restaurant"
+                          },
+                          {
+                            "icone": "fa-solid fa-check",
+                            "texte": "Suivi de votre commande"
+                          },
+                          {
+                            "icone": "fa-solid fa-check",
+                            "texte": "Contact direct par téléphone ou WhatsApp"
+                          }
+                        ]
+                      },
+                      "styles": {
+                        "d": {
+                          "fond": "#FFFFFF",
+                          "rayon": "24px",
+                          "ombre": "s",
+                          "pt": "26px",
+                          "pb": "26px",
+                          "pl": "26px",
+                          "pr": "26px",
+                          "taillePolice": "15.5px"
+                        },
+                        "t": {},
+                        "m": {}
+                      }
+                    }
+                  ],
+                  "anim": {
+                    "entree": {
+                      "type": "glisser_gauche",
+                      "duree": 850,
+                      "delai": 150,
+                      "easing": "ease-out",
+                      "distance": 36
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "se01h",
+          "type": "section",
+          "props": {
+            "nom": "Avis clients",
+            "largeur": "pleine",
+            "contenuMax": 1200,
+            "hauteur": "auto"
+          },
+          "styles": {
+            "d": {},
+            "t": {},
+            "m": {}
+          },
+          "children": [
+            {
+              "id": "na01g",
+              "type": "natif_avis",
+              "props": {},
+              "styles": {
+                "d": {},
+                "t": {},
+                "m": {}
+              }
+            }
+          ]
+        },
+        {
+          "id": "se01u",
+          "type": "section",
+          "props": {
+            "nom": "Infos pratiques",
+            "largeur": "boite",
+            "contenuMax": 1200,
+            "hauteur": "auto",
+            "ancre": "contact"
+          },
+          "styles": {
+            "d": {
+              "pt": "96px",
+              "pb": "96px",
+              "fond": "#FBF7F1"
+            },
+            "t": {
+              "pt": "72px",
+              "pb": "72px"
+            },
+            "m": {
+              "pt": "56px",
+              "pb": "56px"
+            }
+          },
+          "children": [
+            {
+              "id": "co01k",
+              "type": "conteneur",
+              "props": {
+                "direction": "column",
+                "espace": 10,
+                "aligner": "center"
+              },
+              "styles": {
+                "d": {},
+                "t": {},
+                "m": {}
+              },
+              "children": [
+                {
+                  "id": "ba01i",
+                  "type": "badge",
+                  "props": {
+                    "texte": "Infos pratiques",
+                    "forme": "pilule",
+                    "fond": "rgba(181,83,42,.10)",
+                    "couleur": "#B5532A"
+                  },
+                  "styles": {
+                    "d": {
+                      "espacementLettres": "1.5px",
+                      "casse": "uppercase"
+                    },
+                    "t": {},
+                    "m": {}
+                  }
+                },
+                {
+                  "id": "ti01j",
+                  "type": "titre",
+                  "props": {
+                    "texte": "Venez nous voir ou commandez",
+                    "balise": "h2"
+                  },
+                  "styles": {
+                    "d": {
+                      "alignement": "center"
+                    },
+                    "t": {},
+                    "m": {}
+                  }
+                }
+              ]
+            },
+            {
+              "id": "co01t",
+              "type": "colonnes",
+              "props": {
+                "colonnes": {
+                  "d": 3,
+                  "t": 1,
+                  "m": 1
+                },
+                "espace": 20,
+                "aligner": "stretch"
+              },
+              "styles": {
+                "d": {},
+                "t": {},
+                "m": {}
+              },
+              "children": [
+                {
+                  "id": "co01m",
+                  "type": "conteneur",
+                  "props": {
+                    "direction": "column",
+                    "espace": 16
+                  },
+                  "styles": {
+                    "d": {
+                      "fond": "#FFFFFF",
+                      "rayon": "22px",
+                      "ombre": "s",
+                      "pt": "28px",
+                      "pb": "28px",
+                      "pl": "28px",
+                      "pr": "28px"
+                    },
+                    "t": {},
+                    "m": {}
+                  },
+                  "children": [
+                    {
+                      "id": "ho01l",
+                      "type": "horaires",
+                      "props": {
+                        "titre": "Horaires",
+                        "surligner": true
+                      },
+                      "styles": {
+                        "d": {},
+                        "t": {},
+                        "m": {}
+                      }
+                    }
+                  ],
+                  "anim": {
+                    "entree": {
+                      "type": "glisser_haut",
+                      "duree": 850,
+                      "delai": 0,
+                      "easing": "ease-out",
+                      "distance": 36
+                    }
+                  }
+                },
+                {
+                  "id": "co01p",
+                  "type": "conteneur",
+                  "props": {
+                    "direction": "column",
+                    "espace": 18
+                  },
+                  "styles": {
+                    "d": {
+                      "fond": "#FFFFFF",
+                      "rayon": "22px",
+                      "ombre": "s",
+                      "pt": "28px",
+                      "pb": "28px",
+                      "pl": "28px",
+                      "pr": "28px"
+                    },
+                    "t": {},
+                    "m": {}
+                  },
+                  "children": [
+                    {
+                      "id": "co01n",
+                      "type": "contact",
+                      "props": {
+                        "titre": "Nous joindre",
+                        "telephone": true,
+                        "adresse": true,
+                        "whatsapp": true
+                      },
+                      "styles": {
+                        "d": {},
+                        "t": {},
+                        "m": {}
+                      }
+                    },
+                    {
+                      "id": "re01o",
+                      "type": "reseaux_sociaux",
+                      "props": {
+                        "style": "rond",
+                        "taille": 20
+                      },
+                      "styles": {
+                        "d": {},
+                        "t": {},
+                        "m": {}
+                      }
+                    }
+                  ],
+                  "anim": {
+                    "entree": {
+                      "type": "glisser_haut",
+                      "duree": 850,
+                      "delai": 120,
+                      "easing": "ease-out",
+                      "distance": 36
+                    }
+                  }
+                },
+                {
+                  "id": "co01s",
+                  "type": "conteneur",
+                  "props": {
+                    "direction": "column",
+                    "espace": 18
+                  },
+                  "styles": {
+                    "d": {
+                      "fond": "#FFFFFF",
+                      "rayon": "22px",
+                      "ombre": "s",
+                      "pt": "28px",
+                      "pb": "28px",
+                      "pl": "28px",
+                      "pr": "28px"
+                    },
+                    "t": {},
+                    "m": {}
+                  },
+                  "children": [
+                    {
+                      "id": "lo01q",
+                      "type": "localisation",
+                      "props": {
+                        "titre": "Nous trouver",
+                        "texteBouton": "Itinéraire"
+                      },
+                      "styles": {
+                        "d": {},
+                        "t": {},
+                        "m": {}
+                      }
+                    },
+                    {
+                      "id": "li01r",
+                      "type": "livraison",
+                      "props": {
+                        "titre": "Comment commander"
+                      },
+                      "styles": {
+                        "d": {},
+                        "t": {},
+                        "m": {}
+                      }
+                    }
+                  ],
+                  "anim": {
+                    "entree": {
+                      "type": "glisser_haut",
+                      "duree": 850,
+                      "delai": 240,
+                      "easing": "ease-out",
+                      "distance": 36
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "se021",
+          "type": "section",
+          "props": {
+            "nom": "Appel à commander",
+            "largeur": "boite",
+            "contenuMax": 1200,
+            "hauteur": "auto"
+          },
+          "styles": {
+            "d": {
+              "pt": "88px",
+              "pb": "88px",
+              "degrade": "linear-gradient(120deg, #93401E 0%, #B5532A 45%, #D9A441 120%)"
+            },
+            "t": {
+              "pt": "72px",
+              "pb": "72px"
+            },
+            "m": {
+              "pt": "56px",
+              "pb": "56px"
+            }
+          },
+          "children": [
+            {
+              "id": "co020",
+              "type": "conteneur",
+              "props": {
+                "direction": "column",
+                "espace": 14,
+                "aligner": "center"
+              },
+              "styles": {
+                "d": {},
+                "t": {},
+                "m": {}
+              },
+              "children": [
+                {
+                  "id": "ti01v",
+                  "type": "titre",
+                  "props": {
+                    "texte": "Une petite faim ?",
+                    "balise": "h2"
+                  },
+                  "styles": {
+                    "d": {
+                      "couleur": "#FFFFFF",
+                      "alignement": "center",
+                      "taillePolice": "48px"
+                    },
+                    "t": {},
+                    "m": {
+                      "taillePolice": "34px"
+                    }
+                  },
+                  "anim": {
+                    "entree": {
+                      "type": "zoom_avant",
+                      "duree": 900,
+                      "delai": 0,
+                      "easing": "cubic-bezier(.34,1.56,.64,1)"
+                    }
+                  }
+                },
+                {
+                  "id": "te01w",
+                  "type": "texte",
+                  "props": {
+                    "html": "<p>Votre commande est prête en quelques clics.</p>"
+                  },
+                  "styles": {
+                    "d": {
+                      "couleur": "rgba(255,255,255,.88)",
+                      "alignement": "center",
+                      "taillePolice": "18px"
+                    },
+                    "t": {},
+                    "m": {}
+                  }
+                },
+                {
+                  "id": "co01z",
+                  "type": "conteneur",
+                  "props": {
+                    "direction": "row",
+                    "espace": 12,
+                    "justifier": "center",
+                    "envelopper": true
+                  },
+                  "styles": {
+                    "d": {},
+                    "t": {},
+                    "m": {}
+                  },
+                  "children": [
+                    {
+                      "id": "bo01x",
+                      "type": "bouton",
+                      "props": {
+                        "texte": "Commander maintenant",
+                        "action": "commander",
+                        "style": "plein",
+                        "taille": "g",
+                        "alignement": "center",
+                        "icone": "fa-solid fa-bag-shopping"
+                      },
+                      "styles": {
+                        "d": {},
+                        "t": {},
+                        "m": {}
+                      },
+                      "anim": {
+                        "continue": {
+                          "type": "perso:lueur",
+                          "duree": 2600
+                        }
+                      },
+                      "css": ".trb-btn{background:#1C1410;color:#FFF8EE}"
+                    },
+                    {
+                      "id": "bo01y",
+                      "type": "bouton",
+                      "props": {
+                        "texte": "Appeler",
+                        "action": "appeler",
+                        "style": "contour",
+                        "taille": "g",
+                        "alignement": "center",
+                        "icone": "fa-solid fa-phone"
+                      },
+                      "styles": {
+                        "d": {},
+                        "t": {},
+                        "m": {}
+                      },
+                      "css": ".trb-btn{color:#FFFFFF;border-color:rgba(255,255,255,.7);box-shadow:none}.trb-btn:hover{background:rgba(255,255,255,.12)}"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "se023",
+          "type": "section",
+          "props": {
+            "nom": "Pied de page",
+            "largeur": "pleine",
+            "contenuMax": 1200,
+            "hauteur": "auto"
+          },
+          "styles": {
+            "d": {},
+            "t": {},
+            "m": {}
+          },
+          "children": [
+            {
+              "id": "pi022",
+              "type": "pied_de_page",
+              "props": {
+                "colonnes": [
+                  {
+                    "type": "logo",
+                    "texte": "Cuisine généreuse et faite maison. Commandez en ligne, nous nous occupons du reste."
+                  },
+                  {
+                    "type": "liens",
+                    "titre": "Navigation",
+                    "texte": "Accueil|#accueil\nLa carte|#menu\nNotre maison|#maison\nInfos pratiques|#contact"
+                  },
+                  {
+                    "type": "contact",
+                    "titre": "Contact"
+                  },
+                  {
+                    "type": "horaires",
+                    "titre": "Horaires"
+                  }
+                ],
+                "copyright": "© {{annee}} {{restaurant.nom}} · Tous droits réservés"
+              },
+              "styles": {
+                "d": {
+                  "fond": "#140E0B"
+                },
+                "t": {},
+                "m": {}
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "css": "/* Teranga Prestige — finitions */\n.trb-titre { letter-spacing: -0.02em; }\n.trb-badge { font-size: 11.5px; letter-spacing: .14em; padding: 7px 14px; }\n.trb-btn-g { padding: 15px 30px; box-shadow: 0 10px 24px rgba(181,83,42,.22); }\n.trb-btn-contour { border-width: 1.5px; }\n.trb-p { border: 1px solid #EFE5D8; border-radius: 20px; }\n.trb-p-prix { font-family: 'Fraunces', Georgia, serif; font-size: 1.08rem; }\n.trb-p-btn { box-shadow: 0 6px 14px rgba(181,83,42,.25); }\n.trb-filtres button { padding: 9px 18px; }\n.trb-carte-icone { color: #B5532A; }\n.trb-carte-icone i { background: rgba(181,83,42,.09); width: 56px; height: 56px; border-radius: 16px; display: inline-flex; align-items: center; justify-content: center; font-size: 22px; }\n.trb-cats-cartes .trb-cat { border-radius: 22px; }\n.trb-vedette-fond .trb-vedette-txt { padding: 40px 32px; }\n.trb-annonce { letter-spacing: .02em; }\n.trb-pied { padding-top: 72px; }\n@media (max-width: 640px) {\n  .trb-bouton-zone { justify-content: center !important; }\n  .trb-btn-g { width: 100%; }\n}"
+}

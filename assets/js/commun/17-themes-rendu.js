@@ -542,8 +542,25 @@
   }
 
   /* ------------------------------------------------------------------ rendu d'un arbre */
+  // Les règles des pages construites sont préfixées par #trbPage : elles l'emportent sur les styles
+  // génériques de la vitrine d'origine (#view-storefront section, h2…), sans !important.
+  function prefixer(css, p) {
+    let out = '', i = 0;
+    while (i < css.length) {
+      const o = css.indexOf('{', i); if (o < 0) { out += css.slice(i); break; }
+      const tete = css.slice(i, o).trim();
+      let prof = 1, j = o + 1; while (j < css.length && prof) { if (css[j] === '{') prof++; else if (css[j] === '}') prof--; j++; }
+      const corps = css.slice(o + 1, j - 1);
+      if (/^@media|^@supports/i.test(tete)) out += `${tete}{${prefixer(corps, p)}}`;
+      else if (/^@/.test(tete)) out += `${tete}{${corps}}`;
+      else out += tete.split(',').map(x => { x = x.trim(); return x.startsWith('#trbPage') ? x : `${p} ${x}`; }).join(',') + `{${corps}}`;
+      out += '\n'; i = j;
+    }
+    return out;
+  }
+  let cssBasePrefixe = null;
   function cssNoeud(n, compte) {
-    const sel = `[data-trb="${n.id}"]`, st = n.styles || {}, w = W[n.type] || {};
+    const sel = `#trbPage [data-trb="${n.id}"]`, st = n.styles || {}, w = W[n.type] || {};
     let css = '';
     const dd = declarations(st.d); if (dd) css += `${sel}{${dd}}`;
     css += cssVoile(n, sel, 'd');
@@ -608,7 +625,8 @@
     if (!st) { st = document.createElement('style'); st.id = 'trbStyle'; document.head.appendChild(st); }
     const persos = defn && defn.animations && typeof defn.animations.css === 'string' && typeof trThemeCssInterdit === 'function' && !trThemeCssInterdit(defn.animations.css)
       ? defn.animations.css.replace(/@keyframes\s+([A-Za-z][A-Za-z0-9_-]{0,40})/g, '@keyframes trbp-$1') : '';
-    st.textContent = CSS_BASE + '\n' + KEYFRAMES + '\n' + persos + '\n' + ctx.css.join('\n') + '\n@media (prefers-reduced-motion:reduce){.trb-n,.trb-n *{animation:none!important;transition:none!important}.trb-a-attente{opacity:1!important}}';
+    if (!cssBasePrefixe) cssBasePrefixe = prefixer(CSS_BASE, '#trbPage');
+    st.textContent = cssBasePrefixe + '\n' + KEYFRAMES + '\n' + persos + '\n' + ctx.css.join('\n') + '\n@media (prefers-reduced-motion:reduce){.trb-n,.trb-n *{animation:none!important;transition:none!important}.trb-a-attente{opacity:1!important}}';
     // Sections natives : déplacement des vrais nœuds de la vitrine (avec leur fonctionnement).
     cible.querySelectorAll('[data-trb-natif]').forEach(slot => {
       const el = document.querySelector(slot.dataset.trbNatif);
@@ -780,7 +798,8 @@ h1.trb-titre{font-size:clamp(2.1rem,5vw,3.6rem)}h2.trb-titre{font-size:clamp(1.6
 .trb-vedette-img{border-radius:var(--radius-lg,20px);overflow:hidden;cursor:pointer;aspect-ratio:4/3;background:var(--light-bg,#f3f3f3)}.trb-vedette-img img{width:100%;height:100%;object-fit:cover}
 .trb-vedette-txt h2{margin:6px 0 10px;font-size:clamp(1.6rem,3vw,2.4rem)}.trb-vedette-prix{font-size:1.5rem;font-weight:800;color:var(--primary);margin:10px 0 18px}
 .trb-surtitre{text-transform:uppercase;letter-spacing:.12em;font-size:.78rem;font-weight:800;color:var(--secondary,var(--primary))}
-.trb-vedette-fond{grid-template-columns:1fr;position:relative;border-radius:var(--radius-lg,20px);overflow:hidden;color:#fff}.trb-vedette-fond .trb-vedette-img{position:absolute;inset:0;aspect-ratio:auto;border-radius:0}.trb-vedette-fond .trb-vedette-txt{position:relative;padding:60px 40px;background:linear-gradient(90deg,rgba(0,0,0,.75),transparent)}
+.trb-vedette-fond{grid-template-columns:1fr;position:relative;border-radius:inherit;overflow:hidden;color:#fff;min-height:320px;height:100%;align-items:end}.trb-vedette-fond .trb-vedette-img{position:absolute;inset:0;aspect-ratio:auto;border-radius:0}.trb-vedette-fond .trb-vedette-txt{position:relative;padding:60px 40px 36px;background:linear-gradient(transparent,rgba(0,0,0,.82) 55%)}
+.trb-t-produit_vedette{display:flex;flex-direction:column}.trb-t-produit_vedette>.trb-vedette{flex:1}
 @media (max-width:760px){.trb-vedette{grid-template-columns:1fr}.trb-vedette-droite .trb-vedette-img{order:0}}
 .trb-cats h2{margin:0 0 14px}.trb-cats-liste{display:flex;gap:12px;flex-wrap:wrap}
 .trb-cat{border:0;background:none;cursor:pointer;font:inherit;color:inherit;display:flex;flex-direction:column;align-items:center;gap:8px}
