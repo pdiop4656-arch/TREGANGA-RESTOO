@@ -10,5 +10,5 @@ const DASH_URL_ALIASES = {
   overview:'overview', orders:'orders', products:'products', inventory:'inventory',
   pos:'pos', analytics:'analytics', accounting:'accounting', categories:'categories',
   variants:'variants', payments:'payments', customers:'customers', qrcode:'qrcode',
-  staff:'staff', settings:'settings', abonnement:'abonnement'
+  staff:'staff', themes:'themes', settings:'settings', abonnement:'abonnement'
 };

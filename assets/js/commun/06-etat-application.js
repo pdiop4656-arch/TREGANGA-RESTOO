@@ -31,6 +31,12 @@ let realAccessPermissions = null;
 let realAccessKind = 'owner';
 
 function canSeeSection(key){
+  // Laboratoire de thèmes : rubrique invisible tant que l'administration ne l'a pas activée.
+  // (Le serveur refuse de toute façon chaque appel si le module est désactivé.)
+  if(key === 'themes'){
+    if(!(typeof trThemesModuleVisible === 'function' && trThemesModuleVisible())) return false;
+    if(realAccessKind === 'staff' && realAccessRole === 'Administrateur') return true;
+  }
   if(realAccessKind === 'staff'){
     const perms = realAccessPermissions || ROLE_SECTIONS[realAccessRole] || [];
     return perms.includes(key);

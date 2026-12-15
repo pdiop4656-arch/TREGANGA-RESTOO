@@ -326,6 +326,7 @@ function renderStorefrontHero(){
   renderStorefrontGateOverlay();
   renderPublicReviews();
   hydrateIcons(document.getElementById('view-storefront'));
+  if(typeof trThemeVitrineAppliquer === 'function') trThemeVitrineAppliquer(); // Laboratoire de thèmes (apparence seulement)
 }
 
 /* Menu mobile du thème public — indépendant du menu hamburger de la
@@ -803,6 +804,8 @@ function handleLocalOrderSignal(payload){
   }catch(e){ console.warn('Canal local de commandes indisponible:',e); }
 })();
 async function submitOrder(){
+  // Prévisualisation d'un thème : aucune commande réelle ne peut partir.
+  if(window.__TR_APERCU_THEME){ toast('Prévisualisation d’un thème : les commandes sont désactivées.'); return; }
   if(orderSubmitInFlight) return;
   orderSubmitInFlight = true;
   const btn = document.getElementById('submitOrderBtn');
@@ -829,6 +832,7 @@ async function submitOrder(){
   }
 }
 async function submitOrderInternal(){
+  if(window.__TR_APERCU_THEME) throw new Error('Prévisualisation d’un thème : les commandes sont désactivées.');
   const c = state.checkout;
 
   if(!state.cart.length){

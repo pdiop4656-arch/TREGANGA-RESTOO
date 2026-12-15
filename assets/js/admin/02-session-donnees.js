@@ -1042,6 +1042,7 @@ async function trAdminLoadSection(section){
     if(section==='system-health'){await trAdminLoadSystemHealth(token);return;}
     if(section==='advanced'){if(typeof trPaCharger==='function')await trPaCharger(token);else trAdminRenderUnsupported(section);return;}
     if(section==='frequentation'){if(typeof trFreqChargerSection==='function')await trFreqChargerSection(token);else trAdminRenderUnsupported(section);return;}
+    if(section==='theme-lab'){if(typeof trLabCharger==='function')await trLabCharger(token);else trAdminRenderUnsupported(section);return;}
     if(['notifications','reminders','campaigns','settings'].includes(section)){
       if(token!==trAdminLoadToken)return;
       if(section==='reminders'){await trAdminLoadReminderSection(token);return;}

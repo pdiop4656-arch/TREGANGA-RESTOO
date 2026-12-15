@@ -1,0 +1,80 @@
+OK     T01 anon : lecture directe de tr_themes refusée
+OK     T01b anon : appel d'une fonction d'administration refusé
+OK     T01c anon : vitrine sans thème -> apparence classique (null)
+OK     T02 gestionnaire : lecture directe des achats refusée
+OK     T02b gestionnaire : écriture directe d'une affectation refusée
+OK     T03 gestionnaire : fonctions d'administration refusées
+OK     T04 module désactivé : catalogue refusé côté serveur (pas seulement masqué)
+OK     T04b module désactivé : état lisible = inactif
+OK     T05 création : thèmes créés en brouillon avec version 1
+OK     T06 validation : script refusé dans la CSS
+OK     T06b validation : @import et url(javascript:) refusés
+OK     T06c validation : couleur, police et section inconnues refusées
+OK     T07 révisions : chaque enregistrement est conservé
+OK     T08 publication interdite sans test ni validation
+OK     T09 test privé : statut test, invisible des gestionnaires
+OK     T10 version figée : la version de test ne peut plus être modifiée
+OK     T11 publication interne : publié mais PAS disponible au catalogue
+OK     T12 commerce : thème payant sans prix refusé
+OK     P01 verrou : activer la rubrique gestionnaire est refusé
+OK     P02 verrou : l'ouverture aux restaurants n'est pas réglable depuis l'interface
+OK     P03 verrou : thème par défaut refusé
+OK     P04 verrou : propriétaire refusé (rubrique) même module forcé
+OK     P05 verrou : prévisualisation gestionnaire refusée
+OK     P06 verrou : employé avec permission « themes » refusé
+OK     P07 phase 1 : l'administrateur prévisualise normalement
+OK     P08 verrou : aucun thème sur les sites publics, même avec une affectation existante
+OK     P09 verrou : aucun thème par défaut appliqué aux nouveaux restaurants
+OK     K01 interrupteur : écritures d'administration refusées, lectures conservées
+OK     K02 interrupteur : autres réglages refusés tant qu'il est coupé
+OK     K03 interrupteur : réactivation, aucune donnée perdue
+OK     T13 employé sans permission « themes » : refusé
+OK     T14 isolation : un propriétaire ne peut pas lire le catalogue d'un autre restaurant
+OK     T15 catalogue : 3 thèmes visibles, sans chiffres de ventes
+OK     T16 prévisualisation sans droit : autorisée mais n'accorde aucun droit
+OK     T16b prévisualisation gestionnaire : brouillon/test d'une autre version refusés (version publiée imposée)
+OK     T17 Premium refusé à un restaurant Gratuit
+OK     T18 thème gratuit : utilisation autorisée
+OK     T19 demande d'achat : en attente, ne donne PAS le droit
+OK     T19b double demande d'achat refusée
+OK     T19c achat d'un thème gratuit refusé
+OK     T20 Premium actif : thème Premium inclus
+OK     T21 abonnement expiré : même un thème gratuit est refusé
+OK     T22 employé avec permission « themes » : personnalisation limitée aux clés autorisées
+OK     T22b employé « themes » sans « payments » : achat refusé
+OK     T23 confirmation d'achat sans référence de paiement refusée
+OK     T24 achat confirmé : utilisation autorisée (accès « achete »)
+OK     T25 vitrine publique : définition renvoyée sans données commerciales
+OK     T26 retrait commercial : l'acheteur conserve son thème
+OK     T26b retrait commercial : invisible pour les nouveaux restaurants
+OK     T27 suspension d'urgence : motif obligatoire
+OK     T27b suspension : restaurants impactés indiqués
+OK     T27c suspension : la vitrine revient immédiatement à l'apparence classique
+OK     T27d réactivation : l'acheteur retrouve son thème
+OK     T28b nouvelle version publiée : le restaurant conserve la version qu'il utilisait
+OK     T29 migration contrôlée des restaurants sélectionnés
+OK     T29b après migration : nouvelle version appliquée
+OK     T29c migration réversible : retour à la version précédente
+OK     T30 restauration d'une ancienne version dans le brouillon (rien publié)
+OK     T31 duplication : nouveau thème en brouillon
+OK     T32 étiquette liée : suppression refusée tant qu'elle est utilisée
+OK     T32b (lecture superutilisateur du banc) étiquette toujours présente
+OK     T33 thème par défaut : un thème payant est refusé
+OK     T33b thème par défaut appliqué au NOUVEAU restaurant uniquement
+OK     T34 désactivation du module : rubrique bloquée côté serveur
+OK     T34b désactivation : aucune donnée supprimée (affectations et achats conservés)
+OK     T35 achats jamais supprimables
+OK     T36 journal : actions importantes enregistrées (qui, quand, quoi)
+OK     T37 données métier intactes (restaurants, produits, commandes)
+OK     T38 vue d'ensemble : compteurs réels cohérents avec les listes
+OK     T39 thèmes initiaux : 7 thèmes en test, jamais disponibles au catalogue
+OK     T39b thèmes initiaux : aucune vente ni statistique inventée
+71|0|71
+--- retour arrière (achats confirmés présents : doit REFUSER) ---
+psql:supabase/migrations-preparees/20261214_laboratoire_themes_retour.sql:37: ERROR:  Des achats de thèmes confirmés existent : retour arrière interrompu (copie conservée dans sauvegarde_theme_lab). Décision explicite requise.
+tables encore présentes : 12
+--- retour arrière forcé (décision explicite simulée) ---
+tables Laboratoire restantes : 0
+copies de sauvegarde : 12
+restaurants/produits/commandes conservés : 5/12/4
+déclencheur restaurants retiré : true

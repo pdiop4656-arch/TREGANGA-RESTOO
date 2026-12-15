@@ -1,0 +1,26 @@
+OK     A01 menu admin : entrée « Laboratoire de thèmes » présente — présente
+OK     A02 vue d’ensemble : compteurs réels (7 thèmes initiaux en test) — ["7 Thèmes au total Tous états confondus","0 Publics Visibles des gestionnaires","7 En test Administration uniquement"]
+OK     A03 carte cliquable → bibliothèque filtrée « En test » — 7 ligne(s)
+OK     A04 bibliothèque vide : état explicatif — Cette bibliothèque est vide : payants, disponibles et achetables.
+OK     A05 studio : ouverture d’un thème initial — 2e5f12eb-5b53-43a2-b1b0-46e2807f8722
+OK     A06 studio : l’aperçu applique le thème dans la vraie vitrine — {"primary":"#C1440E","bandeau":"Aperçu instantané du brouillon NON ENREGISTRÉ · les commandes sont désactivées"}
+OK     A07 studio : modification visuelle (couleur + ordre) et aperçu instantané — {"primary":"#0a7d5a","ordre":["tgAccueil","tgMenu","tgCategoriesSection","tgBestSellersSection"]}
+OK     A08 studio : enregistrement du brouillon (serveur) — brouillon v2, 2 révisions
+OK     A09 studio : code avancé, CSS dangereuse refusée localement — true
+OK     A10 versions : comparaison (diff) et historique — 4 ajout(s), 4 retrait(s)
+OK     A11 publication : envoi en test + validation + mise à disposition (via l’interface) — {"test":4,"tous":7,"vente":0,"attente":0,"masques":0,"payants":0,"premium":0,"publics":3,"publies":3,"archives":0,"gratuits":7,"utilises":0,"commences":0,"populaires":0,"promotions":0,"non_utilises":7}
+OK     A12 tarification : Baobab Nuit payant 25 000 FCFA (via l’interface) — payant 25000
+OK     A13 boutique : ordre et présentation — ["Baobab Nuit","Teranga Soleil","Kër Café"]
+OK     A14 étiquettes : création + suppression refusée si utilisée — 12 étiquettes
+OK     A15 options avancées : activation de la rubrique gestionnaire VERROUILLÉE (phase 1) — case désactivée, serveur refuse, module_actif=false
+OK     A15b interrupteur d’urgence : coupe puis rétablit sans perte — lecture seule puis réactivé
+OK     A16 publications : liste et retraits
+OK     A17 restaurants et utilisations : liste, recherche et fiche détaillée — Identifiant chez-fatou-demo Formule enregistrée Premium Abonnement active Formule effective (vérifiée) Premium Thème Apparence classique Version — Accès — Appli
+OK     A18 création d’un nouveau thème depuis l’interface (brouillon) — theme-du-banc / brouillon
+OK     G01 menu du gestionnaire : aucune entrée Thèmes — ["qrcode","staff","settings"]
+OK     G02 adresse directe ?page=themes : refusée (redirigée) — section affichée : overview
+OK     G03 formulaire du personnel : aucune permission « Thèmes » proposée — {"nav":false,"labels":false}
+OK     G04 appels directs à l’API par le propriétaire : refusés par le serveur — {"tr_theme_catalogue":"refus : La rubrique Thèmes et personnalisation n'est pas activée.","tr_admin_theme_tableau":"refus : Accès réservé à l'administration de la plateforme.","tr_admin_theme_liste":"refus : Accès réserv
+OK     V01 site public : apparence classique malgré une affectation existante — {"theme":false,"produits":10}
+OK     V02 visiteur anonyme avec une adresse de prévisualisation : refusé — site normal, aucun bandeau, commandes non bloquées
+25/25 étapes réussies ; 101 appels serveur (4 refusés)
