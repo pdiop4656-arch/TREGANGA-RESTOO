@@ -1,176 +1,275 @@
-/* TerangaResto — STUDIO : MODE CODE (environnement de développement intégré, administration uniquement).
-   Même définition que le mode visuel (trLab.studio.def + trLab.studio.css) présentée sous forme de fichiers
-   virtuels. Rien n'est exécuté : JSON analysé, CSS filtré, JavaScript des blocs exécuté seulement dans le
-   cadre isolé de l'aperçu. Un fichier modifié n'est reporté dans le thème qu'avec « Appliquer », après
-   vérification ; le mode visuel et le mode code ne peuvent donc jamais écraser le travail l'un de l'autre. */
+/* TerangaResto — STUDIO : MODE CODE AVANCÉ (administration uniquement).
+   Un véritable espace de développement : arborescence de fichiers, éditeurs HTML / CSS / JavaScript,
+   diagnostic, aperçu EN DIRECT du code saisi (et rien d'autre), sauvegarde, historique, versions.
+   Les fichiers sont une vue de la même définition que le Mode visuel (trLab.studio.def) :
+     pages/<page>.html|.css|.js  -> page « code » (une section contenant un bloc de code)
+     pages/<page>.json           -> page construite en Mode visuel (modifiable en JSON)
+     styles/theme.css            -> CSS global du thème
+     animations/keyframes.css    -> animations personnalisées (@keyframes)
+     composants/<nom>.html|.css|.js -> composants de code enregistrés dans la bibliothèque (réutilisables
+                                    par glisser-déposer dans le Mode visuel)
+   Sécurité : rien n'est évalué dans la page d'administration ni sur un serveur. L'aperçu est un cadre
+   isolé (sandbox sans même origine) qui charge le moteur de rendu public et reçoit la définition. */
 'use strict';
 
-const trIde = {fichier: 'page.json', tampons: {}, sales: new Set(), erreurs: {}};
+const trIde = {fichier: null, composants: null, diag: [], erreursExec: [], minuterie: null, apercuPret: false, appareil: 'd'};
 
-function trIdeNomFichier(s) { return String(s || 'section').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'section'; }
+const trIdeSlug = s => String(s || 'page').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'page';
+function trIdeNoeudCode(page) { // page « code » : une section qui ne contient qu'un bloc de code
+  const s = page.sections; if (s.length !== 1) return null;
+  const sec = s[0]; if (sec.type === 'code') return sec;
+  if (sec.type === 'section' && (sec.children || []).length === 1 && sec.children[0].type === 'code') return sec.children[0];
+  return null;
+}
 function trIdeFichiers() {
   const d = trLab.studio.def, f = [];
-  const theme = Object.assign({}, d); delete theme.page; if (theme.animations) { theme.animations = Object.assign({}, theme.animations); delete theme.animations.css; if (!Object.keys(theme.animations).length) delete theme.animations; }
-  f.push({chemin: 'theme.json', langue: 'json', lire: () => JSON.stringify(theme, null, 2), dossier: ''});
-  if (d.page) {
-    f.push({chemin: 'page.json', langue: 'json', lire: () => JSON.stringify(d.page, null, 2), dossier: ''});
-    (d.page.sections || []).forEach((s, i) => f.push({chemin: `sections/${String(i + 1).padStart(2, '0')}-${trIdeNomFichier((s.props || {}).nom || (TRB.widgets[s.type] || {}).libelle)}.json`, langue: 'json', id: s.id, lire: () => JSON.stringify(s, null, 2), dossier: 'sections'}));
-    const blocs = []; TRB.parcourir(d.page.sections, n => { if (n.type === 'code') blocs.push(n); });
-    blocs.forEach(n => { const base = `blocs/${trIdeNomFichier((n.props || {}).nom)}-${n.id.slice(-4)}`;
-      [['index.html', 'html', 'html'], ['style.css', 'css', 'css'], ['script.js', 'js', 'js']].forEach(([nom, cle, langue]) => f.push({chemin: `${base}/${nom}`, langue, id: n.id, cle, lire: () => (n.props || {})[cle] || '', dossier: base})); });
-  }
-  f.push({chemin: 'styles/global.css', langue: 'css', lire: () => trLab.studio.css || '', dossier: 'styles'});
-  f.push({chemin: 'animations/keyframes.css', langue: 'css', lire: () => ((d.animations || {}).css) || '', dossier: 'animations'});
+  (d.pages || []).forEach((pg, i) => {
+    const base = 'pages/' + (pg.chemin || 'accueil'), n = trIdeNoeudCode(pg);
+    if (n) ['html', 'css', 'js'].forEach(k => f.push({chemin: `${base}.${k}`, langue: k, page: i, cle: k, lire: () => (n.props || {})[k] || '', ecrire: v => { n.props = Object.assign({}, n.props, {[k]: v}); if (k === 'js') n.props.rendu = v.trim() ? 'isole' : (n.props.rendu === 'isole' && !n.props.forceIsole ? 'integre' : n.props.rendu); }}));
+    else f.push({chemin: `${base}.json`, langue: 'json', page: i, visuel: true, lire: () => JSON.stringify(pg.sections, null, 2), ecrire: v => { pg.sections = JSON.parse(v); }});
+  });
+  f.push({chemin: 'styles/theme.css', langue: 'css', lire: () => trLab.studio.css || '', ecrire: v => { trLab.studio.css = v; }});
+  f.push({chemin: 'animations/keyframes.css', langue: 'css', lire: () => ((d.animations || {}).css) || '', ecrire: v => { d.animations = Object.assign({}, d.animations || {}); if (v.trim()) d.animations.css = v; else delete d.animations.css; }});
+  (trIde.composants || []).forEach(c => ['html', 'css', 'js'].forEach(k => f.push({chemin: `composants/${trIdeSlug(c.nom)}-${c.id.slice(0, 4)}.${k}`, langue: k, composant: c.id, cle: k, lire: () => ((c.noeud || {}).props || {})[k] || '', ecrire: v => { c.noeud.props = Object.assign({}, c.noeud.props, {[k]: v}); c.modifie = true; }})));
   return f;
 }
-function trIdeContenu(f) { return Object.prototype.hasOwnProperty.call(trIde.tampons, f.chemin) ? trIde.tampons[f.chemin] : f.lire(); }
+function trIdeCourant() { const l = trIdeFichiers(); return l.find(x => x.chemin === trIde.fichier) || l.find(x => x.langue === 'html') || l[0]; }
+
+async function trIdeChargerComposants() {
+  try {
+    const l = await trLabRpc('tr_admin_theme_ressources', {p_bibliotheque: null, p_taille: 200});
+    trIde.composants = (l.lignes || []).filter(r => r.origine !== 'systeme' && ['composant', 'section'].includes(r.bibliotheque)).map(r => {
+      const n = r.contenu && r.contenu.noeud; let code = null;
+      if (n && n.type === 'code') code = n; else if (n && n.type === 'section' && (n.children || []).length === 1 && n.children[0].type === 'code') code = n.children[0];
+      return code ? {id: r.id, nom: r.nom, description: r.description, categorie: r.categorie, bibliotheque: r.bibliotheque, racine: n, noeud: code} : null;
+    }).filter(Boolean);
+  } catch (e) { trIde.composants = []; }
+}
 
 async function trIdeEcran() {
   await trThemeChargerRendu(); trStuStyles();
-  const fichiers = trIdeFichiers();
-  if (!fichiers.some(f => f.chemin === trIde.fichier)) trIde.fichier = fichiers[0].chemin;
-  const dossiers = {};
-  fichiers.forEach(f => { (dossiers[f.dossier] = dossiers[f.dossier] || []).push(f); });
-  const arbre = Object.keys(dossiers).sort((a, b) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b))).map(dos => `${dos ? `<div class="trstu-groupe-titre" style="margin:10px 0 4px"><i class="fa-regular fa-folder-open"></i> ${trLabE(dos)}</div>` : ''}${dossiers[dos].map(f => `<button type="button" class="trstu-calque ${f.chemin === trIde.fichier ? 'sel' : ''}" style="width:100%;text-align:left;background:${f.chemin === trIde.fichier ? '' : 'none'}" onclick="trIdeOuvrir('${trLabE(f.chemin)}')"><i class="fa-regular ${f.langue === 'json' ? 'fa-file-code' : f.langue === 'css' ? 'fa-file-lines' : f.langue === 'js' ? 'fa-file-code' : 'fa-file'}" style="color:#777"></i><span class="nom">${trLabE(f.chemin.split('/').pop())}</span>${trIde.sales.has(f.chemin) ? '<span style="color:#c9962f" title="Modifié, non appliqué">●</span>' : ''}${trIde.erreurs[f.chemin] ? '<span style="color:#dc2626" title="Erreur">✕</span>' : ''}</button>`).join('')}`).join('');
+  const d = trLab.studio.def;
+  if (!d.pages && !(d.page && Array.isArray(d.page.sections))) { trStuNormaliser(d); }
+  trStuNormaliser(d);
+  if (trIde.composants == null) await trIdeChargerComposants();
+  if (trIde.fichierVoulu) { const v = trIdeFichiers().find(x => x.composant === trIde.fichierVoulu && x.langue === 'html'); if (v) trIde.fichier = v.chemin; trIde.fichierVoulu = null; }
+  const fichiers = trIdeFichiers(), c = trIdeCourant(); trIde.fichier = c.chemin;
+  const groupes = {};
+  fichiers.forEach(f => { const g = f.chemin.split('/')[0]; (groupes[g] = groupes[g] || []).push(f); });
+  const libGroupe = {pages: 'Pages', styles: 'Styles', animations: 'Animations', composants: 'Composants de code (bibliothèque)'};
+  const icone = l => ({html: 'fa-file-code', css: 'fa-file-lines', js: 'fa-file-code', json: 'fa-file'}[l] || 'fa-file');
+  const arbre = ['pages', 'styles', 'animations', 'composants'].filter(g => groupes[g] || g === 'composants').map(g => `<div class="trstu-groupe-titre" style="margin:10px 0 4px"><i class="fa-regular fa-folder-open"></i> ${libGroupe[g]}</div>
+    ${(groupes[g] || []).map(f => `<button type="button" class="trstu-calque ${f.chemin === c.chemin ? 'sel' : ''}" style="width:100%;text-align:left;background:${f.chemin === c.chemin ? '' : 'none'}" onclick="trIdeOuvrir('${trLabE(f.chemin)}')"><i class="fa-regular ${icone(f.langue)}" style="color:${{html: '#e44d26', css: '#2965f1', js: '#d4a500', json: '#777'}[f.langue]}"></i><span class="nom">${trLabE(f.chemin.split('/').pop())}</span>${f.visuel ? '<small class="tr-admin-muted">visuel</small>' : ''}</button>`).join('') || (g === 'composants' ? '<p class="tr-admin-muted" style="font-size:11px;margin:4px 0">Aucun composant de code. Créez-en un avec « Nouveau composant » ou « Enregistrer comme composant ».</p>' : '')}`).join('');
+  const vide = c.langue !== 'json' && !trIdeContenuVide() ? '' : '';
   return `<div id="trIde"><div class="trstu-barre">
-      <strong style="font-size:13px"><i class="fa-solid fa-code"></i> Mode code</strong><span class="sep"></span>
-      <button type="button" class="trstu-ico" onclick="trIdeVerifierTout()"><i class="fa-solid fa-check-double"></i> Vérifier</button>
-      <button type="button" class="trstu-ico" ${trIde.sales.size ? '' : 'disabled'} onclick="trIdeAppliquer()"><i class="fa-solid fa-arrow-right-to-bracket"></i> Appliquer au thème (${trIde.sales.size})</button>
-      <button type="button" class="trstu-ico" ${trIde.sales.size ? '' : 'disabled'} onclick="trIdeAbandonner()"><i class="fa-solid fa-rotate-left"></i> Abandonner</button><span class="sep"></span>
-      <button type="button" class="trstu-ico" onclick="trIdeExporter()"><i class="fa-solid fa-download"></i> Exporter</button>
-      <button type="button" class="trstu-ico" onclick="trIdeImporter()"><i class="fa-solid fa-upload"></i> Importer</button>
-      <span class="etat" id="trStuEtat">${trIde.sales.size ? trIde.sales.size + ' fichier(s) modifié(s), non appliqué(s).' : trLab.studio.modifie ? 'Modifications non enregistrées.' : 'Brouillon à jour.'}</span>
-      <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trIdeEnregistrer()">Enregistrer</button></div>
-    <div class="trstu" style="grid-template-columns:230px minmax(0,1.2fr) minmax(0,1fr)">
-      <aside class="trstu-col"><div class="trstu-corps">${arbre}<p class="tr-admin-muted" style="font-size:10.5px;margin-top:12px">Les fichiers sont une vue de la même définition que le mode visuel. « Appliquer » reporte les fichiers modifiés dans le thème après vérification ; l’historique (Ctrl+Z dans le mode visuel) les conserve.</p></div></aside>
-      <section><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><code style="font-size:12px">${trLabE(trIde.fichier)}</code><span class="tr-admin-muted" style="font-size:11px" id="trIdePos"></span></div>
-        <div style="display:flex;border:1px solid #ddd;border-radius:10px;overflow:hidden;background:#fbfbfd"><pre id="trIdeNumeros" aria-hidden="true" style="margin:0;padding:9px 6px;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#aaa;text-align:right;background:#f2f2f5;user-select:none;min-width:34px;overflow:hidden"></pre>
-          <textarea id="trIdeZone" spellcheck="false" aria-label="Contenu du fichier ${trLabE(trIde.fichier)}" style="flex:1;border:0;min-height:calc(100vh - 290px);font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:9px;white-space:pre;tab-size:2;resize:none;outline:none;background:transparent"></textarea></div>
-        <div id="trIdeMessages" style="font-size:12px;margin-top:6px"></div></section>
-      <section><div class="trstu-appareil">${[['d', 'Ordinateur'], ['t', 'Tablette'], ['m', 'Téléphone']].map(([k, l]) => `<button type="button" class="${trStu.appareil === k ? 'actif' : ''}" onclick="trStu.appareil='${k}';trIdeDimensionner()">${l}</button>`).join('')}</div>
-        <div class="trstu-canevas" id="trStuZone" style="min-height:300px"><div class="cadre" id="trStuCadre"><iframe id="trStuIframe" title="Aperçu du thème" src="${trLabE(trLabApercuUrl(trLab.studio.themeId, null))}"></iframe></div></div>
-        <p class="tr-admin-muted" style="font-size:11px">Aperçu de la définition appliquée (identique au site publié avec cette version).</p></section></div></div>`;
+      <strong style="font-size:13px"><i class="fa-solid fa-code"></i> Mode code avancé</strong><span class="sep"></span>
+      <button type="button" class="trstu-ico" onclick="trIdeNouvellePage()"><i class="fa-solid fa-file-circle-plus"></i> Nouvelle page de code</button>
+      <button type="button" class="trstu-ico" onclick="trIdeNouveauComposant()"><i class="fa-solid fa-puzzle-piece"></i> Nouveau composant</button>
+      <button type="button" class="trstu-ico" onclick="trIdeEnregistrerComposant()"><i class="fa-solid fa-bookmark"></i> Enregistrer comme composant</button><span class="sep"></span>
+      <button type="button" class="trstu-ico" id="trStuAnnuler" title="Annuler" onclick="trStuAnnuler();trLabRecharger()"><i class="fa-solid fa-rotate-left"></i></button>
+      <button type="button" class="trstu-ico" id="trStuRetablir" title="Rétablir" onclick="trStuRetablir();trLabRecharger()"><i class="fa-solid fa-rotate-right"></i></button>
+      <button type="button" class="trstu-ico" onclick="trStuHistorique(this)"><i class="fa-solid fa-clock-rotate-left"></i> Historique</button>
+      <button type="button" class="trstu-ico" onclick="trStuVersions()"><i class="fa-solid fa-code-branch"></i> Versions</button>
+      <button type="button" class="trstu-ico" onclick="trIdeRessources()"><i class="fa-regular fa-images"></i> Ressources</button>
+      <span class="etat" id="trStuEtat">${trLab.studio.modifie ? 'Modifications non enregistrées.' : 'Brouillon à jour.'}</span>
+      <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trIdeEnregistrer()"><i class="fa-solid fa-floppy-disk"></i> Enregistrer</button></div>
+    <div class="trstu" style="grid-template-columns:230px minmax(0,1.05fr) minmax(0,1fr)">
+      <aside class="trstu-col"><div class="trstu-corps">${arbre}
+        <p class="tr-admin-muted" style="font-size:10.5px;margin-top:12px">Même définition que le Mode visuel. Une page « visuel » s’édite ici en JSON ; une page de code s’édite en HTML/CSS/JS. Dans le HTML, <code>{{restaurant.nom}}</code> et <code>&lt;div data-tr-element="grille_produits"&gt;&lt;/div&gt;</code> insèrent les vraies données du restaurant.</p></div></aside>
+      <section><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px"><code style="font-size:12px">${trLabE(c.chemin)}</code>
+          <span class="tr-admin-muted" style="font-size:11px" id="trIdePos"></span>
+          ${c.page != null && !c.visuel ? `<label style="font-size:11.5px;display:flex;gap:5px;align-items:center" title="Le cadre isolé affiche votre document exactement (y compris le JavaScript), sans accès à la page"><input type="checkbox" ${trIdeNoeudCode(d.pages[c.page]).props.rendu === 'isole' ? 'checked' : ''} onchange="trIdeRendu(${c.page},this.checked)"> Rendu isolé fidèle</label>` : ''}</div>
+        <div class="trside-edit"><pre id="trIdeNumeros" aria-hidden="true"></pre><textarea id="trIdeZone" spellcheck="false" autocomplete="off" aria-label="Contenu du fichier ${trLabE(c.chemin)}" placeholder="${c.langue === 'html' ? 'Écrivez ou collez votre HTML ici…' : c.langue === 'css' ? 'Écrivez ou collez votre CSS ici…' : c.langue === 'js' ? '// JavaScript exécuté uniquement dans un cadre isolé' : ''}"></textarea></div>
+        <div id="trIdeMessages" class="trside-diag" aria-live="polite"></div></section>
+      <section><div class="trlab-barre" style="justify-content:space-between;margin:0 0 6px"><div class="trstu-appareil" style="margin:0">${[['d', 'Ordinateur', 1280], ['t', 'Tablette', 820], ['m', 'Téléphone', 390]].map(([k, l]) => `<button type="button" class="${trIde.appareil === k ? 'actif' : ''}" onclick="trIde.appareil='${k}';trIdeDimensionner()">${l}</button>`).join('')}</div>
+          <button type="button" class="trstu-mini" onclick="trIdeActualiser(true)"><i class="fa-solid fa-rotate"></i> Actualiser</button></div>
+        <div class="trside-apercu" id="trIdeZoneApercu"><div id="trIdeCadreBoite"><iframe id="trIdeApercu" title="Aperçu du code" sandbox="allow-scripts"></iframe></div></div>
+        <p class="tr-admin-muted" style="font-size:11px">Aperçu isolé : uniquement le résultat de votre code (données de démonstration pour les éléments dynamiques). Aucun site d’exemple n’est affiché.</p></section></div></div>`;
 }
+function trIdeContenuVide() { return false; }
 function trIdeApresRendu() {
   const z = document.getElementById('trIdeZone'); if (!z) return;
-  const f = trIdeFichiers().find(x => x.chemin === trIde.fichier); if (!f) return;
-  z.value = trIdeContenu(f); trIdeNumeros();
-  z.addEventListener('input', () => { trIde.tampons[f.chemin] = z.value; if (z.value === f.lire()) { trIde.sales.delete(f.chemin); delete trIde.tampons[f.chemin]; } else trIde.sales.add(f.chemin); trIdeNumeros(); clearTimeout(trIde.minuterie); trIde.minuterie = setTimeout(() => trIdeVerifierFichier(f, true), 500); trIdeMajEtat(); });
+  const f = trIdeCourant();
+  z.value = f.lire(); trIdeNumeros();
+  let instantane = null;
+  z.addEventListener('focus', () => { instantane = trStuInstantane(); });
+  z.addEventListener('input', () => {
+    trIdeNumeros(); clearTimeout(trIde.minuterie);
+    trIde.minuterie = setTimeout(() => {
+      const r = trIdeAppliquer(f, z.value, instantane); instantane = null;
+      if (r) { trIdeActualiser(false); if (f.composant) trIdeEtatComposant(f); }
+    }, 350);
+  });
   z.addEventListener('scroll', () => { document.getElementById('trIdeNumeros').scrollTop = z.scrollTop; });
   z.addEventListener('keyup', trIdePosition); z.addEventListener('click', trIdePosition);
   z.addEventListener('keydown', ev => {
     if (ev.key === 'Tab') { ev.preventDefault(); const s = z.selectionStart; z.setRangeText('  ', s, z.selectionEnd, 'end'); z.dispatchEvent(new Event('input')); }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); void trIdeEnregistrer(); }
   });
-  trIdeVerifierFichier(f, true); trIdeDimensionner();
+  trIdeDiagnostiquer(f, z.value);
+  trIdePreparerApercu();
 }
-function trIdeDimensionner() { trStuDimensionner(); document.querySelectorAll('#trIde .trstu-appareil button').forEach((b, i) => b.classList.toggle('actif', ['d', 't', 'm'][i] === trStu.appareil)); }
-function trIdeNumeros() { const z = document.getElementById('trIdeZone'), n = document.getElementById('trIdeNumeros'); if (!z || !n) return; const k = z.value.split('\n').length; n.textContent = Array.from({length: k}, (_, i) => i + 1).join('\n'); n.scrollTop = z.scrollTop; }
-function trIdePosition() { const z = document.getElementById('trIdeZone'), p = document.getElementById('trIdePos'); if (!z || !p) return; const avant = z.value.slice(0, z.selectionStart).split('\n'); p.textContent = `Ligne ${avant.length}, colonne ${avant[avant.length - 1].length + 1}`; }
-function trIdeMajEtat() { const e = document.getElementById('trStuEtat'); if (e) e.textContent = trIde.sales.size ? trIde.sales.size + ' fichier(s) modifié(s), non appliqué(s).' : 'Aucune modification en attente.'; }
+function trIdeNumeros() { const z = document.getElementById('trIdeZone'), n = document.getElementById('trIdeNumeros'); if (!z || !n) return; n.textContent = Array.from({length: z.value.split('\n').length}, (_, i) => i + 1).join('\n'); n.scrollTop = z.scrollTop; }
+function trIdePosition() { const z = document.getElementById('trIdeZone'), p = document.getElementById('trIdePos'); if (!z || !p) return; const a = z.value.slice(0, z.selectionStart).split('\n'); p.textContent = `Ligne ${a.length}, colonne ${a[a.length - 1].length + 1}`; }
 function trIdeOuvrir(chemin) { trIde.fichier = chemin; void trLabRecharger(); }
+function trIdeRendu(i, isole) { const n = trIdeNoeudCode(trStuDef().pages[i]); if (!n) return; trStuModifier(() => { n.props = Object.assign({}, n.props, {rendu: isole ? 'isole' : 'integre', forceIsole: !!isole}); }, 'Mode de rendu du code'); trIdeActualiser(true); }
 
-/* ---------- vérification ---------- */
-function trIdeLigneJson(texte, e) { const m = /position (\d+)/.exec(e.message || ''); if (!m) return ''; const l = texte.slice(0, Number(m[1])).split('\n').length; return ` (ligne ${l})`; }
+/* ---------- diagnostic ---------- */
+function trIdeLigneJson(t, e) { const m = /position (\d+)/.exec(e.message || ''); return m ? ` (ligne ${t.slice(0, Number(m[1])).split('\n').length})` : ''; }
 function trIdeVerifierNoeud(n, chemin, prof) {
   if (!n || typeof n !== 'object' || Array.isArray(n)) return `${chemin} : objet attendu`;
   if (prof > 10) return `${chemin} : imbrication trop profonde (10 niveaux)`;
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(n.id || '')) return `${chemin} : identifiant invalide`;
   if (!TRB.widgets[n.type]) return `${chemin} : type inconnu « ${n.type} »`;
-  if (n.type === 'code') { const r = trStuCodeErreurs({html: (n.props || {}).html || '', css: (n.props || {}).css || '', js: (n.props || {}).js || ''}); if (r.err.length) return `${chemin} (${(n.props || {}).nom || 'bloc de code'}) : ${r.err[0]}`; }
-  if (n.css && trThemeCssInterdit(n.css)) return `${chemin} : CSS refusé (${trThemeCssInterdit(n.css)})`;
+  if (n.css && TRB.cssInterdit(n.css)) return `${chemin} : CSS refusé (${TRB.cssInterdit(n.css)})`;
   if (n.children != null && !Array.isArray(n.children)) return `${chemin} : children doit être une liste`;
   for (const [i, c] of (n.children || []).entries()) { const e = trIdeVerifierNoeud(c, `${chemin} > ${c && c.type || '?'}[${i}]`, prof + 1); if (e) return e; }
   return '';
 }
-function trIdeIdsUniques(sections) { const vus = new Set(); let double = ''; TRB.parcourir(sections, n => { if (vus.has(n.id)) double = n.id; vus.add(n.id); }); return double; }
-function trIdeVerifierTexte(f, texte) {
+function trIdeDiagnostiquer(f, texte) {
+  const err = [], avert = [];
   if (f.langue === 'json') {
-    let v; try { v = JSON.parse(texte); } catch (e) { return {erreur: 'JSON invalide : ' + e.message + trIdeLigneJson(texte, e)}; }
-    if (f.chemin === 'theme.json') { if (!v || typeof v !== 'object' || Array.isArray(v)) return {erreur: 'Objet JSON attendu.'}; if (v.page) return {erreur: 'La page se modifie dans page.json.'}; return {valeur: v}; }
-    if (f.chemin === 'page.json') { if (!v || !Array.isArray(v.sections)) return {erreur: '« sections » (liste) attendu.'}; for (const [i, s] of v.sections.entries()) { const e = trIdeVerifierNoeud(s, `sections[${i}]`, 1); if (e) return {erreur: e}; } const d = trIdeIdsUniques(v.sections); if (d) return {erreur: 'Identifiant en double : ' + d}; return {valeur: v}; }
-    const e = trIdeVerifierNoeud(v, 'section', 1); if (e) return {erreur: e}; if (v.id !== f.id) return {erreur: 'L’identifiant de la section ne peut pas être changé ici (' + f.id + ').'}; return {valeur: v};
+    try { const v = JSON.parse(texte); if (!Array.isArray(v)) err.push('Une liste de sections est attendue.'); else v.forEach((s, i) => { const e = trIdeVerifierNoeud(s, `section[${i}]`, 1); if (e) err.push(e); }); }
+    catch (e) { err.push('JSON invalide : ' + e.message + trIdeLigneJson(texte, e)); }
+  } else if (f.langue === 'css') {
+    const e = TRB.cssInterdit(texte); if (e) err.push('CSS refusé : ' + e + '.');
+    const o = (texte.match(/\{/g) || []).length, fe = (texte.match(/\}/g) || []).length; if (o !== fe) err.push(`CSS : ${o} accolade(s) ouvrante(s) pour ${fe} fermante(s).`);
+    if (f.chemin === 'animations/keyframes.css' && texte.trim() && !/@keyframes\s+[A-Za-z]/.test(texte)) err.push('Ce fichier ne doit contenir que des @keyframes.');
+    const lignes = texte.split('\n'); lignes.forEach((l, i) => { if (/:[^;{}]*$/.test(l.trim()) && i < lignes.length - 1 && !/^\s*}/.test(lignes[i + 1]) && /^[^@{}]*:[^;]*$/.test(l.trim()) && !/[{,]$/.test(l.trim())) avert.push(`Ligne ${i + 1} : point-virgule manquant ?`); });
+  } else {
+    const c = {html: '', css: '', js: ''}; c[f.cle] = texte;
+    const n = f.page != null ? trIdeNoeudCode(trStuDef().pages[f.page]) : f.composant ? (trIde.composants.find(x => x.id === f.composant) || {}).noeud : null;
+    const isole = n && (n.props.rendu === 'isole' || String(n.props.js || '').trim());
+    if (f.cle === 'html' && isole) { if (/<\s*base\b|<\s*meta[^>]*http-equiv/i.test(texte)) err.push('<base> et <meta http-equiv> sont interdits.'); }
+    else { const r = trStuCodeErreurs(c); err.push(...r.err); avert.push(...r.avert); }
+    if (f.cle === 'html' && !isole && /<\s*(script|form|input|iframe)\b/i.test(texte)) avert.push('En rendu intégré, script, form, input et iframe sont retirés : cochez « Rendu isolé fidèle » pour les conserver dans un cadre isolé.');
+    if (f.cle === 'js' && texte.trim()) { const r = trStuCodeErreurs({html: '', css: '', js: texte}); err.push(...r.err.filter(x => x.startsWith('JS'))); avert.push(...r.avert); }
   }
-  if (f.langue === 'css') {
-    const e = trThemeCssInterdit(texte) || ((texte.match(/\{/g) || []).length !== (texte.match(/\}/g) || []).length ? 'accolades non équilibrées' : '');
-    if (e) return {erreur: 'CSS refusé : ' + e};
-    if (f.chemin === 'animations/keyframes.css' && texte.trim() && !/@keyframes\s+[A-Za-z]/.test(texte)) return {erreur: 'Ce fichier ne doit contenir que des @keyframes.'};
-    if (f.chemin === 'styles/global.css' && texte.length > 60000) return {erreur: 'CSS global trop volumineux (60 Ko).'};
-    return {valeur: texte};
-  }
-  const c = {html: '', css: '', js: ''}; c[f.cle] = texte; const r = trStuCodeErreurs(c);
-  return r.err.length ? {erreur: r.err[0]} : {valeur: texte, avert: r.avert};
+  trIde.diag = {err, avert};
+  const el = document.getElementById('trIdeMessages');
+  if (el) el.innerHTML = (err.length ? err.map(e => `<div class="e">✕ ${trLabE(e)}</div>`).join('') : '<div class="ok">✓ Aucune erreur détectée' + (f.visuel ? ' (page construite en Mode visuel)' : '') + '.</div>')
+    + avert.map(a => `<div class="w">⚠ ${trLabE(a)}</div>`).join('') + (trIde.erreursExec || []).map(e => `<div class="e">⚡ Exécution : ${trLabE(e)}</div>`).join('');
+  return !err.length;
 }
-function trIdeVerifierFichier(f, afficher) {
-  const r = trIdeVerifierTexte(f, trIdeContenu(f));
-  if (r.erreur) trIde.erreurs[f.chemin] = r.erreur; else delete trIde.erreurs[f.chemin];
-  if (afficher) { const el = document.getElementById('trIdeMessages'); if (el) el.innerHTML = r.erreur ? `<span style="color:#b91c1c">✕ ${trLabE(r.erreur)}</span>` : `<span style="color:#15803d">✓ Fichier valide${trIde.sales.has(f.chemin) ? ' — cliquez « Appliquer au thème » pour le reporter' : ''}.</span>${(r.avert || []).map(a => `<div style="color:#a16207">⚠ ${trLabE(a)}</div>`).join('')}`; }
-  return r;
-}
-function trIdeVerifierTout() {
-  const fs = trIdeFichiers(); let n = 0; fs.forEach(f => { if (trIdeVerifierFichier(f, false).erreur) n++; });
-  trAdminSetNotice(n ? `${n} fichier(s) en erreur (marqués ✕).` : 'Tous les fichiers sont valides.', !!n); void trLabRecharger();
+function trIdeAppliquer(f, texte, avant) {
+  if (!trIdeDiagnostiquer(f, texte)) return false;
+  if (f.composant) { f.ecrire(texte); return true; }
+  const etat = avant || trStuInstantane();
+  try { f.ecrire(texte); } catch (e) { return false; }
+  if (trStuInstantane() === etat) return true;
+  trStuMemoriser(etat, 'Code : ' + f.chemin); trLab.studio.modifie = true; trStuEtat('Modifications non enregistrées…'); trStuProgrammerAuto();
+  trStu.ombre = trStuInstantane();
+  return true;
 }
 
-/* ---------- application / abandon ---------- */
-function trIdeAppliquer() {
-  const fs = trIdeFichiers().filter(f => trIde.sales.has(f.chemin));
-  if (fs.some(f => f.chemin === 'page.json') && fs.some(f => f.chemin.startsWith('sections/') || f.chemin.startsWith('blocs/'))) { trAdminSetNotice('page.json et des fichiers de sections/blocs sont modifiés en même temps : appliquez ou abandonnez l’un des deux d’abord.', true); return; }
-  const res = fs.map(f => [f, trIdeVerifierTexte(f, trIde.tampons[f.chemin])]);
-  const ko = res.find(([, r]) => r.erreur); if (ko) { trAdminSetNotice(`${ko[0].chemin} : ${ko[1].erreur}`, true); trIde.fichier = ko[0].chemin; void trLabRecharger(); return; }
-  const s = trLab.studio, avant = JSON.stringify(s.def), cssAvant = s.css;
-  res.forEach(([f, r]) => {
-    const d = s.def;
-    if (f.chemin === 'theme.json') { const page = d.page, kf = d.animations && d.animations.css; s.def = r.valeur; if (page) s.def.page = page; if (kf) { s.def.animations = Object.assign({}, s.def.animations || {}, {css: kf}); } }
-    else if (f.chemin === 'page.json') d.page = r.valeur;
-    else if (f.chemin.startsWith('sections/')) { const i = d.page.sections.findIndex(x => x.id === f.id); if (i >= 0) d.page.sections[i] = r.valeur; }
-    else if (f.chemin.startsWith('blocs/')) { let n = null; TRB.parcourir(d.page.sections, x => { if (x.id === f.id) n = x; }); if (n) { n.props = Object.assign({}, n.props); n.props[f.cle] = r.valeur; } }
-    else if (f.chemin === 'styles/global.css') s.css = r.valeur;
-    else if (f.chemin === 'animations/keyframes.css') { d.animations = Object.assign({}, d.animations || {}); if (r.valeur.trim()) d.animations.css = r.valeur; else delete d.animations.css; }
-  });
-  if (s.def.page && trIdeIdsUniques(s.def.page.sections)) { s.def = JSON.parse(avant); s.css = cssAvant; trAdminSetNotice('Identifiants en double après application : rien n’a été modifié.', true); return; }
-  trStu.hist.push(avant); trStu.futur = [];
-  trIde.tampons = {}; trIde.sales.clear(); trIde.erreurs = {};
-  s.modifie = true; trStuProgrammerAuto();
-  trAdminSetNotice(`${res.length} fichier(s) appliqué(s) au brouillon. Sauvegarde automatique en cours.`, false);
+/* ---------- aperçu isolé : le moteur de rendu public dans un cadre sans même origine ---------- */
+function trIdeDocApercu() {
+  const u = (window.__TR_RESSOURCES && window.__TR_RESSOURCES.differes && window.__TR_RESSOURCES.differes['17-themes-rendu']) || '/assets/js/commun/17-themes-rendu.js';
+  const ic = (document.querySelector('link[href*="icones.css"]') || {}).href || '';
+  const o = location.origin;
+  return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${o} 'unsafe-inline'; style-src 'unsafe-inline' ${o} https://fonts.googleapis.com; font-src ${o} https://fonts.gstatic.com data:; img-src ${o} https: data: blob:; media-src https: data:; frame-src 'self' about: data:; child-src about: data:">
+${ic ? `<link rel="stylesheet" href="${ic}">` : ''}<style>html,body{margin:0;background:#fff}#vide{font:15px/1.5 system-ui,sans-serif;color:#8a8f99;display:flex;align-items:center;justify-content:center;height:96vh;text-align:center;padding:20px}</style></head>
+<body><div id="vide">Aperçu vide.<br>Saisissez ou collez du code : le résultat s’affichera ici.</div><div id="trbPage"></div>
+<script>window.addEventListener('error',function(e){parent.postMessage({trIde:'erreur',message:String(e.message||e)+(e.lineno?' (ligne '+e.lineno+')':'')},'*')});<\/script>
+<script src="${o}${u}"><\/script>
+<script>(function(){var polices={};function charger(t){var l=[t.fontHeading,t.fontBody,t.fontButton].filter(Boolean).filter(function(p){return!polices[p]});if(!l.length)return;l.forEach(function(p){polices[p]=1});var k=document.createElement('link');k.rel='stylesheet';k.href='https://fonts.googleapis.com/css2?'+l.map(function(p){return'family='+encodeURIComponent(p).replace(/%20/g,'+')+':wght@400;600;700'}).join('&')+'&display=swap';document.head.appendChild(k)}
+window.addEventListener('message',function(e){var d=e.data;if(!d||d.trIde!=='rendre')return;var t=(d.def&&d.def.tokens)||{};charger(t);var v=document.getElementById('vide');v.style.display=d.vide?'flex':'none';var p=document.getElementById('trbPage');
+var css='';var m={primary:'--primary',primaryHover:'--primary-hover',secondary:'--secondary',dark:'--dark',lightBg:'--light-bg',cardBg:'--card-bg',textMain:'--text-main',textMuted:'--text-muted',border:'--border'};for(var k in m)if(/^#[0-9a-f]{6}$/i.test(t[k]||''))css+=m[k]+':'+t[k]+';';
+document.body.style.cssText=css+'background:'+(t.lightBg||'#fff');var g=document.getElementById('cssTheme')||document.head.appendChild(Object.assign(document.createElement('style'),{id:'cssTheme'}));g.textContent=d.cssTheme||'';
+try{if(d.vide){p.innerHTML='';return}window.TRB.rendre(d.def,p,{donnees:'demo',page:d.page,sansNavigation:true});parent.postMessage({trIde:'rendu'},'*')}catch(x){parent.postMessage({trIde:'erreur',message:'Rendu : '+x.message},'*')}});
+parent.postMessage({trIde:'pret'},'*')})();<\/script></body></html>`;
+}
+function trIdePreparerApercu() {
+  const f = document.getElementById('trIdeApercu'); if (!f) return;
+  trIde.apercuPret = false; f.srcdoc = trIdeDocApercu(); trIdeDimensionner();
+}
+function trIdeDimensionner() {
+  const z = document.getElementById('trIdeZoneApercu'), b = document.getElementById('trIdeCadreBoite'); if (!z || !b) return;
+  const w = {d: 1280, t: 820, m: 390}[trIde.appareil], k = Math.min(1, (z.clientWidth - 16) / w), h = Math.max(480, Math.round((window.innerHeight - 280) / k));
+  b.style.width = w + 'px'; b.style.height = h + 'px'; b.style.transform = `scale(${k})`; z.style.height = Math.round(h * k + 16) + 'px';
+  document.querySelectorAll('#trIde .trstu-appareil button').forEach((x, i) => x.classList.toggle('actif', ['d', 't', 'm'][i] === trIde.appareil));
+}
+window.addEventListener('message', ev => {
+  const f = document.getElementById('trIdeApercu'); if (!f || ev.source !== f.contentWindow || !ev.data || !ev.data.trIde) return;
+  if (ev.data.trIde === 'pret') { trIde.apercuPret = true; trIde.erreursExec = []; trIdeActualiser(false); }
+  if (ev.data.trIde === 'erreur') { trIde.erreursExec = (trIde.erreursExec || []).concat([String(ev.data.message).slice(0, 200)]).slice(-5); const c = trIdeCourant(); trIdeDiagnostiquer(c, document.getElementById('trIdeZone') ? document.getElementById('trIdeZone').value : c.lire()); }
+  if (ev.data.trIde === 'rendu') { /* rendu terminé */ }
+});
+function trIdeActualiser(force) {
+  const f = document.getElementById('trIdeApercu'); if (!f) return;
+  if (force) { trIdePreparerApercu(); return; }
+  if (!trIde.apercuPret) return;
+  trIde.erreursExec = [];
+  const c = trIdeCourant(), d = trStuDef();
+  let def, page = null, vide = false;
+  if (c.composant) {
+    const comp = trIde.composants.find(x => x.id === c.composant);
+    def = {schema: 2, tokens: d.tokens, pages: [{id: 'c', nom: 'Composant', chemin: '', sections: [comp.racine.type === 'section' ? comp.racine : {id: 'cs', type: 'section', props: {largeur: 'pleine'}, styles: {d: {pt: '0px', pb: '0px'}}, children: [comp.noeud]}]}]};
+    vide = !((comp.noeud.props.html || '').trim() || (comp.noeud.props.css || '').trim());
+  } else {
+    const pg = c.page != null ? d.pages[c.page] : d.pages[0]; page = pg.chemin || '';
+    def = Object.assign({}, d, {pages: d.pages});
+    const n = trIdeNoeudCode(pg); vide = !!n && !((n.props.html || '').trim() || (n.props.css || '').trim() || (n.props.js || '').trim()) || (!n && !pg.sections.length);
+  }
+  try { f.contentWindow.postMessage({trIde: 'rendre', def, page, vide, cssTheme: TRB.confiner(trLab.studio.css || '', '#trbPage')}, '*'); } catch (e) {}
+}
+
+/* ---------- créations ---------- */
+function trIdePageCodeVide(nom, chemin) {
+  const n = {id: TRB.nouvelId('cd'), type: 'code', props: {nom: 'Page ' + nom, rendu: 'integre', html: '', css: '', js: '', hauteur: 600}, styles: {d: {}, t: {}, m: {}}};
+  return {id: TRB.nouvelId('pg'), nom, chemin, sections: [{id: TRB.nouvelId('se'), type: 'section', props: {nom, largeur: 'pleine', hauteur: 'auto'}, styles: {d: {pt: '0px', pb: '0px'}, t: {}, m: {}}, children: [n]}]};
+}
+function trIdeNouvellePage() {
+  const nom = prompt('Nom de la page de code (ex. Accueil, La carte, Contact) :'); if (!nom || !nom.trim()) return;
+  const d = trStuDef(); let ch = trIdeSlug(nom); if (!d.pages.length || (d.pages.length === 1 && !d.pages[0].sections.length)) ch = '';
+  while (d.pages.some(p => p.chemin === ch && p.sections.length)) ch = (ch || 'page') + '-2';
+  trStuModifier(() => { const videPremiere = d.pages.length === 1 && !d.pages[0].sections.length && ch === ''; const pg = trIdePageCodeVide(nom.trim().slice(0, 60), ch); if (videPremiere) { pg.chemin = ''; d.pages[0] = pg; } else d.pages.push(pg); trIde.fichier = 'pages/' + (pg.chemin || 'accueil') + '.html'; }, 'Nouvelle page de code');
   void trLabRecharger();
 }
-function trIdeAbandonner() { if (!confirm('Abandonner les modifications des fichiers non appliquées ?')) return; trIde.tampons = {}; trIde.sales.clear(); trIde.erreurs = {}; void trLabRecharger(); }
+async function trIdeNouveauComposant() {
+  const nom = prompt('Nom du composant (ex. Pied de page signature, Carte produit maison) :'); if (!nom || !nom.trim()) return;
+  const description = prompt('Description (facultatif) :', '') || '';
+  const categorie = prompt('Classer dans quelle catégorie ? (ex. Pied de page, Accueil et Hero, Produits, Autres éléments)', 'Autres éléments') || 'Autres éléments';
+  const noeud = {id: TRB.nouvelId('cd'), type: 'code', props: {nom: nom.trim(), rendu: 'integre', html: '', css: '', js: ''}, styles: {d: {}, t: {}, m: {}}};
+  const racine = {id: TRB.nouvelId('se'), type: 'section', props: {nom: nom.trim(), largeur: 'pleine'}, styles: {d: {pt: '0px', pb: '0px'}, t: {}, m: {}}, children: [noeud]};
+  try { const r = await trLabAction('tr_admin_theme_ressource_enregistrer', {p_id: null, p_valeurs: {bibliotheque: 'composant', nom: nom.trim().slice(0, 80), description: description.slice(0, 1000), categorie: categorie.slice(0, 40), contenu: {noeud: racine}}}, 'Composant créé dans la bibliothèque.');
+    await trIdeChargerComposants(); trIde.fichier = `composants/${trIdeSlug(nom)}-${r.id.slice(0, 4)}.html`; void trLabRecharger(); } catch (e) {}
+}
+function trIdeEtatComposant(f) { const el = document.getElementById('trStuEtat'); if (el) el.textContent = 'Composant modifié : cliquez « Enregistrer » pour mettre à jour la bibliothèque.'; }
+async function trIdeEnregistrerComposant() {
+  const c = trIdeCourant();
+  if (c.composant) { await trIdeEnregistrer(); return; }
+  if (c.page == null) { trAdminSetNotice('Ouvrez une page de code (fichier .html) pour l’enregistrer comme composant.', true); return; }
+  const pg = trStuDef().pages[c.page], n = trIdeNoeudCode(pg);
+  if (!n) { trAdminSetNotice('Cette page est construite en Mode visuel : enregistrez ses sections depuis le Mode visuel (sélection → Bibliothèque).', true); return; }
+  if (!trIdeDiagnostiquer(c, c.lire())) { trAdminSetNotice('Corrigez les erreurs avant d’enregistrer.', true); return; }
+  const nom = prompt('Nom du composant :', n.props.nom || pg.nom); if (!nom) return;
+  const description = prompt('Description :', '') || '';
+  const categorie = prompt('Catégorie :', 'Autres éléments') || 'Autres éléments';
+  const copie = TRB.cloner(pg.sections[0]); TRB.parcourir([copie], x => { if (x.type === 'code') x.props.nom = nom; });
+  try { await trLabAction('tr_admin_theme_ressource_enregistrer', {p_id: null, p_valeurs: {bibliotheque: 'composant', nom: nom.slice(0, 80), description: description.slice(0, 1000), categorie: categorie.slice(0, 40), contenu: {noeud: copie}}}, 'Composant enregistré : il apparaît dans le Mode visuel (Bibliothèque → Mes créations).'); await trIdeChargerComposants(); void trLabRecharger(); } catch (e) {}
+}
 async function trIdeEnregistrer() {
-  if (trIde.sales.size && !confirm(`${trIde.sales.size} fichier(s) modifié(s) ne sont pas appliqués : ils ne seront pas enregistrés. Continuer ?`)) return;
-  await trStuEnregistrer(false);
+  const c = trIdeCourant();
+  for (const comp of (trIde.composants || []).filter(x => x.modifie)) {
+    const f = {chemin: 'composant', langue: 'html', cle: 'html', composant: comp.id};
+    if (!trIdeDiagnostiquer(Object.assign(f, {lire: () => comp.noeud.props.html}), comp.noeud.props.html || '')) { trAdminSetNotice(`Composant « ${comp.nom} » : corrigez les erreurs.`, true); return; }
+    try { await trLabRpc('tr_admin_theme_ressource_enregistrer', {p_id: comp.id, p_valeurs: {contenu: {noeud: comp.racine}}}); comp.modifie = false; trAdminSetNotice(`Composant « ${comp.nom} » mis à jour dans la bibliothèque (nouvelle version).`, false); }
+    catch (e) { trAdminSetNotice(e.message, true); return; }
+  }
+  if (!c.composant || trLab.studio.modifie) await trStuEnregistrer(false);
 }
-function trIdeQuitterPossible() { return !trIde.sales.size || confirm(`${trIde.sales.size} fichier(s) du mode code ne sont pas appliqués. Les abandonner ?`) && (trIde.tampons = {}, trIde.sales.clear(), trIde.erreurs = {}, true); }
-function trIdeApercuApresChargement() {
-  const f = document.getElementById('trStuIframe'); if (!f) return;
-  f.addEventListener('load', () => setTimeout(() => { try { f.contentWindow.postMessage({type: 'tr-theme-definition-directe', theme: {theme_id: trLab.studio.themeId, definition: trLab.studio.def, css: trLab.studio.css, personnalisation: {}}}, location.origin); } catch (e) {} }, 400));
+async function trIdeRessources() {
+  let l = {lignes: []}; try { l = await trLabRpc('tr_admin_theme_ressources', {p_bibliotheque: 'media', p_taille: 120}); } catch (e) {}
+  trLabModale(`<h3 style="margin:0 0 6px">Ressources (images et vidéos du thème)</h3><p class="tr-admin-muted" style="font-size:12px">Copiez l’adresse d’une ressource pour l’utiliser dans votre HTML ou votre CSS (<code>&lt;img src="…"&gt;</code>, <code>url(…)</code>).</p>
+    <div class="trlab-barre"><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trStuImporterMedia(null,()=>trIdeRessources())"><i class="fa-solid fa-upload"></i> Importer</button></div>
+    ${(l.lignes || []).length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;max-height:52vh;overflow:auto">${l.lignes.map(x => { const u = (x.contenu || {}).url || x.apercu; return `<div style="border:1px solid #eee;border-radius:10px;padding:6px"><img src="${trLabE(u)}" alt="" style="width:100%;height:90px;object-fit:cover;border-radius:6px"><small style="display:block;font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${trLabE(x.nom)}</small><button type="button" class="trstu-mini" onclick="navigator.clipboard&&navigator.clipboard.writeText('${trLabE(u)}');trAdminSetNotice('Adresse copiée.',false)">Copier l’adresse</button></div>`; }).join('')}</div>` : '<div class="tr-admin-empty">Aucune ressource.</div>'}
+    <div class="trlab-barre" style="justify-content:flex-end;margin-top:10px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Fermer</button></div>`);
 }
-
-/* ---------- export / import ---------- */
-async function trIdeExporter() {
-  try {
-    if (trLab.studio.modifie) await trStuEnregistrer(false);
-    const r = await trLabRpc('tr_admin_theme_exporter', {p_theme: trLab.studio.themeId});
-    const b = new Blob([JSON.stringify(r, null, 2)], {type: 'application/json'}), a = document.createElement('a');
-    a.href = URL.createObjectURL(b); a.download = `theme-${(r.theme && r.theme.slug) || 'terangaresto'}-v${r.version}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    trAdminSetNotice('Export téléchargé (action journalisée). Il ne contient aucune donnée de restaurant.', false);
-  } catch (e) { trAdminSetNotice(e.message, true); }
+function trIdeQuitterPossible() {
+  const modif = (trIde.composants || []).filter(x => x.modifie);
+  return !modif.length || confirm(`${modif.length} composant(s) de code modifié(s) ne sont pas enregistrés dans la bibliothèque. Les abandonner ?`) && (trIde.composants = null, true);
 }
-function trIdeImporter() {
-  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/json,.json';
-  inp.onchange = async () => {
-    const f = inp.files && inp.files[0]; if (!f) return;
-    if (f.size > 1024 * 1024) { trAdminSetNotice('Fichier trop volumineux (1 Mo maximum).', true); return; }
-    let x; try { x = JSON.parse(await f.text()); } catch (e) { trAdminSetNotice('Fichier JSON invalide : ' + e.message, true); return; }
-    if (!x || x.format !== 'terangaresto-theme' || !x.definition || typeof x.definition !== 'object') { trAdminSetNotice('Ce fichier n’est pas un export de thème TerangaResto.', true); return; }
-    await trThemeChargerRendu();
-    if (x.definition.page) { for (const [i, s] of (x.definition.page.sections || []).entries()) { const e = trIdeVerifierNoeud(s, `sections[${i}]`, 1); if (e) { trAdminSetNotice('Import refusé : ' + e, true); return; } } }
-    const css = typeof x.css === 'string' ? x.css : ''; if (trThemeCssInterdit(css)) { trAdminSetNotice('Import refusé : CSS ' + trThemeCssInterdit(css), true); return; }
-    if (!confirm(`Remplacer le brouillon de ce thème par « ${(x.theme && x.theme.nom) || 'thème importé'} » (v${x.version || '?'}) ?\n\nLe brouillon actuel reste récupérable dans l’historique. Rien n’est publié.`)) return;
-    const s = trLab.studio; trStu.hist.push(JSON.stringify(s.def)); trStu.futur = [];
-    s.def = x.definition; s.css = css; s.modifie = true;
-    if (s.def.page) TRB.parcourir(s.def.page.sections, n => { if (!/^[A-Za-z0-9_-]{1,40}$/.test(n.id || '')) n.id = TRB.nouvelId('im'); });
-    await trStuEnregistrer(false); void trLabRecharger();
-  };
-  inp.click();
-}
+function trIdeApercuApresChargement() {}
+window.addEventListener('resize', () => { if (document.getElementById('trIdeApercu')) trIdeDimensionner(); });

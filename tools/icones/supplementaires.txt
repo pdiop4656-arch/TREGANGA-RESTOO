@@ -1,0 +1,13 @@
+# Icônes proposées dans la bibliothèque d'icônes du Laboratoire de thèmes (en plus de celles utilisées par le code).
+# Une par ligne, sans préfixe « fa- ». Les marques (réseaux sociaux) sont reconnues automatiquement.
+utensils bowl-food bowl-rice burger pizza-slice hotdog drumstick-bite fish shrimp egg bacon bread-slice cheese carrot lemon pepper-hot apple-whole seedling leaf
+mug-hot mug-saucer  wine-glass wine-bottle martini-glass champagne-glasses beer-mug-empty glass-water bottle-water ice-cream cake-candles cookie candy-cane
+blender kitchen-set spoon plate-wheat jar wheat-awn fire fire-burner kitchen-set mortar-pestle cow drumstick-bite stroopwafel cookie-bite
+cart-shopping cart-plus basket-shopping bag-shopping store shop tag tags receipt money-bill wallet credit-card coins percent gift box truck truck-fast motorcycle bicycle car route
+clock calendar calendar-days ticket hand-holding-dollar sack-dollar cash-register
+phone envelope location-dot map map-location-dot globe house building compass signs-post at comment comments message
+arrow-right arrow-left arrow-up arrow-down chevron-right chevron-left chevron-down chevron-up angle-right bars xmark check plus minus magnifying-glass gear sliders filter eye heart star share-nodes download upload link lock user users bell circle-check circle-info circle-question ellipsis expand compress rotate play pause volume-high
+thumbs-up face-smile award medal trophy crown gem certificate shield-halved handshake hand-sparkles wand-magic-sparkles bolt sun moon cloud umbrella-beach
+music camera image images video film palette brush paintbrush pen-nib quote-left quote-right list list-check table-cells grip layer-group icons font
+leaf spa heart-pulse hand-holding-heart people-group person-biking child baby wifi square-parking wheelchair dog paw smoking ban-smoking
+whatsapp instagram facebook facebook-f tiktok  youtube snapchat linkedin pinterest telegram google

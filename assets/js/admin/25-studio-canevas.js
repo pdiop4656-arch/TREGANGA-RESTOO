@@ -157,7 +157,7 @@
     ligne.style.display = 'none';
     if (!c) return;
     if (c.zone) { c.zone.classList.add('trbc-zone'); return; }
-    if (!c.ref) return;
+    if (!c.ref) { const v = document.querySelector('#trbPage .trb-page-vide-in'); if (v) v.classList.add('trbc-zone'); return; }
     const r = c.ref.getBoundingClientRect();
     ligne.classList.toggle('vertical', !!c.horizontal);
     if (c.horizontal) { ligne.style.left = ((c.avant ? r.left : r.right) + scrollX - 2) + 'px'; ligne.style.top = (r.top + scrollY) + 'px'; ligne.style.height = r.height + 'px'; ligne.style.width = '4px'; }

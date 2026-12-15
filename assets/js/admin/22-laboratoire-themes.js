@@ -12,12 +12,12 @@ const TR_LAB_PAGES = [
   {id: 'parametres', label: 'Paramètres avancés', icone: 'fa-sliders'}
 ];
 // Anciennes rubriques (v1) → rubrique + onglet v2 (liens internes conservés).
-const TR_LAB_ALIAS = {apercu: ['studio', 'apercu'], boutique: ['classement', 'ordre'], etiquettes: ['classement', 'etiquettes'], tarifs: ['classement', 'tarifs'],
+const TR_LAB_ALIAS = {apercu: ['studio', 'editeur'], boutique: ['classement', 'ordre'], etiquettes: ['studio', 'editeur'], tarifs: ['classement', 'tarifs'],
   publications: ['parametres', 'publications'], restaurants: ['parametres', 'restaurants'], options: ['parametres', 'general']};
 const TR_LAB_SOUS = {
-  studio: [['editeur', 'Éditeur visuel', 'fa-object-group'], ['code', 'Mode code', 'fa-code'], ['presentation', 'Aperçu commercial', 'fa-image'], ['apercu', 'Aperçu complet et publication', 'fa-display'], ['infos', 'Informations', 'fa-circle-info'], ['versions', 'Versions', 'fa-clock-rotate-left']],
-  classement: [['ordre', 'Ordre et mise en avant'], ['affichage', 'Affichage de la boutique'], ['etiquettes', 'Étiquettes'], ['tarifs', 'Tarifs et achats']],
-  parametres: [['general', 'Interrupteurs et accès'], ['publications', 'Publication et retraits'], ['restaurants', 'Restaurants et utilisations'], ['journal', 'Journal des modifications']]
+  studio: [['editeur', 'Mode visuel', 'fa-object-group'], ['code', 'Mode code avancé', 'fa-code'], ['importexport', 'Importer / exporter un thème', 'fa-file-export']],
+  classement: [['ordre', 'Ordre, collections et mise en avant', 'fa-arrow-down-short-wide'], ['affichage', 'Affichage de la boutique', 'fa-table-cells'], ['presentation', 'Fiches de présentation', 'fa-image'], ['tarifs', 'Tarifs et accès', 'fa-tags']],
+  parametres: [['general', 'Interrupteurs et accès', 'fa-toggle-on'], ['publications', 'Publication et retraits', 'fa-rocket'], ['restaurants', 'Restaurants et utilisations', 'fa-store'], ['journal', 'Historique', 'fa-clock-rotate-left']]
 };
 const TR_LAB_BIBLIO = {
   tous: ['Tous les thèmes', 'Tous les thèmes, quel que soit leur état.'],
@@ -170,7 +170,7 @@ function trLabStyles() {
 }
 function trLabNav() {
   const sous = TR_LAB_SOUS[trLab.page];
-  const montrerSous = sous && !(trLab.page === 'studio' && !trLab.studio.themeId);
+  const montrerSous = !!sous;
   return `<nav class="trlab-nav" aria-label="Rubriques du Laboratoire de thèmes">${TR_LAB_PAGES.map(p =>
     `<button type="button" class="tr-admin-btn ${trLab.page === p.id ? 'tr-admin-btn-gold' : 'tr-admin-btn-light'}" aria-current="${trLab.page === p.id ? 'page' : 'false'}" onclick="trLabPage('${p.id}')"><i class="fa-solid ${p.icone}" aria-hidden="true"></i> ${trLabE(p.label)}</button>`).join('')}</nav>
     ${montrerSous ? `<div class="trlab-tabs" role="tablist" aria-label="Onglets">${sous.map(([k, l, ic]) => `<button type="button" role="tab" aria-selected="${trLab.sous[trLab.page] === k}" class="tr-admin-btn ${trLab.sous[trLab.page] === k ? 'tr-admin-btn-dark' : 'tr-admin-btn-light'}" onclick="trLabSous('${trLab.page}','${k}')">${ic ? `<i class="fa-solid ${ic}" aria-hidden="true"></i> ` : ''}${trLabE(l)}</button>`).join('')}</div>` : ''}`;
@@ -188,15 +188,18 @@ async function trLabCharger(token) {
   el.innerHTML = trLabNav() + corps;
   const so = trLab.sous[trLab.page];
   if (trLab.page === 'studio' && trLab.studio.themeId) {
-    if (so === 'editeur') trStuApresRendu(); else if (so === 'code') { trIdeApresRendu(); trIdeApercuApresChargement(); } else if (so === 'apercu') trLabStudioApres(); else if (so === 'presentation') trLabPresApres();
+    if (so === 'editeur') trStuApresRendu(); else if (so === 'code') { trIdeApresRendu(); }
   }
+  if (trLab.page === 'studio' && so === 'importexport' && typeof trIexApres === 'function') trIexApres();
+  if (trLab.page === 'studio' && !trLab.studio.themeId && typeof trLabV3MiniaturesThemes === 'function') trLabV3MiniaturesThemes();
+  if (trLab.page === 'classement' && so === 'presentation') trLabPresApres();
   if (trLab.page === 'classement' && so === 'ordre') trLabOrdreActiver();
   if (trLab.page === 'classement' && so === 'affichage') trLabVitrineApres();
   if (trLab.page === 'parametres' && so === 'general') trLabAfficherCategories();
-  if (trLab.page === 'bibliotheque' && so === 'ressources') void trLabRessRendus();
+  if (trLab.page === 'bibliotheque') { void trLabV3MiniaturesThemes(); if (so === 'produits') void trThemeChargerRendu().then(trV3ApercuProduits); if (so === 'accueil' || !so) void trThemeChargerRendu().then(() => { const r = document.querySelector('.trv3-rangees'); if (r) trStuMiniatures(r); }); }
 }
 async function trLabRubriqueClassement() {
-  return ({ordre: trLabBoutique, affichage: trLabVitrine, etiquettes: trLabEtiquettes, tarifs: trLabTarifs}[trLab.sous.classement] || trLabBoutique)();
+  return ({ordre: trLabBoutique, affichage: trLabVitrine, presentation: trLabClassementPresentation, tarifs: trLabTarifs}[trLab.sous.classement] || trLabBoutique)();
 }
 async function trLabRubriqueParametres() {
   return ({general: trLabOptions, publications: trLabPublications, restaurants: trLabRestaurants, journal: trLabJournal}[trLab.sous.parametres] || trLabOptions)();
@@ -257,61 +260,46 @@ function trLabBandeauPhase(r) {
   if (!r.exposition_restaurants) return `<div class="tr-admin-callout" style="margin-bottom:12px"><strong>Phase 1 — administration uniquement.</strong> Verrou serveur actif : la rubrique des gestionnaires, la boutique, l’achat, l’application aux sites publics et le thème par défaut sont fermés pour tous les restaurants et employés, quels que soient les réglages. Vous pouvez tout créer, tester, publier en interne et prévisualiser ici. L’ouverture aux restaurants nécessitera votre autorisation explicite.</div>`;
   return r.module_actif ? '' : `<div class="tr-admin-callout" style="margin-bottom:12px"><strong>Rubrique gestionnaire désactivée.</strong> Activez-la dans <button type="button" class="tr-admin-inline-link" onclick="trLabPage('options')">Options avancées</button> quand les thèmes sont prêts.</div>`;
 }
-function trLabOuvrirBiblio(filtre, tri) { Object.assign(trLab.biblio, {filtre: TR_LAB_BIBLIO[filtre] ? filtre : 'tous', page: 1, tri: tri || trLab.biblio.tri}); trLabPage('bibliotheque', 'themes'); }
 function trLabOuvrirRessources(b) { Object.assign(trLab.ress, {biblio: b, q: '', categorie: '', page: 1, archives: false, favoris: false}); trLabPage('bibliotheque', 'ressources'); }
 
-/* 2. BIBLIOTHÈQUE : THÈMES ----------------------------------------------------------------------- */
-async function trLabBibliotheque() {
-  const b = trLab.biblio;
-  const [ref, tab, l] = await Promise.all([trLabReferences(), trLabRpc('tr_admin_theme_tableau'),
-    trLabRpc('tr_admin_theme_liste', {p_filtre: b.filtre, p_recherche: b.q || null, p_tri: b.tri, p_page: b.page, p_taille: 20, p_categorie: b.categorie || null, p_etiquette: b.etiquette || null})]);
-  const k = tab.compteurs || {}, info = TR_LAB_BIBLIO[b.filtre];
-  const pages = Math.max(1, Math.ceil((l.total || 0) / 20));
-  const lignes = l.lignes || [];
-  const tabs = `<div class="trlab-tabs" role="tablist">${Object.entries(TR_LAB_BIBLIO).map(([id, [t]]) => `<button type="button" role="tab" aria-selected="${b.filtre === id}" class="tr-admin-btn ${b.filtre === id ? 'tr-admin-btn-dark' : 'tr-admin-btn-light'}" onclick="trLabOuvrirBiblio('${id}')">${trLabE(t)} <span class="tr-admin-muted">(${Number(k[id] || 0)})</span></button>`).join('')}</div>`;
-  const barre = `<div class="trlab-barre">
-    <input class="tr-admin-input" type="search" placeholder="Rechercher (nom, identifiant, description)" aria-label="Rechercher" value="${trLabE(b.q)}" onkeydown="if(event.key==='Enter'){trLab.biblio.q=this.value;trLab.biblio.page=1;trLabRecharger()}" style="flex:1 1 220px">
-    <select class="tr-admin-select" aria-label="Catégorie" onchange="trLab.biblio.categorie=this.value;trLab.biblio.page=1;trLabRecharger()"><option value="">Toutes catégories</option>${ref.categories.map(c => `<option value="${c.id}" ${c.id === b.categorie ? 'selected' : ''}>${trLabE(c.nom)}</option>`).join('')}</select>
-    <select class="tr-admin-select" aria-label="Étiquette" onchange="trLab.biblio.etiquette=this.value;trLab.biblio.page=1;trLabRecharger()"><option value="">Toutes étiquettes</option>${ref.etiquettes.map(e => `<option value="${e.id}" ${e.id === b.etiquette ? 'selected' : ''}>${trLabE(e.nom)}</option>`).join('')}</select>
-    <select class="tr-admin-select" aria-label="Tri" onchange="trLab.biblio.tri=this.value;trLabRecharger()">${[['maj', 'Dernière modification'], ['nom', 'Nom'], ['creation', 'Création'], ['publication', 'Publication'], ['populaires', 'Popularité'], ['vitrine', 'Ordre de la boutique']].map(([v, t]) => `<option value="${v}" ${v === b.tri ? 'selected' : ''}>${t}</option>`).join('')}</select>
-    <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLab.biblio.q='';trLab.biblio.categorie='';trLab.biblio.etiquette='';trLab.biblio.page=1;trLabRecharger()">Réinitialiser</button>
-    <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabNouveauTheme()">Nouveau thème</button></div>`;
-  const vide = `<div class="tr-admin-empty">${b.q || b.categorie || b.etiquette ? 'Aucun thème ne correspond à cette recherche ou à ces filtres.' : `Cette bibliothèque est vide : ${trLabE(info[1].charAt(0).toLowerCase() + info[1].slice(1))}`}</div>`;
-  const table = `<div class="tr-admin-table-wrap"><table class="trlab-table"><thead><tr><th>Couverture</th><th>Nom</th><th>Catégorie</th><th>Identifiant</th><th>Version</th><th>Statut</th><th>Prix</th><th>Gratuit / payant</th><th>Promotion</th><th>Formules</th><th>Restaurants</th><th>Vues</th><th>Créé</th><th>Publié</th><th>Gestionnaire</th><th>Actions</th></tr></thead><tbody>
-    ${lignes.map(t => { const c = t.commerce || {}; return `<tr>
-      <td class="trlab-couv" data-l="Couverture">${trLabCouv(t)}</td>
-      <td data-l="Nom"><strong>${trLabE(t.nom)}</strong><div>${trLabEtiquettesHtml(t.etiquettes)}</div></td>
-      <td data-l="Catégorie">${trLabE(t.categorie || '—')}</td><td data-l="Identifiant"><code style="font-size:11px">${trLabE(t.slug)}</code></td>
-      <td data-l="Version">${t.version_publiee ? 'v' + t.version_publiee.numero : '—'}${t.version_test ? ` <span class="tr-admin-muted">(test v${t.version_test.numero})</span>` : ''}${t.version_brouillon ? ` <span class="tr-admin-muted">(brouillon v${t.version_brouillon.numero})</span>` : ''}</td>
-      <td data-l="Statut">${trLabStatut(t.statut)}</td><td data-l="Prix">${trLabCommerceResume(c)}</td><td data-l="Accès">${trLabE(TR_LAB_ACCES[c.type_acces] || '—')}</td>
-      <td data-l="Promotion">${c.en_promo ? trLabChip('Active', 'warn') : c.promo_prix_fcfa ? trLabChip('Programmée', '') : '—'}</td>
-      <td data-l="Formules">${(c.formules_autorisees || []).length ? trLabE(c.formules_autorisees.map(f => TR_LAB_FORMULES[f]).join(', ')) : 'Toutes'}${(c.formules_incluses || []).length ? `<div class="tr-admin-muted">Inclus : ${trLabE(c.formules_incluses.map(f => TR_LAB_FORMULES[f]).join(', '))}</div>` : ''}</td>
-      <td data-l="Restaurants">${t.restaurants}</td><td data-l="Vues">${Number(t.previsualisations) + Number(t.consultations)}</td>
-      <td data-l="Créé">${trLabD(t.cree_le)}</td><td data-l="Publié">${trLabD(t.publie_le)}</td>
-      <td data-l="Gestionnaire">${trLabVisibleGestionnaire(t) ? trLabChip('Visible', 'good') : trLabChip('Invisible', '')}</td>
-      <td data-l="Actions"><span style="display:inline-flex;gap:4px;flex-wrap:wrap">
-        <button type="button" class="trlab-icone" title="Prévisualiser" aria-label="Prévisualiser ${trLabE(t.nom)}" onclick="trLabOuvrirApercu('${t.id}')"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z"/><circle cx="12" cy="12" r="3"/></svg></button>
-        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabOuvrirStudio('${t.id}')">Modifier</button>
-        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabDupliquer('${t.id}')">Dupliquer</button></span></td></tr>`; }).join('')}</tbody></table></div>`;
-  const pagination = pages > 1 ? `<div class="trlab-barre" style="justify-content:center;margin-top:10px"><button type="button" class="tr-admin-btn tr-admin-btn-light" ${b.page <= 1 ? 'disabled' : ''} onclick="trLab.biblio.page--;trLabRecharger()">Précédent</button><span class="tr-admin-muted">Page ${b.page} / ${pages} · ${l.total} thème(s)</span><button type="button" class="tr-admin-btn tr-admin-btn-light" ${b.page >= pages ? 'disabled' : ''} onclick="trLab.biblio.page++;trLabRecharger()">Suivant</button></div>` : `<p class="tr-admin-muted" style="margin-top:8px">${l.total} thème(s)</p>`;
-  return tabs + trAdminPanel(info[0], barre + (lignes.length ? table + pagination : vide), info[1]);
-}
-async function trLabNouveauTheme() {
-  const ref = await trLabReferences();
+/* 2. CRÉATION DE THÈME (bibliothèque : voir 28-laboratoire-v3.js) ------------------------------------- */
+async function trLabNouveauTheme(depart) {
+  const [ref, l] = await Promise.all([trLabReferences(), trLabRpc('tr_admin_theme_liste', {p_filtre: 'tous', p_tri: 'nom', p_taille: 100})]);
+  trLab.cache.departThemes = l.lignes || [];
+  const demos = trLab.cache.departThemes.filter(t => t.auteur === 'TerangaResto' || /démonstration/i.test(t.description || ''));
+  const choix = [['vide', 'fa-object-group', 'Page vide', 'Un canevas réellement vide, à construire en Mode visuel.'], ['code', 'fa-code', 'Projet de code vide', 'Une page de code vierge : l’aperçu est vide tant que vous n’avez rien saisi.'],
+    ['demo', 'fa-swatchbook', 'Thème de démonstration', 'Copie modifiable de l’un des thèmes fournis.'], ['dupliquer', 'fa-clone', 'Dupliquer un thème', 'Copie modifiable d’un thème existant.']];
+  const d = depart || 'vide';
   trLabModale(`<h3 style="margin:0 0 10px">Nouveau thème</h3>
-    <div class="trlab-champs"><div class="trlab-champ"><label for="trLabNvNom">Nom</label><input class="tr-admin-input" id="trLabNvNom" maxlength="80" oninput="document.getElementById('trLabNvSlug').value=this.value.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)"></div>
+    <div class="trlab-depart" role="radiogroup" aria-label="Point de départ">${choix.map(([k, ic, t, x]) => `<label class="${k === d ? 'actif' : ''}"><input type="radio" name="trLabDepart" value="${k}" ${k === d ? 'checked' : ''} onchange="trLabNouveauTheme('${k}')"><i class="fa-solid ${ic}"></i><strong>${t}</strong><small>${x}</small></label>`).join('')}</div>
+    ${d === 'demo' || d === 'dupliquer' ? `<div class="trlab-champ" style="margin-top:10px"><label for="trLabNvSource">${d === 'demo' ? 'Thème de démonstration' : 'Thème à dupliquer'}</label><select class="tr-admin-select" id="trLabNvSource">${(d === 'demo' ? demos : trLab.cache.departThemes).map(t => `<option value="${t.id}">${trLabE(t.nom)}</option>`).join('') || '<option value="">Aucun thème disponible</option>'}</select>
+      ${d === 'demo' && !demos.length ? '<p class="tr-admin-muted" style="font-size:11.5px">Les thèmes de démonstration ne sont pas encore installés : Paramètres avancés → Contenu fourni.</p>' : ''}</div>` : ''}
+    <div class="trlab-champs" style="margin-top:10px"><div class="trlab-champ"><label for="trLabNvNom">Nom</label><input class="tr-admin-input" id="trLabNvNom" maxlength="80" oninput="document.getElementById('trLabNvSlug').value=this.value.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)"></div>
     <div class="trlab-champ"><label for="trLabNvSlug">Identifiant</label><input class="tr-admin-input" id="trLabNvSlug" maxlength="60" pattern="[a-z0-9-]+"></div>
     <div class="trlab-champ"><label for="trLabNvCat">Catégorie</label><select class="tr-admin-select" id="trLabNvCat"><option value="">—</option>${ref.categories.map(c => `<option value="${c.id}">${trLabE(c.nom)}</option>`).join('')}</select></div>
-    <div class="trlab-champ"><label for="trLabNvBase">Partir de</label><select class="tr-admin-select" id="trLabNvBase"><option value="">Apparence classique</option></select></div></div>
+    <div class="trlab-champ"><label for="trLabNvDesc">Description</label><input class="tr-admin-input" id="trLabNvDesc" maxlength="300"></div></div>
     <p class="tr-admin-muted">Le thème est créé en brouillon : invisible des restaurants jusqu’à sa publication et sa mise à disposition explicites.</p>
-    <div class="trlab-barre" style="justify-content:flex-end"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Annuler</button><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabCreer()">Créer le brouillon</button></div>`);
+    <div class="trlab-barre" style="justify-content:flex-end"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Annuler</button><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabCreer('${d}')">Créer le brouillon</button></div>`);
+  document.getElementById('trLabNvNom')?.focus();
 }
-async function trLabCreer() {
+function trLabDefVide(code) {
+  const page = {id: 'accueil', nom: 'Accueil', chemin: '', sections: []};
+  if (code) page.sections = [{id: 'se-code', type: 'section', props: {nom: 'Accueil', largeur: 'pleine', hauteur: 'auto'}, styles: {d: {pt: '0px', pb: '0px'}, t: {}, m: {}},
+    children: [{id: 'cd-accueil', type: 'code', props: {nom: 'Page Accueil', rendu: 'integre', html: '', css: '', js: '', hauteur: 600}, styles: {d: {}, t: {}, m: {}}}]}];
+  return {schema: 2, tokens: {}, pages: [page]};
+}
+async function trLabCreer(depart) {
   const nom = document.getElementById('trLabNvNom').value.trim(), slug = document.getElementById('trLabNvSlug').value.trim();
   if (nom.length < 2 || !/^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/.test(slug)) { trAdminSetNotice('Indiquez un nom et un identifiant valide (lettres minuscules, chiffres, tirets ; 3 à 60 caractères).', true); return; }
+  const meta = {nom, slug, categorie_id: document.getElementById('trLabNvCat').value, description: document.getElementById('trLabNvDesc').value.trim()};
   try {
-    const t = await trLabAction('tr_admin_theme_creer', {p_meta: {nom, slug, categorie_id: document.getElementById('trLabNvCat').value}}, 'Brouillon créé.');
-    trLabFermerModale(); trLabOuvrirStudio(t.id);
+    let t;
+    if (depart === 'demo' || depart === 'dupliquer') {
+      const src = document.getElementById('trLabNvSource').value; if (!src) { trAdminSetNotice('Choisissez un thème source.', true); return; }
+      t = await trLabRpc('tr_admin_theme_dupliquer', {p_theme: src, p_nom: nom});
+      t = await trLabAction('tr_admin_theme_enregistrer_meta', {p_theme: t.id, p_meta: Object.assign({}, meta, meta.description ? {} : {description: undefined})}, 'Copie créée en brouillon.');
+    } else t = await trLabAction('tr_admin_theme_creer', {p_meta: meta, p_definition: trLabDefVide(depart === 'code'), p_css: ''}, 'Brouillon créé.');
+    trLabFermerModale(); trLabOuvrirStudio(t.id, depart === 'code' ? 'code' : 'editeur');
   } catch (e) {}
 }
 async function trLabDupliquer(id) {
@@ -328,12 +316,14 @@ function trLabOuvrirStudio(id, sous) {
     if (trLab.studio.modifie && !confirm('Des modifications du brouillon ne sont pas encore enregistrées. Les abandonner ?')) return;
     Object.assign(trLab.studio, {themeId: id, fiche: null, def: null, css: '', empreinte: null, modifie: false, comparer: null});
   }
-  trLabPage('studio', sous || (trLab.sous.studio === 'apercu' ? 'editeur' : trLab.sous.studio) || 'editeur');
+  trLabPage('studio', sous || (trLab.sous.studio === 'importexport' ? 'editeur' : trLab.sous.studio) || 'editeur');
 }
 function trLabDefParDefaut() { return {tokens: {}, sections: TR_LAB_SECTIONS_ID.map(id => ({id}))}; }
 async function trLabStudio() {
   const s = trLab.studio;
+  if (trLab.sous.studio === 'importexport') return trIexEcran();
   if (!s.themeId) {
+    if (typeof trLabV3AccueilStudio === 'function') return trLabV3AccueilStudio();
     const l = await trLabRpc('tr_admin_theme_liste', {p_filtre: 'tous', p_tri: 'maj', p_taille: 100});
     return trAdminPanel('Studio de création', `<p class="tr-admin-muted">Choisissez le thème à construire ou créez-en un nouveau. Le nombre de thèmes n’est pas limité.</p>
       <div class="trlab-barre"><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabNouveauTheme()"><i class="fa-solid fa-plus"></i> Nouveau thème</button></div>
@@ -348,22 +338,21 @@ async function trLabStudio() {
       const v = derniere ? await trLabRpc('tr_admin_theme_definition', {p_version: derniere.id}) : null;
       s.def = v ? v.definition : trLabDefParDefaut(); s.css = v ? v.css : ''; s.empreinte = null;
     }
-    trStu.hist = []; trStu.futur = []; trStu.sel = null; trStu.autoBloquee = false; trIde.tampons = {}; trIde.sales.clear(); trIde.erreurs = {};
+    trStu.hist = []; trStu.futur = []; trStu.sel = null; trStu.autoBloquee = false; trStu.journal = []; trStu.biblio.lignes = null; trIde.composants = null; trIde.fichier = null; trIde.erreursExec = [];
   }
-  if (!s.def.page && (!Array.isArray(s.def.sections) || !s.def.sections.length)) s.def.sections = trLabDefParDefaut().sections;
+  if (!s.def.pages && !s.def.page && !Array.isArray(s.def.sections)) s.def.sections = trLabDefParDefaut().sections;
   trLab.apercu.themeId = s.themeId;
   const v = f.version_publiee, vt = f.version_test, vb = f.version_brouillon;
   const entete = `<div class="trlab-barre" style="justify-content:space-between;margin-bottom:8px"><div><h2 style="margin:0;font-size:18px">${trLabE(f.nom)} ${trLabStatut(f.statut)}</h2>
       <p class="tr-admin-muted" style="margin:3px 0 0;font-size:12px">Brouillon ${vb ? 'v' + vb.numero : '(créé au premier enregistrement)'} · test ${vt ? 'v' + vt.numero : '—'} · publiée ${v ? 'v' + v.numero : '—'} · ${f.restaurants} restaurant(s). Enregistrer ne publie jamais rien.</p></div>
-    <div class="trlab-barre" style="margin:0"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabChangerTheme()">Changer de thème</button>
+    <div class="trlab-barre" style="margin:0"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trStuInformations()"><i class="fa-solid fa-circle-info"></i> Informations</button>
+      <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabOutilEtiquettes()"><i class="fa-solid fa-tags"></i> Étiquettes</button>
+      <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trStuVersions()"><i class="fa-solid fa-code-branch"></i> Versions et publication</button>
+      <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabChangerTheme()">Changer de thème</button>
       <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabDupliquer('${f.id}')">Dupliquer</button></div></div>`;
   const so = trLab.sous.studio;
   let corps;
   if (so === 'code') corps = await trIdeEcran();
-  else if (so === 'presentation') corps = trLabPresentation(f);
-  else if (so === 'apercu') corps = await trLabApercuStudio(f);
-  else if (so === 'infos') corps = `<div class="trlab-panneau" style="max-height:none">${trLabPanneauInfos(f, ref)}</div>`;
-  else if (so === 'versions') corps = `<div class="trlab-panneau" id="trLabPanneau" style="max-height:none">${trLabPanneauVersions(f)}</div>`;
   else corps = await trStuEcran();
   return entete + corps;
 }
@@ -583,7 +572,7 @@ window.addEventListener('message', ev => {
 });
 
 /* 4. PRÉVISUALISATION ET TESTS --------------------------------------------------------------------- */
-function trLabOuvrirApercu(themeId, version) { trLabOuvrirStudio(themeId, 'apercu'); trLab.apercu.version = version || null; }
+function trLabOuvrirApercu(themeId, version) { trLab.apercu.version = version || null; if (typeof trLabV3Apercu === 'function') return trLabV3Apercu(themeId); trLabOuvrirStudio(themeId, 'editeur'); }
 const TR_LAB_CYCLE = [['brouillon', 'Brouillon'], ['creation', 'En création'], ['test', 'Test'], ['attente', 'En validation'], ['valide', 'Validé'], ['publie', 'Publié (interne)'], ['disponible', 'Disponible'], ['commercialise', 'Commercialisé']];
 function trLabEtapeCycle(f) {
   const c = f.commerce || {};
@@ -642,35 +631,6 @@ async function trLabTransition(id, action) {
 }
 
 /* 5. BOUTIQUE ET PRÉSENTATION ----------------------------------------------------------------------- */
-async function trLabBoutique() {
-  const l = await trLabRpc('tr_admin_theme_liste', {p_filtre: 'publies', p_tri: 'vitrine', p_taille: 100});
-  const themes = l.lignes || [];
-  if (!themes.length) return trAdminPanel('Boutique et présentation', '<div class="tr-admin-empty">Aucun thème publié. Un thème doit être testé puis validé (publication interne) avant de pouvoir être présenté dans la boutique.</div>');
-  return trAdminPanel('Ordre de la boutique', `<p class="tr-admin-muted">Glissez-déposez pour définir l’ordre d’affichage (les thèmes « mis en avant » passent devant). Cet ordre ne modifie pas les thèmes eux-mêmes.</p>
-      <ul class="trlab-liste-ordre" id="trLabOrdre" style="list-style:none;margin:0;padding:0">${themes.map(t => `<li draggable="true" data-id="${t.id}"><span aria-hidden="true">⠿</span><div style="width:56px">${trLabCouv(t)}</div><div style="flex:1;min-width:0"><strong>${trLabE(t.nom)}</strong><div class="tr-admin-muted" style="font-size:11.5px">${trLabVisibleGestionnaire(t) ? 'Visible des gestionnaires' : 'Invisible des gestionnaires'}${(t.commerce || {}).mis_en_avant ? ' · mis en avant' : ''}</div></div>
-        <button type="button" class="trlab-icone" aria-label="Monter" onclick="trLabOrdreBouger(this,-1)">↑</button><button type="button" class="trlab-icone" aria-label="Descendre" onclick="trLabOrdreBouger(this,1)">↓</button></li>`).join('')}</ul>
-      <div class="trlab-barre"><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabEnregistrerOrdre()">Enregistrer l’ordre</button></div>`)
-    + trAdminPanel('Présentation de chaque thème', `<div class="tr-admin-table-wrap"><table class="trlab-table"><thead><tr><th>Thème</th><th>Catalogue</th><th>Visible boutique</th><th>Masqué aux nouveaux</th><th>Mis en avant</th><th>Nouveauté</th><th>Populaire</th><th>Collections</th><th></th></tr></thead><tbody>
-      ${themes.map(t => { const c = t.commerce || {}; const cb = (k, v) => `<input type="checkbox" aria-label="${k}" ${v ? 'checked' : ''} onchange="trLabCommerce('${t.id}',{${k}:this.checked})">`;
-        return `<tr><td data-l="Thème"><strong>${trLabE(t.nom)}</strong></td><td data-l="Catalogue">${c.disponible_catalogue ? trLabChip('Disponible', 'good') : trLabChip('Non disponible', '')}</td>
-        <td data-l="Visible boutique">${cb('visible_boutique', c.visible_boutique)}</td><td data-l="Masqué aux nouveaux">${cb('masque_nouveaux', c.masque_nouveaux)}</td><td data-l="Mis en avant">${cb('mis_en_avant', c.mis_en_avant)}</td>
-        <td data-l="Nouveauté">${cb('nouveaute', c.nouveaute)}</td><td data-l="Populaire">${cb('populaire', c.populaire)}</td>
-        <td data-l="Collections"><input class="tr-admin-input" style="min-width:140px" value="${trLabE((c.collections || []).join(', '))}" placeholder="ex. Ramadan, Été" aria-label="Collections" onchange="trLabCommerce('${t.id}',{collections:this.value.split(',').map(x=>x.trim()).filter(Boolean)})"></td>
-        <td data-l="Actions"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabPage('publications')">Publication</button></td></tr>`; }).join('')}</tbody></table></div>`, 'Nom, description, images et fonctionnalités se modifient dans Studio → Informations ; prix et accès dans Tarification et accès.');
-}
-function trLabOrdreActiver() {
-  const ul = document.getElementById('trLabOrdre'); if (!ul) return; let el = null;
-  ul.querySelectorAll('li').forEach(li => {
-    li.addEventListener('dragstart', () => { el = li; li.style.opacity = '.4'; });
-    li.addEventListener('dragend', () => { li.style.opacity = ''; });
-    li.addEventListener('dragover', e => { e.preventDefault(); if (!el || el === li) return; const r = li.getBoundingClientRect(); ul.insertBefore(el, e.clientY < r.top + r.height / 2 ? li : li.nextSibling); });
-  });
-}
-function trLabOrdreBouger(btn, sens) { const li = btn.closest('li'), ul = li.parentElement; if (sens < 0 && li.previousElementSibling) ul.insertBefore(li, li.previousElementSibling); if (sens > 0 && li.nextElementSibling) ul.insertBefore(li.nextElementSibling, li); }
-async function trLabEnregistrerOrdre() {
-  const ids = [...document.querySelectorAll('#trLabOrdre li')].map(li => li.dataset.id);
-  try { await trLabAction('tr_admin_theme_ordre_vitrine', {p_ids: ids}, 'Ordre de la boutique enregistré.'); } catch (e) {}
-}
 async function trLabCommerce(id, valeurs, recharger) {
   try { await trLabAction('tr_admin_theme_commerce', {p_theme: id, p_reglages: valeurs}, 'Réglage enregistré et journalisé.'); if (recharger) trLabRecharger(); } catch (e) { trLabRecharger(); }
 }
@@ -698,46 +658,20 @@ async function trLabEtiquettes() {
 }
 async function trLabEtiquette(action, id, valeurs) {
   if (action === 'creer' && !(valeurs.nom || '').trim()) { trAdminSetNotice('Indiquez un nom.', true); return; }
-  try { await trLabAction('tr_admin_theme_etiquette', {p_action: action, p_id: id, p_valeurs: valeurs}, 'Étiquette enregistrée.'); trLab.cache.ref = null; if (action === 'creer') trLabRecharger(); } catch (e) { trLabRecharger(); }
+  try { await trLabAction('tr_admin_theme_etiquette', {p_action: action, p_id: id, p_valeurs: valeurs}, 'Étiquette enregistrée.'); trLab.cache.ref = null; if (action === 'creer') trLabEtiqRafraichir(); } catch (e) { trLabEtiqRafraichir(); }
 }
 async function trLabEtiquetteSupprimer(id, n) {
   if (n) { trAdminSetNotice(`Cette étiquette est utilisée par ${n} thème(s) : retirez-la de ces thèmes ou désactivez-la.`, true); return; }
   if (!confirm('Supprimer définitivement cette étiquette inutilisée ?')) return;
-  try { await trLabAction('tr_admin_theme_etiquette', {p_action: 'supprimer', p_id: id}, 'Étiquette supprimée.'); trLab.cache.ref = null; trLabRecharger(); } catch (e) {}
+  try { await trLabAction('tr_admin_theme_etiquette', {p_action: 'supprimer', p_id: id}, 'Étiquette supprimée.'); trLab.cache.ref = null; trLabEtiqRafraichir(); } catch (e) {}
 }
 function trLabEtiquetteThemes(id) {
   const themes = trLab.cache.themesEtiq || [];
   trLabModale(`<h3 style="margin:0 0 10px">Thèmes portant cette étiquette</h3>${themes.map(t => `<label style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #eee"><input type="checkbox" ${(t.etiquettes || []).some(e => e.id === id) ? 'checked' : ''} onchange="trLabLierEtiquette('${id}','${t.id}',this.checked)"> ${trLabE(t.nom)} ${trLabStatut(t.statut)}</label>`).join('') || '<p class="tr-admin-muted">Aucun thème.</p>'}
-    <div class="trlab-barre" style="justify-content:flex-end;margin-top:10px"><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabFermerModale();trLabRecharger()">Terminer</button></div>`);
+    <div class="trlab-barre" style="justify-content:flex-end;margin-top:10px"><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabFermerModale();trLabEtiqRafraichir()">Terminer</button></div>`);
 }
 
 /* 7. TARIFICATION ET ACCÈS + ACHATS ------------------------------------------------------------ */
-async function trLabTarifs() {
-  const [l, achats] = await Promise.all([trLabRpc('tr_admin_theme_liste', {p_filtre: 'tous', p_tri: 'nom', p_taille: 100}), trLabRpc('tr_admin_theme_achats', {p_statut: trLab.achats.statut || null})]);
-  const themes = l.lignes || [];
-  const formules = (id, champ, val) => ['free', 'starter', 'pro'].map(f => `<label style="display:inline-flex;gap:3px;align-items:center;margin-right:6px;font-size:12px"><input type="checkbox" data-th="${id}" data-champ="${champ}" value="${f}" ${(val || []).includes(f) ? 'checked' : ''}> ${TR_LAB_FORMULES[f]}</label>`).join('');
-  const dt = v => v ? new Date(v).toISOString().slice(0, 16) : '';
-  const tarifs = themes.length ? `<div class="tr-admin-table-wrap"><table class="trlab-table"><thead><tr><th>Thème</th><th>Accès</th><th>Prix (FCFA)</th><th>Promotion</th><th>Formules autorisées</th><th>Incluse avec</th><th>Achat / utilisation</th><th></th></tr></thead><tbody>
-    ${themes.map(t => { const c = t.commerce || {}; return `<tr id="trLabTarif-${t.id}"><td data-l="Thème"><strong>${trLabE(t.nom)}</strong><div>${trLabStatut(t.statut)}</div></td>
-      <td data-l="Accès"><select class="tr-admin-select" data-champ="type_acces">${Object.entries(TR_LAB_ACCES).map(([v, x]) => `<option value="${v}" ${v === c.type_acces ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
-      <td data-l="Prix"><input class="tr-admin-input" type="number" min="0" step="500" style="width:110px" data-champ="prix_fcfa" value="${Number(c.prix_fcfa) || 0}"></td>
-      <td data-l="Promotion"><input class="tr-admin-input" type="number" min="0" step="500" style="width:100px" data-champ="promo_prix_fcfa" placeholder="aucune" value="${c.promo_prix_fcfa ?? ''}"><div style="display:flex;gap:4px;margin-top:4px;flex-wrap:wrap"><input class="tr-admin-input" type="datetime-local" data-champ="promo_debut" aria-label="Début" value="${dt(c.promo_debut)}"><input class="tr-admin-input" type="datetime-local" data-champ="promo_fin" aria-label="Fin" value="${dt(c.promo_fin)}"></div></td>
-      <td data-l="Formules autorisées">${formules(t.id, 'formules_autorisees', c.formules_autorisees)}<div class="tr-admin-muted" style="font-size:10.5px">Aucune cochée = toutes</div></td>
-      <td data-l="Incluse avec">${formules(t.id, 'formules_incluses', c.formules_incluses)}</td>
-      <td data-l="Achat / utilisation"><label style="display:block;font-size:12px"><input type="checkbox" data-champ="achat_autorise" ${c.achat_autorise ? 'checked' : ''}> Achat autorisé</label><label style="display:block;font-size:12px"><input type="checkbox" data-champ="commercialisation_arretee" ${c.commercialisation_arretee ? 'checked' : ''}> Vente arrêtée</label><label style="display:block;font-size:12px"><input type="checkbox" data-champ="utilisation_autorisee" ${c.utilisation_autorisee ? 'checked' : ''}> Nouvelles utilisations</label></td>
-      <td data-l="Actions"><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabEnregistrerTarif('${t.id}')">Enregistrer</button></td></tr>`; }).join('')}</tbody></table></div>` : '<div class="tr-admin-empty">Aucun thème.</div>';
-  const st = trLab.achats.statut;
-  const lignesAchats = achats.lignes || [];
-  const tAchats = `<div class="trlab-barre">${[['en_attente', 'En attente'], ['confirme', 'Confirmés'], ['annule', 'Annulés'], ['rembourse', 'Remboursés'], ['', 'Tous']].map(([v, x]) => `<button type="button" class="tr-admin-btn ${st === v ? 'tr-admin-btn-dark' : 'tr-admin-btn-light'}" onclick="trLab.achats.statut='${v}';trLabRecharger()">${x}</button>`).join('')}</div>
-    ${lignesAchats.length ? `<div class="tr-admin-table-wrap"><table class="trlab-table"><thead><tr><th>Restaurant</th><th>Thème</th><th>Montant</th><th>Statut</th><th>Référence</th><th>Demandé</th><th>Confirmé</th><th></th></tr></thead><tbody>
-      ${lignesAchats.map(a => `<tr><td data-l="Restaurant">${trLabE(a.restaurant)}</td><td data-l="Thème">${trLabE(a.theme)}</td><td data-l="Montant">${trLabPrix(a.prix_fcfa)}</td>
-        <td data-l="Statut">${trLabChip({en_attente: 'En attente', confirme: 'Confirmé', annule: 'Annulé', rembourse: 'Remboursé'}[a.statut], {en_attente: 'warn', confirme: 'good'}[a.statut] || '')}</td>
-        <td data-l="Référence">${trLabE(a.reference || '—')}</td><td data-l="Demandé">${trLabD(a.cree_le)}</td><td data-l="Confirmé">${trLabD(a.confirme_le)}</td>
-        <td data-l="Actions">${a.statut === 'en_attente' ? `<button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabAchat('${a.id}','confirmer')">Confirmer le paiement</button> <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabAchat('${a.id}','annuler')">Annuler</button>` : a.statut === 'confirme' ? `<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabAchat('${a.id}','rembourser')">Marquer remboursé</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
-      : '<div class="tr-admin-empty">Aucun achat dans cette liste.</div>'}`;
-  return trAdminPanel('Tarification et accès', `<div class="tr-admin-callout" style="margin-bottom:10px">Formules réelles de la plateforme : <strong>Gratuit</strong> (free), <strong>Starter</strong> (starter) et <strong>Premium</strong> (pro). Une formule n’est prise en compte que si l’abonnement est réellement actif (ou l’essai en cours pour Gratuit) : la base le vérifie à chaque utilisation.</div>${tarifs}`)
-    + trAdminPanel('Achats de thèmes', tAchats, 'Le paiement en ligne automatique des thèmes n’est pas branché (le circuit PayTech existant n’a pas été modifié). Un achat n’ouvre le droit d’utilisation qu’après confirmation par l’administration avec la référence du paiement reçu. Les achats ne sont jamais supprimés.');
-}
 async function trLabEnregistrerTarif(id) {
   const tr = document.getElementById('trLabTarif-' + id); if (!tr) return;
   const v = {}, val = c => tr.querySelector(`[data-champ="${c}"]`);
@@ -839,37 +773,6 @@ async function trLabFixerVersion() {
 }
 
 /* 10. OPTIONS AVANCÉES -------------------------------------------------------------------------- */
-async function trLabOptions() {
-  const [r, l] = await Promise.all([trLabRpc('tr_admin_theme_reglages', {p_valeurs: null}), trLabRpc('tr_admin_theme_liste', {p_filtre: 'disponibles', p_tri: 'nom', p_taille: 100})]);
-  const gratuits = (l.lignes || []).filter(t => (t.commerce || {}).type_acces === 'gratuit');
-  const expo = !!r.exposition_restaurants, actif = r.laboratoire_actif !== false;
-  const inter = (cle, titre, aide, bloque) => `<label class="trlab-inter ${bloque ? 'bloque' : ''}"><input type="checkbox" ${r[cle] ? 'checked' : ''} ${bloque || !actif ? 'disabled' : ''} onchange="trLabReglage({${cle}:this.checked}, '${cle}')"><span><strong>${trLabE(titre)}</strong><small>${trLabE(aide)}</small></span></label>`;
-  const cles = [['primary', 'Couleur principale'], ['secondary', 'Couleur secondaire'], ['fontHeading', 'Police des titres'], ['fontBody', 'Police du texte'], ['buttonShape', 'Forme des boutons'], ['heroVariant', 'Disposition de la bannière']];
-  const fermeNote = expo ? '' : ' (fermé tant que l’exposition aux restaurants est fermée)';
-  return trLabBandeauPhase(r)
-    + trAdminPanel('Interrupteur général du Laboratoire', `<label class="trlab-inter grand"><input type="checkbox" ${actif ? 'checked' : ''} onchange="trLabInterrupteur(this.checked)"><span><strong>Laboratoire de thèmes actif</strong><small>Désactiver fige immédiatement tout le module : lecture seule, aucun thème appliqué nulle part. Aucune donnée n’est supprimée ; réactiver rétablit tout à l’identique. Action journalisée.</small></span></label>`)
-    + trAdminPanel('Exposition aux restaurants', `<div class="trlab-expo ${expo ? 'ouverte' : ''}"><strong>${expo ? 'OUVERTE : les restaurants peuvent voir la rubrique selon les réglages ci-dessous.' : 'FERMÉE : aucun restaurant ni employé ne voit la rubrique, la boutique, les achats ou les thèmes, quels que soient les autres réglages.'}</strong>
-        <p class="tr-admin-muted" style="font-size:12px;margin:6px 0 10px">Verrou appliqué par la base de données (pas seulement par le menu). ${expo ? 'Refermer est immédiat et ne supprime rien.' : 'L’ouverture exige la saisie de la phrase de confirmation et est journalisée.'}</p>
-        ${expo ? `<button type="button" class="tr-admin-btn tr-admin-btn-dark" ${actif ? '' : 'disabled'} onclick="trLabExposition(false)">Refermer l’exposition aux restaurants</button>` : `<button type="button" class="tr-admin-btn tr-admin-btn-light" ${actif ? '' : 'disabled'} onclick="trLabExposition(true)">Ouvrir aux restaurants…</button>`}</div>`)
-    + trAdminPanel('Rubrique des gestionnaires', `${inter('module_actif', 'Afficher la rubrique dans l’espace gestionnaire', 'Visible juste avant « Paramètres », pour les comptes autorisés. Bloquée par adresse et refusée par le serveur quand elle est masquée.' + fermeNote, !expo)}
-      <div class="trstu-champ" style="margin-top:10px;max-width:420px"><label for="trLabNomRub" style="font-size:12.5px;font-weight:700">Nom de la rubrique</label><div class="trlab-barre" style="margin:4px 0 0"><input class="tr-admin-input" id="trLabNomRub" maxlength="40" value="${trLabE(r.nom_rubrique || 'Thèmes et personnalisation')}" style="flex:1"><button type="button" class="tr-admin-btn tr-admin-btn-light" ${actif ? '' : 'disabled'} onclick="trLabNomRubrique()">Enregistrer</button></div>
-        <div class="tr-admin-muted" style="font-size:11px;margin-top:3px">Utilisé partout : menu, titre de la page, fil d’Ariane et messages des gestionnaires (2 à 40 caractères).</div></div>`)
-    + trAdminPanel('Boutique et utilisation', `${inter('boutique_active', 'Boutique des thèmes', 'Les gestionnaires voient le catalogue.' + fermeNote, false)}${inter('consultations_autorisees', 'Consultation des fiches', 'Ouvrir la fiche détaillée d’un thème.', false)}
-      ${inter('previsualisations_autorisees', 'Prévisualisations', 'Voir son propre site avec un thème, sans l’appliquer.', false)}${inter('achats_autorises', 'Achats', 'Demander l’achat d’un thème payant (confirmation manuelle par l’administration ; aucun paiement automatique).', false)}
-      ${inter('utilisation_active', 'Application aux sites publics', 'Désactivé : tous les sites reviennent immédiatement à l’apparence classique (rien n’est supprimé).', false)}${inter('promotions_autorisees', 'Promotions', 'Les prix promotionnels programmés sont appliqués. Désactivé : prix normal partout.', false)}
-      ${inter('personnalisation_active', 'Personnalisation par les restaurants', 'Les gestionnaires ajustent les réglages autorisés ci-dessous.', false)}
-      <div style="padding:8px 0"><strong style="font-size:12.5px">Réglages personnalisables par les restaurants</strong><div>${cles.map(([k, t]) => `<label style="display:inline-flex;gap:4px;align-items:center;margin:4px 12px 0 0;font-size:12.5px"><input type="checkbox" data-cle-perso="${k}" ${(r.personnalisation_cles || []).includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}</div>
-        <button type="button" class="tr-admin-btn tr-admin-btn-light" style="margin-top:8px" ${actif ? '' : 'disabled'} onclick="trLabReglage({personnalisation_cles:[...document.querySelectorAll('[data-cle-perso]:checked')].map(x=>x.dataset.clePerso)})">Enregistrer</button></div>`,
-      expo ? 'Chaque interrupteur agit réellement et immédiatement, côté serveur.' : 'Ces réglages sont enregistrés et prêts ; ils ne prennent effet pour les restaurants qu’après l’ouverture de l’exposition.')
-    + trAdminPanel('Publication et création', `${inter('publication_active', 'Publication interne et mise à disposition', 'Désactivé : impossible de publier ou de mettre à disposition un thème (les thèmes déjà publiés restent).', false)}
-      ${inter('tests_prives_actifs', 'Tests privés', 'Prévisualisation des brouillons et versions de test par l’administration.', false)}
-      ${inter('ia_active', 'Assistance IA dans le Studio', 'Génération de sections, palettes et animations par un modèle réel, avec quota quotidien.', false)}
-      <div class="trlab-barre" style="margin-top:6px"><label for="trLabQuota" style="font-size:12.5px;font-weight:700">Quota IA par administrateur et par jour</label><input class="tr-admin-input" type="number" id="trLabQuota" min="0" max="500" value="${Number(r.ia_quota_jour) || 0}" style="width:90px"><button type="button" class="tr-admin-btn tr-admin-btn-light" ${actif ? '' : 'disabled'} onclick="trLabReglage({ia_quota_jour:Math.max(0,Math.min(500,Number(document.getElementById('trLabQuota').value)||0))})">Enregistrer</button></div>`)
-    + trAdminPanel('Thème par défaut des nouveaux restaurants', `<p class="tr-admin-muted" style="font-size:12px;margin:0 0 6px">Appliqué uniquement aux restaurants créés après ce choix ; ne remplace jamais le choix d’un restaurant existant. Doit être publié, disponible et gratuit.${expo ? '' : ' Fermé tant que l’exposition aux restaurants est fermée.'}</p>
-        <select class="tr-admin-select" ${expo && actif ? '' : 'disabled'} onchange="trLabReglage({theme_defaut_id:this.value})"><option value="">Aucun (apparence classique)</option>${gratuits.map(t => `<option value="${t.id}" ${t.id === r.theme_defaut_id ? 'selected' : ''}>${trLabE(t.nom)}</option>`).join('')}${r.theme_defaut && !gratuits.some(t => t.id === r.theme_defaut_id) ? `<option selected value="${r.theme_defaut_id}">${trLabE(r.theme_defaut.nom)} (n’est plus éligible)</option>` : ''}</select>`)
-    + trAdminPanel('Catégories de thèmes', `<div id="trLabCats" class="trlab-barre" style="margin-top:6px"></div>
-        <div class="trlab-barre"><input class="tr-admin-input" id="trLabNvCat2" placeholder="Nouvelle catégorie" maxlength="60"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabCategorie()">Ajouter</button></div>`, `Dernière modification des réglages : ${trLabD(r.maj_le)}.`);
-}
 async function trLabJournal() {
   const j = await trLabRpc('tr_admin_theme_journal', {p_page: trLab.journal.page});
   const pages = Math.max(1, Math.ceil((j.total || 0) / 30));
@@ -934,63 +837,6 @@ const TR_LAB_BIBLIOS = [
   {id: 'styles', nom: 'Typographies, styles et palettes', icone: 'fa-swatchbook', desc: 'Palettes de couleurs, paires de polices et styles d’éléments.', couleur: '#4f46e5'},
   {id: 'perso', nom: 'Composants personnalisés', icone: 'fa-puzzle-piece', desc: 'Vos créations enregistrées depuis le Studio (et propositions IA).', couleur: '#65a30d'}];
 
-async function trLabRubriqueBiblio() {
-  const so = trLab.sous.bibliotheque;
-  const retour = `<button type="button" class="tr-admin-btn tr-admin-btn-light" style="margin-bottom:10px" onclick="trLabPage('bibliotheque','accueil')"><i class="fa-solid fa-arrow-left"></i> Toutes les bibliothèques</button>`;
-  if (so === 'themes') return retour + await trLabBibliotheque();
-  if (so === 'produits') return retour + await trLabProduits();
-  if (so === 'ressources') return retour + await trLabRessources();
-  const [c, tab] = await Promise.all([trLabRpc('tr_admin_theme_ressources_compteurs').catch(e => { if (e.code === 'MIGRATION_ABSENTE') return {ressources: {}, absent: true}; throw e; }), trLabRpc('tr_admin_theme_tableau')]);
-  const r = c.ressources || {}, n = b => (r[b] || {}).total || 0;
-  const compte = {themes: (tab.compteurs || {}).tous || 0, section: n('section'), modele: n('modele'), media: n('media'), animation: n('animation'), composant: n('composant'),
-    styles: n('palette') + n('typographie') + n('style'), produits: null, perso: null};
-  return `${c.absent ? '<div class="tr-admin-callout" style="margin-bottom:10px">La bibliothèque v2 n’est pas encore installée sur le serveur (migration non appliquée).</div>' : ''}
-    <div class="trlab-biblios">${TR_LAB_BIBLIOS.map(b => `<button type="button" class="trlab-biblio" onclick="trLabOuvrirBiblioV2('${b.id}')" style="--c:${b.couleur}">
-      <span class="ic"><i class="fa-solid ${b.icone}"></i></span><strong>${trLabE(b.nom)}</strong><small>${trLabE(b.desc)}</small>
-      <span class="nb">${compte[b.id] == null ? (b.id === 'produits' ? 'Données en direct' : 'Ouvrir') : compte[b.id] + ' élément(s)'}</span></button>`).join('')}</div>`;
-}
-function trLabOuvrirBiblioV2(id) {
-  if (id === 'themes') return trLabPage('bibliotheque', 'themes');
-  if (id === 'produits') return trLabPage('bibliotheque', 'produits');
-  Object.assign(trLab.ress, {biblio: id === 'styles' ? 'palette' : id === 'perso' ? 'perso' : id, q: '', categorie: '', page: 1, archives: false, favoris: false});
-  trLabPage('bibliotheque', 'ressources');
-}
-async function trLabRessources() {
-  const s = trLab.ress, perso = s.biblio === 'perso';
-  const l = await trLabRpc('tr_admin_theme_ressources', {p_bibliotheque: perso ? null : s.biblio, p_recherche: s.q || null, p_categorie: s.categorie || null, p_favoris: s.favoris, p_archives: s.archives, p_page: s.page, p_taille: 48});
-  let lignes = l.lignes || []; if (perso) lignes = lignes.filter(x => x.origine !== 'systeme' && ['section', 'composant', 'modele'].includes(x.bibliotheque));
-  const infos = {section: 'Sections', modele: 'Modèles de pages', media: 'Images et médias', animation: 'Animations', composant: 'Boutons et éléments', palette: 'Palettes', typographie: 'Typographies', style: 'Styles d’éléments', perso: 'Composants personnalisés'};
-  const onglets = ['palette', 'typographie', 'style'].includes(s.biblio) ? `<div class="trlab-tabs">${['palette', 'typographie', 'style'].map(b => `<button type="button" class="tr-admin-btn ${s.biblio === b ? 'tr-admin-btn-dark' : 'tr-admin-btn-light'}" onclick="trLab.ress.biblio='${b}';trLab.ress.page=1;trLabRecharger()">${infos[b]}</button>`).join('')}</div>` : '';
-  const pages = Math.max(1, Math.ceil((l.total || 0) / 48));
-  const apercu = x => {
-    const c = x.contenu || {};
-    if (x.bibliotheque === 'media') { const u = c.url || x.apercu; return /\.(mp4|webm)(\?|$)/i.test(u || '') ? `<div class="trlab-ress-img" style="background:#111;color:#fff;display:flex;align-items:center;justify-content:center"><i class="fa-solid fa-film"></i></div>` : `<img class="trlab-ress-img" src="${trLabE(u)}" alt="" loading="lazy">`; }
-    if (x.bibliotheque === 'palette' && c.tokens) return `<div class="trlab-ress-img" style="display:flex">${['primary', 'secondary', 'dark', 'lightBg', 'cardBg'].map(k => `<span style="flex:1;background:${trLabE(c.tokens[k] || '#eee')}"></span>`).join('')}</div>`;
-    if (x.bibliotheque === 'typographie' && c.tokens) return `<div class="trlab-ress-img" style="display:flex;flex-direction:column;justify-content:center;padding:10px;background:#faf8f4"><div style="font:700 20px '${trLabE(c.tokens.fontHeading || '')}',serif">${trLabE(c.tokens.fontHeading || '')}</div><div style="font:13px '${trLabE(c.tokens.fontBody || '')}',sans-serif;color:#555">${trLabE(c.tokens.fontBody || '')} — texte courant</div></div>`;
-    if (x.apercu) return `<img class="trlab-ress-img" src="${trLabE(x.apercu)}" alt="" loading="lazy">`;
-    return `<div class="trlab-ress-img trlab-ress-rendu" data-ress="${trLabE(x.id)}"></div>`;
-  };
-  trLab.cache.ressources = lignes;
-  const cartes = lignes.map(x => `<article class="trlab-ress">${apercu(x)}<div class="corps"><strong>${x.favori ? '<span title="Favori" style="color:#c9962f">★</span> ' : ''}${trLabE(x.nom)}</strong>
-      <small>${trLabE(infos[x.bibliotheque] || x.bibliotheque)}${x.categorie ? ' · ' + trLabE(x.categorie) : ''} · ${x.origine === 'systeme' ? 'TerangaResto' : x.origine === 'ia' ? 'IA' : x.origine === 'import' ? 'Importé' : 'Personnalisé'} · v${x.version}</small>
-      ${x.description ? `<p>${trLabE(x.description.slice(0, 140))}</p>` : ''}</div>
-      <div class="outils">${s.archives ? `<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabRessAction('${x.id}','desarchiver')">Désarchiver</button>${x.origine !== 'systeme' ? `<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabRessSupprimer('${x.id}')">Supprimer…</button>` : ''}`
-        : `<button type="button" class="trlab-icone" title="${x.favori ? 'Retirer des favoris' : 'Ajouter aux favoris'}" aria-label="Favori" onclick="trLabRessAction('${x.id}','${x.favori ? 'defavori' : 'favori'}')">${x.favori ? '★' : '☆'}</button>
-          <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabRessDetail('${x.id}')">Aperçu</button>
-          ${['section', 'modele', 'composant'].includes(x.bibliotheque) ? `<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabRessVersStudio('${x.id}')">Insérer dans le Studio</button>` : ''}
-          <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabRessModifier('${x.id}')">${x.origine === 'systeme' ? 'Détails' : 'Modifier'}</button>
-          <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabRessAction('${x.id}','dupliquer')">Dupliquer</button>
-          <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabRessAction('${x.id}','archiver')">Archiver</button>`}</div></article>`).join('');
-  return onglets + trAdminPanel(infos[s.biblio] || 'Bibliothèque', `<div class="trlab-barre">
-      <input class="tr-admin-input" type="search" placeholder="Rechercher (nom, description, étiquette)" value="${trLabE(s.q)}" style="flex:1 1 220px" onkeydown="if(event.key==='Enter'){trLab.ress.q=this.value;trLab.ress.page=1;trLabRecharger()}">
-      <select class="tr-admin-select" aria-label="Catégorie" onchange="trLab.ress.categorie=this.value;trLab.ress.page=1;trLabRecharger()"><option value="">Toutes catégories</option>${(l.categories || []).map(c => `<option ${c === s.categorie ? 'selected' : ''}>${trLabE(c)}</option>`).join('')}</select>
-      <label style="font-size:12.5px;display:inline-flex;gap:5px;align-items:center"><input type="checkbox" ${s.favoris ? 'checked' : ''} onchange="trLab.ress.favoris=this.checked;trLab.ress.page=1;trLabRecharger()"> Favoris</label>
-      <label style="font-size:12.5px;display:inline-flex;gap:5px;align-items:center"><input type="checkbox" ${s.archives ? 'checked' : ''} onchange="trLab.ress.archives=this.checked;trLab.ress.page=1;trLabRecharger()"> Archives</label>
-      ${s.biblio === 'media' ? `<button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trStuImporterMedia(null,()=>trLabRecharger())"><i class="fa-solid fa-upload"></i> Importer</button>` : ['perso', 'section', 'composant', 'modele'].includes(s.biblio) ? `<span class="tr-admin-muted" style="font-size:11.5px">Créez depuis le Studio : sélection → « Enregistrer dans la bibliothèque ».</span>` : `<button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabRessModifier(null)"><i class="fa-solid fa-plus"></i> Nouveau</button>`}</div>
-    ${lignes.length ? `<div class="trlab-ress-grille">${cartes}</div>${pages > 1 ? `<div class="trlab-barre" style="justify-content:center;margin-top:10px"><button type="button" class="tr-admin-btn tr-admin-btn-light" ${s.page <= 1 ? 'disabled' : ''} onclick="trLab.ress.page--;trLabRecharger()">Précédent</button><span class="tr-admin-muted">Page ${s.page} / ${pages}</span><button type="button" class="tr-admin-btn tr-admin-btn-light" ${s.page >= pages ? 'disabled' : ''} onclick="trLab.ress.page++;trLabRecharger()">Suivant</button></div>` : ''}`
-      : `<div class="tr-admin-empty">${s.q || s.categorie || s.favoris ? 'Aucun élément ne correspond à ces critères.' : s.archives ? 'Aucun élément archivé.' : 'Cette bibliothèque est vide pour l’instant.'}</div>`}`,
-    'Les éléments fournis par TerangaResto ne se modifient ni ne se suppriment : dupliquez-les pour créer votre version. Suppression possible uniquement après archivage et si aucun thème ne les utilise.');
-}
 async function trLabRessRendus() {
   const el = document.querySelectorAll('.trlab-ress-rendu'); if (!el.length) return;
   await trThemeChargerRendu();
@@ -1087,8 +933,11 @@ async function trLabProduits() {
       ${(l || []).length ? `<div class="tr-admin-table-wrap"><table class="trlab-table"><thead><tr><th>Restaurant</th><th>Identifiant</th><th>Produits</th><th>Catégories</th><th>Site</th><th></th></tr></thead><tbody>${l.map(r => `<tr><td data-l="Restaurant"><strong>${trLabE(r.nom)}</strong></td><td data-l="Identifiant"><code style="font-size:11px">${trLabE(r.slug)}</code></td><td data-l="Produits">${r.produits}</td><td data-l="Catégories">${r.categories}</td><td data-l="Site">${r.publie ? trLabChip('Publié', 'good') : trLabChip('Non publié', '')}</td><td data-l=""><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLab.produits.resto='${r.id}';trLab.produits.slug='${trLabE(r.slug)}';trLabRecharger()">Voir les produits</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="tr-admin-empty">Aucun restaurant trouvé.</div>'}`);
   }
   const d = await trLabRpc('tr_admin_theme_produits', {p_restaurant: p.resto, p_recherche: p.q || null, p_categorie: p.categorie || null});
+  if (!p.q && !p.categorie) trLab.cache.produitsReels = d; else if (!trLab.cache.produitsReels || (trLab.cache.produitsReels.restaurant || {}).id !== p.resto) trLab.cache.produitsReels = await trLabRpc('tr_admin_theme_produits', {p_restaurant: p.resto});
   const cats = d.categories || [], prods = d.produits || [], libCat = k => (cats.find(c => c.cle === k) || {}).libelle || k;
-  return trAdminPanel(`Produits — ${trLabE((d.restaurant || {}).nom || '')}`, `<div class="trlab-barre"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLab.produits.resto=null;trLabRecharger()">Changer de restaurant</button>
+  const styles = trAdminPanel('Styles de présentation (rendu réel)', `<div class="trv3-produits-styles">${TR_V3_STYLES_PRODUITS.map(([k, l]) => `<button type="button" class="${trV3.produitsStyle === k ? 'actif' : ''}" onclick="trV3.produitsStyle='${k}';document.querySelectorAll('.trv3-produits-styles button').forEach(b=>b.classList.toggle('actif',b===this));trV3ApercuProduits()">${l}</button>`).join('')}</div>
+    <div id="trV3ProdRendu" style="width:100%;min-height:200px;border:1px solid #eee;border-radius:12px;overflow:hidden;background:#fff"></div>`, 'Même moteur que les sites publiés, alimenté par les produits réels de ce restaurant (lecture seule). Dans un thème, l’élément « Grille de produits » affiche toujours les produits du restaurant qui l’utilise.');
+  return styles + trAdminPanel(`Produits — ${trLabE((d.restaurant || {}).nom || '')}`, `<div class="trlab-barre"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLab.produits.resto=null;trLabRecharger()">Changer de restaurant</button>
       <input class="tr-admin-input" type="search" placeholder="Rechercher un produit" value="${trLabE(p.q)}" style="flex:1" onkeydown="if(event.key==='Enter'){trLab.produits.q=this.value;trLabRecharger()}">
       <select class="tr-admin-select" onchange="trLab.produits.categorie=this.value;trLabRecharger()"><option value="">Toutes catégories (${cats.length})</option>${cats.map(c => `<option value="${trLabE(c.cle)}" ${c.cle === p.categorie ? 'selected' : ''}>${trLabE(c.libelle)} (${c.produits})</option>`).join('')}</select>
       <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLab.apercu.source='restaurant';trLab.apercu.slug='${trLabE(p.slug || '')}';trAdminSetNotice('Le Studio affichera désormais les produits réels de ce restaurant.',false)">Utiliser comme données d’aperçu</button></div>
@@ -1100,7 +949,8 @@ async function trLabProduits() {
 
 /* --- Aperçu commercial (présentation de la fiche boutique) --- */
 function trLabPresentation(f) {
-  const p = trLab.pres && trLab.pres.theme === f.id ? trLab.pres : (trLab.pres = {theme: f.id, appareil: 'ordinateur', valeurs: JSON.parse(JSON.stringify(f.presentation || {})), modifie: false});
+  const p = trLab.pres && trLab.pres.theme === f.id && trLab.pres.valeurs ? trLab.pres : (trLab.pres = {theme: f.id, appareil: 'ordinateur', valeurs: JSON.parse(JSON.stringify(f.presentation || {})), modifie: false});
+  p.fiche = f;
   const ap = p.appareil, v = p.valeurs[ap] = p.valeurs[ap] || {};
   const herite = ap === 'telephone' ? (p.valeurs.ordinateur || {}) : {};
   const ch = (cle, lib, type, opts) => {
@@ -1138,8 +988,8 @@ function trLabPresApres() {
 }
 function trLabPresModifie() { trLab.pres.modifie = true; const e = document.getElementById('trLabPresEtat'); if (e) e.textContent = 'Non enregistrée.'; trLabPresDessiner(); }
 function trLabPresDessiner() {
-  const z = document.getElementById('trLabPresApercu'); if (!z || !trLab.studio.fiche) return;
-  const f = Object.assign({}, trLab.studio.fiche, {presentation: trLab.pres.valeurs}), c = f.commerce || {};
+  const z = document.getElementById('trLabPresApercu'); if (!z || !trLab.pres.fiche) return;
+  const f = Object.assign({}, trLab.pres.fiche, {presentation: trLab.pres.valeurs}), c = f.commerce || {};
   const prix = c.type_acces === 'gratuit' ? 'Gratuit' : c.type_acces === 'abonnement' ? 'Inclus dans la formule' : trLabPrix(c.prix_effectif);
   z.innerHTML = `<div style="width:${trLab.pres.appareil === 'telephone' ? 360 : 760}px;max-width:100%">${trThemeCarteApercu(f, trLab.pres.appareil, {prix})}</div>`;
 }
@@ -1150,7 +1000,7 @@ function trLabPresImages(i, x) {
   trLab.pres.modifie = true; trLabRecharger();
 }
 async function trLabPresEnregistrer() {
-  try { const f = await trLabAction('tr_admin_theme_presentation', {p_theme: trLab.studio.themeId, p_presentation: trLab.pres.valeurs}, 'Présentation enregistrée et journalisée.'); trLab.studio.fiche.presentation = f.presentation; trLab.pres.modifie = false; const e = document.getElementById('trLabPresEtat'); if (e) e.textContent = 'À jour.'; } catch (e) {}
+  try { const f = await trLabAction('tr_admin_theme_presentation', {p_theme: trLab.pres.theme, p_presentation: trLab.pres.valeurs}, 'Présentation enregistrée et journalisée.'); trLab.pres.fiche.presentation = f.presentation; trLab.pres.modifie = false; const e = document.getElementById('trLabPresEtat'); if (e) e.textContent = 'À jour.'; } catch (e) {}
 }
 
 /* --- Classement : affichage de la boutique (réglages réellement appliqués à la boutique des gestionnaires) --- */

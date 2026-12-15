@@ -2,8 +2,10 @@
 const { chromium } = require('playwright'); const fs=require('fs'), path=require('path');
 const { PNG } = (()=>{try{return require('pngjs')}catch(e){return {}}})();
 const REPO='/home/claude/treganga-restoo', FA=path.join(__dirname,'fa');
-const noms=(fs.readFileSync(REPO+'/assets/css/icones.css','utf8').match(/\.fa-([a-z0-9-]+):before/g)||[]).map(s=>s.slice(4,-7));
-const page=(css)=>`<!doctype html><html><head>${css}<style>body{margin:0;background:#fff}i{display:inline-block;width:72px;height:72px;font-size:56px;line-height:72px;text-align:center;color:#111}</style></head><body>${noms.map(n=>`<i class="fa-solid fa-${n}" id="${n}"></i>`).join('')}<p id="ok"></p></body></html>`;
+const CSSI=fs.readFileSync(REPO+'/assets/css/icones.css','utf8');
+const noms=[...new Set((CSSI.match(/(^|,)\.fa-([a-z0-9-]+):before/gm)||[]).map(s=>s.replace(/^,/,'').slice(4,-7)))];
+const MARQUES=new Set((CSSI.match(/\.fa-brands\.fa-([a-z0-9-]+):before/g)||[]).map(s=>s.slice(14,-7)));
+const page=(css)=>`<!doctype html><html><head>${css}<style>body{margin:0;background:#fff}i{display:inline-block;width:72px;height:72px;font-size:56px;line-height:72px;text-align:center;color:#111}</style></head><body>${noms.map(n=>`<i class="${MARQUES.has(n)?'fa-brands':'fa-solid'} fa-${n}" id="${n}"></i>`).join('')}<p id="ok"></p></body></html>`;
 (async()=>{
   const b=await chromium.launch(); const ctx=await b.newContext({viewport:{width:72*noms.length,height:80}});
   await ctx.route('**/*', r=>{ const u=new URL(r.request().url());

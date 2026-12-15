@@ -5,9 +5,9 @@
    Rien n'est jamais publié depuis l'éditeur : la publication reste une action séparée et journalisée. */
 'use strict';
 
-const trStu = {sel: null, appareil: 'd', panneau: 'elements', reglages: 'contenu', hist: [], futur: [], editionEnCours: null,
+const trStu = {biblioInit: true, sel: null, appareil: 'd', panneau: 'ajouter', ajout: {onglet: 'modeles', categorie: 'Accueil et Hero', comparer: []}, page: '', reglages: 'contenu', hist: [], futur: [], editionEnCours: null,
   minuterieAuto: null, minuterieEnvoi: null, derniereAuto: null, autoBloquee: false, canevasPret: false, recherche: '',
-  biblio: {type: 'section', q: '', lignes: null, charge: false}, ia: {type: 'section', demande: '', resultat: null, enCours: false, restant: null}};
+  biblio: {type: 'perso', q: '', lignes: null, charge: false, trousse: false}, ia: {type: 'section', demande: '', resultat: null, enCours: false, restant: null}};
 const TR_STU_LARGEURS = {d: 1280, t: 820, m: 390};
 const TR_STU_ICONES = ['fa-solid fa-utensils', 'fa-solid fa-pizza-slice', 'fa-solid fa-burger', 'fa-solid fa-bowl-food', 'fa-solid fa-mug-hot', 'fa-solid fa-ice-cream', 'fa-solid fa-fish',
   'fa-solid fa-drumstick-bite', 'fa-solid fa-leaf', 'fa-solid fa-pepper-hot', 'fa-solid fa-star', 'fa-solid fa-heart', 'fa-solid fa-check', 'fa-solid fa-clock', 'fa-solid fa-truck-fast',
@@ -36,7 +36,14 @@ const TR_STU_STYLES = [
 /* ------------------------------------------------------------------ utilitaires */
 const trStuE = v => trLabE(v);
 const trStuDef = () => trLab.studio.def;
-const trStuSections = () => trStuDef().page.sections;
+// Pages du thème (def.pages) ; l'ancien format def.page est converti en une page « Accueil ».
+function trStuNormaliser(d) {
+  if (!Array.isArray(d.pages) || !d.pages.length) { d.pages = [{id: 'accueil', nom: 'Accueil', chemin: '', sections: (d.page && Array.isArray(d.page.sections)) ? d.page.sections : []}]; }
+  delete d.page; d.schema = 2; return d;
+}
+const trStuPages = () => trStuDef().pages;
+function trStuPageCourante() { const l = trStuPages(); return l.find(p => (p.chemin || '') === trStu.page) || l[0]; }
+const trStuSections = () => trStuPageCourante().sections;
 function trStuTrouver(id, liste, parent) {
   for (const [i, n] of (liste || trStuSections()).entries()) {
     if (n.id === id) return {noeud: n, liste: liste || trStuSections(), index: i, parent: parent || null};
@@ -60,16 +67,25 @@ function trStuEnveloppe(n) { // tout élément placé à la racine est envelopp�
 
 /* ------------------------------------------------------------------ historique et modifications */
 function trStuInstantane() { return JSON.stringify(trStuDef()); }
-function trStuMemoriser(avant) {
+function trStuMemoriser(avant, libelle) {
   trStu.hist.push(avant || trStuInstantane()); if (trStu.hist.length > 120) trStu.hist.shift(); trStu.futur = [];
+  (trStu.journal = trStu.journal || []).push({libelle: libelle || 'Modification', heure: new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit', second: '2-digit'}), index: trStu.hist.length - 1});
+  if (trStu.journal.length > 120) trStu.journal.shift();
 }
 function trStuModifier(fn, options) {
-  const o = options || {};
+  const o = typeof options === 'string' ? {libelle: options} : (options || {});
   const avant = trStuInstantane();
   const r = fn();
   if (r === false) return;
-  if (!o.sansHistorique) trStuMemoriser(avant);
+  if (!o.sansHistorique) trStuMemoriser(avant, o.libelle);
   trStuApresChangement(o);
+}
+// Revenir à un point précis de l'historique (menu « Historique » de la barre d'outils).
+function trStuRevenirA(k) {
+  const j = (trStu.journal || [])[k]; if (!j || trStu.hist[j.index] == null) return;
+  trStu.futur.push(trStuInstantane());
+  const cible = trStu.hist[j.index]; trStu.hist = trStu.hist.slice(0, j.index); trStu.journal = trStu.journal.slice(0, k);
+  trLab.studio.def = JSON.parse(cible); trStuNormaliser(trLab.studio.def); trStuVerifierSelection(); trStuApresChangement();
 }
 function trStuApresChangement(o) {
   o = o || {};
@@ -81,9 +97,9 @@ function trStuApresChangement(o) {
   trStuMajBarre();
   trStu.ombre = trStuInstantane();
 }
-function trStuAnnuler() { if (!trStu.hist.length) return; trStu.futur.push(trStuInstantane()); trLab.studio.def = JSON.parse(trStu.hist.pop()); trStuVerifierSelection(); trStuApresChangement(); }
-function trStuRetablir() { if (!trStu.futur.length) return; trStu.hist.push(trStuInstantane()); trLab.studio.def = JSON.parse(trStu.futur.pop()); trStuVerifierSelection(); trStuApresChangement(); }
-function trStuVerifierSelection() { if (trStu.sel && !trStuTrouver(trStu.sel)) trStu.sel = null; }
+function trStuAnnuler() { if (!trStu.hist.length) return; trStu.futur.push(trStuInstantane()); trLab.studio.def = trStuNormaliser(JSON.parse(trStu.hist.pop())); if (trStu.journal && trStu.journal.length) trStu.journal.pop(); trStuVerifierSelection(); trStuApresChangement(); }
+function trStuRetablir() { if (!trStu.futur.length) return; trStu.hist.push(trStuInstantane()); trLab.studio.def = trStuNormaliser(JSON.parse(trStu.futur.pop())); trStuVerifierSelection(); trStuApresChangement(); }
+function trStuVerifierSelection() { if (!trStuPages().some(p => (p.chemin || '') === trStu.page)) trStu.page = trStuPages()[0].chemin || ''; if (trStu.sel && !trStuTrouver(trStu.sel)) trStu.sel = null; }
 
 /* ------------------------------------------------------------------ opérations sur l'arbre */
 function trStuInserer(noeud, parentId, index) {
@@ -130,7 +146,7 @@ function trStuIframe() { return document.getElementById('trStuIframe'); }
 function trStuPoster(m) { const f = trStuIframe(); if (f && f.contentWindow) try { f.contentWindow.postMessage(m, location.origin); } catch (e) {} }
 function trStuEnvoyer(immediat) {
   clearTimeout(trStu.minuterieEnvoi);
-  const go = () => { trStuPoster({type: 'tr-theme-definition-directe', theme: {theme_id: trLab.studio.themeId, definition: trStuDef(), css: trLab.studio.css, personnalisation: {}}}); };
+  const go = () => { trStuPoster({type: 'tr-theme-definition-directe', theme: {theme_id: trLab.studio.themeId, definition: trStuDef(), css: trLab.studio.css, personnalisation: {}, page_editee: trStu.page}}); };
   if (immediat) go(); else trStu.minuterieEnvoi = setTimeout(go, 90);
 }
 window.addEventListener('message', ev => {
@@ -176,11 +192,12 @@ document.addEventListener('keydown', ev => {
 async function trStuDeposer(donnees, parentId, index) {
   if (donnees.deplacer) { trStuModifier(() => trStuDeplacerVers(donnees.deplacer, parentId, index)); return; }
   let noeuds = [];
-  if (donnees.type) noeuds = [trStuNouveau(donnees.type)];
+  if (donnees.proposition) { const pp = trStuProposition(donnees.proposition); if (pp) noeuds = [TRB.cloner(pp.noeud)]; }
+  else if (donnees.type) noeuds = [trStuNouveau(donnees.type)];
   else if (donnees.ressource) noeuds = await trStuNoeudsRessource(donnees.ressource);
   else if (donnees.noeud) noeuds = [TRB.cloner(donnees.noeud)];
   noeuds = noeuds.filter(Boolean); if (!noeuds.length) return;
-  trStuModifier(() => { let i = index; noeuds.forEach(n => { trStuInserer(n, parentId, i); if (i != null) i++; }); trStu.sel = noeuds[noeuds.length - 1].id; });
+  trStuModifier(() => { let i = index; noeuds.forEach(n => { trStuInserer(n, parentId, i); if (i != null) i++; }); trStu.sel = noeuds[noeuds.length - 1].id; }, 'Dépôt d’un élément');
 }
 
 /* ------------------------------------------------------------------ sauvegardes */
@@ -267,35 +284,95 @@ function trStuStyles() {
   .trstu-choix button:hover{border-color:#c9962f;box-shadow:0 4px 12px rgba(0,0,0,.06)}
   .trstu-choix strong{display:block;font-size:13px}.trstu-choix small{color:#777;font-size:11.5px}
   .trstu-apercu-ia{border:1px solid #eee;border-radius:10px;max-height:420px;overflow:auto;background:#fff}
-  @media (max-width:1280px){.trstu{grid-template-columns:240px minmax(0,1fr) 280px}}
+  .trstu{grid-template-columns:330px minmax(0,1fr) 300px}
+  .trstu-onglets button{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;padding:9px 2px}.trstu-onglets button i{font-size:14px}
+  .trstu-seg{display:flex;background:#f1f1f3;border-radius:10px;padding:3px;margin-bottom:10px;gap:3px}.trstu-seg button{flex:1;border:0;background:none;border-radius:8px;padding:7px 6px;font:inherit;font-size:12px;font-weight:700;color:#666;cursor:pointer}.trstu-seg button.actif{background:#fff;color:#1f2330;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+  .trstu-cats{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:10px}.trstu-cats button{border:1px solid #e6e6e6;background:#fafafa;border-radius:10px;padding:7px 3px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;font:inherit;position:relative;color:#3a3f52}
+  .trstu-cats button b{position:absolute;top:3px;left:5px;font-size:9px;color:#aaa}.trstu-cats button i{font-size:15px}.trstu-cats button span{font-size:9.5px;line-height:1.15;text-align:center;font-weight:700}.trstu-cats button small{font-size:9px;color:#999}
+  .trstu-cats button.actif{border-color:#c9962f;background:#fff8ea;color:#1f2330;box-shadow:0 0 0 2px rgba(201,150,47,.25)}
+  .trstu-modeles{display:grid;gap:10px}.trstu-modele{border:1px solid #e6e6e6;border-radius:12px;overflow:hidden;background:#fff;cursor:grab;transition:border-color .15s,box-shadow .15s}.trstu-modele:hover{border-color:#c9962f;box-shadow:0 6px 16px rgba(0,0,0,.08)}
+  .trstu-vign{width:100%;height:150px;overflow:hidden;background:#f4f1ec;position:relative;cursor:zoom-in}.trstu-vign-petit{height:58px;cursor:grab;border-radius:6px;margin-bottom:4px}.trstu-vign-grand{height:auto;min-height:300px;cursor:default;border-radius:8px}
+  .trstu-vign-vide{height:100%;display:flex;align-items:center;justify-content:center;color:#bbb;font-size:24px}
+  .trstu-modele-txt{padding:8px 10px 4px}.trstu-modele-txt strong{display:block;font-size:12.5px}.trstu-modele-txt small{display:block;color:#777;font-size:11px;line-height:1.35}
+  .trstu-modele-act{display:flex;justify-content:space-between;align-items:center;padding:4px 10px 10px;font-size:11px;color:#666}.trstu-modele-act label{display:flex;gap:4px;align-items:center;cursor:pointer}
+  .trstu-comparer-barre{display:flex;gap:6px;align-items:center;background:#eef3ff;border-radius:8px;padding:6px 8px;font-size:11.5px;margin-bottom:8px}
+  .trstu-compare{display:grid;gap:12px;max-height:68vh;overflow:auto}
+  .trstu-widget{padding:6px;cursor:grab}.trstu-widget span{font-size:11px;display:flex;align-items:center;gap:5px;justify-content:center}.trstu-widget span i{font-size:11px;color:#c9962f}
+  .trstu-picto{height:58px;border-radius:6px;background:#f4f1ec;display:flex;align-items:center;justify-content:center;font-size:22px;color:#8a7a62;margin-bottom:4px;width:100%}
+  .trstu-ress .trstu-vign{height:110px;border-radius:8px;margin-bottom:6px}
+  .trstu-pages{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:6px}.trstu-pages li{border:1px solid #e6e6e6;border-radius:10px;padding:8px;display:grid;gap:4px}.trstu-pages li.actif{border-color:#3b82f6;background:#f4f8ff}
+  .trstu-pages .nom{border:0;background:none;text-align:left;font:inherit;font-weight:700;font-size:13px;cursor:pointer;display:flex;gap:6px;align-items:center}.trstu-pages .nom small{color:#888;font-weight:500;margin-left:auto}.trstu-pages span{display:flex;gap:4px}
+  .trstu-histo{list-style:none;margin:0;padding:0;max-height:55vh;overflow:auto}.trstu-histo button{width:100%;display:flex;justify-content:space-between;border:0;border-bottom:1px solid #eee;background:none;padding:9px 6px;font:inherit;cursor:pointer;text-align:left}.trstu-histo button:hover{background:#f6f6f8}.trstu-histo small{color:#888}
+  .trstu-page-choix{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.08);border-radius:8px;padding:0 8px;height:32px}.trstu-page-choix select{background:transparent;border:0;color:#fff;font:inherit;font-size:12.5px;font-weight:700;max-width:180px}.trstu-page-choix option{color:#111}
+  body.trstu-immersif #trStuEditeur{position:fixed;inset:0;z-index:7000;background:#eef0f4;padding:10px;overflow:auto}body.trstu-immersif .trstu-col{max-height:calc(100vh - 80px)}
+  @media (max-width:1380px){.trstu{grid-template-columns:290px minmax(0,1fr) 270px}}
+  .trside-edit{display:grid;grid-template-columns:44px 1fr;border:1px solid #1f2430;border-radius:12px;overflow:hidden;background:#141821;height:calc(100vh - 330px);min-height:380px}
+  .trside-edit pre{margin:0;padding:12px 6px;text-align:right;color:#5b6478;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;overflow:hidden;background:#10131a;user-select:none}
+  .trside-edit textarea{border:0;outline:0;resize:none;padding:12px;background:transparent;color:#e6e9ef;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;overflow:auto;tab-size:2}
+  .trside-edit textarea::placeholder{color:#6b7385}
+  .trside-diag{margin-top:8px;font-size:12px;max-height:120px;overflow:auto;border-radius:10px}
+  .trside-diag>div{padding:6px 10px;border-radius:8px;margin-bottom:4px}
+  .trside-diag .ok{background:#ecfdf3;color:#05603a}.trside-diag .e{background:#fef3f2;color:#b42318}.trside-diag .w{background:#fffaeb;color:#93370d}
+  .trside-apercu{border:1px solid #e5e7eb;border-radius:12px;background:repeating-conic-gradient(#f4f5f7 0 25%,#fff 0 50%) 0 0/18px 18px;overflow:hidden;padding:8px;position:relative}
+  #trIdeCadreBoite{transform-origin:0 0;background:#fff;box-shadow:0 4px 18px rgba(0,0,0,.08)}
+  #trIdeCadreBoite iframe{width:100%;height:100%;border:0;display:block;background:#fff}
   @media (max-width:1050px){.trstu{grid-template-columns:1fr}.trstu-col{max-height:none;position:static}}`;
   document.head.appendChild(s);
 }
 
 /* ------------------------------------------------------------------ rendu de l'éditeur */
+async function trStuChargerPropositions() {
+  if (window.TR_STU_PROPOSITIONS) return window.TR_STU_PROPOSITIONS;
+  const u = (window.__TR_RESSOURCES && window.__TR_RESSOURCES.differes && window.__TR_RESSOURCES.differes['26-studio-propositions']) || '/assets/js/admin/26-studio-propositions.js';
+  await new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = u; sc.onload = ok; sc.onerror = () => ko(new Error('Catalogue des propositions indisponible')); document.head.appendChild(sc); });
+  return window.TR_STU_PROPOSITIONS;
+}
 async function trStuEcran() {
   trStuStyles();
-  await trThemeChargerRendu();
+  await Promise.all([trThemeChargerRendu(), trStuChargerPropositions().catch(() => null)]);
   const s = trLab.studio, d = s.def;
-  if (!d.page || !Array.isArray(d.page.sections)) return trStuEcranConversion();
-  d.schema = 2;
+  if (!d.pages && !(d.page && Array.isArray(d.page.sections))) return trStuEcranConversion();
+  trStuNormaliser(d); trStuVerifierSelection();
+  const pg = trStuPageCourante();
+  const ico = (ic, titre, action, extra) => `<button type="button" class="trstu-ico" title="${titre}" aria-label="${titre}" onclick="${action}" ${extra || ''}><i class="fa-solid ${ic}"></i></button>`;
   return `<div id="trStuEditeur">
     <div class="trstu-barre" role="toolbar" aria-label="Outils du Studio">
-      <button type="button" class="trstu-ico" id="trStuAnnuler" title="Annuler (Ctrl+Z)" aria-label="Annuler" onclick="trStuAnnuler()">↶</button>
-      <button type="button" class="trstu-ico" id="trStuRetablir" title="Rétablir (Ctrl+Y)" aria-label="Rétablir" onclick="trStuRetablir()">↷</button>
+      <label class="trstu-page-choix" title="Page modifiée"><i class="fa-solid fa-file-lines"></i><select aria-label="Page" onchange="trStuAllerPage(this.value)">${trStuPages().map(p => `<option value="${trStuE(p.chemin || '')}" ${p === pg ? 'selected' : ''}>${trStuE(p.nom || 'Page')}${p.chemin ? ' (#/' + trStuE(p.chemin) + ')' : ' (accueil)'}</option>`).join('')}</select></label>
+      ${ico('fa-plus', 'Nouvelle page', 'trStuNouvellePage()')}
+      <span class="sep"></span>
+      <button type="button" class="trstu-ico" id="trStuAnnuler" title="Annuler (Ctrl+Z)" aria-label="Annuler" onclick="trStuAnnuler()"><i class="fa-solid fa-rotate-left"></i></button>
+      <button type="button" class="trstu-ico" id="trStuRetablir" title="Rétablir (Ctrl+Y)" aria-label="Rétablir" onclick="trStuRetablir()"><i class="fa-solid fa-rotate-right"></i></button>
+      ${ico('fa-clock-rotate-left', 'Historique des actions', 'trStuHistorique(this)')}
       <span class="sep"></span>
       ${Object.entries({d: ['fa-desktop', 'Ordinateur'], t: ['fa-tablet-screen-button', 'Tablette'], m: ['fa-mobile-screen-button', 'Téléphone']}).map(([k, [ic, l]]) => `<button type="button" class="trstu-ico ${trStu.appareil === k ? 'actif' : ''}" title="${l}" aria-label="Aperçu ${l}" aria-pressed="${trStu.appareil === k}" onclick="trStuAppareil('${k}')"><i class="fa-solid ${ic}"></i></button>`).join('')}
       <span class="sep"></span>
       <button type="button" class="trstu-ico" title="Ajouter une section à la fin" onclick="trStuAjouterSection(trStuSections().length)"><i class="fa-solid fa-plus"></i> Section</button>
-      <button type="button" class="trstu-ico" title="Recharger l’aperçu" aria-label="Recharger l’aperçu" onclick="trStuRechargerCanevas()"><i class="fa-solid fa-rotate"></i></button>
+      <button type="button" class="trstu-ico" title="Prévisualiser le site" onclick="trStuApercuComplet()"><i class="fa-solid fa-eye"></i> Aperçu</button>
+      ${ico('fa-expand', 'Plein écran de travail', "document.body.classList.toggle('trstu-immersif');setTimeout(trStuDimensionner,50)")}
+      <button type="button" class="trstu-ico" title="Informations, étiquettes et commerce du thème" onclick="trStuInformations()"><i class="fa-solid fa-circle-info"></i> Thème</button>
+      <button type="button" class="trstu-ico" title="Versions et publication" onclick="trStuVersions()"><i class="fa-solid fa-code-branch"></i> Versions</button>
       <span class="etat" id="trStuEtat" aria-live="polite">${s.modifie ? 'Modifications non enregistrées.' : 'Brouillon à jour.'}</span>
-      <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trStuEnregistrer(false)">Enregistrer</button>
+      <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trStuEnregistrer(false)"><i class="fa-solid fa-floppy-disk"></i> Enregistrer</button>
     </div>
     <div class="trstu">
-      <aside class="trstu-col" aria-label="Éléments et bibliothèque"><div class="trstu-onglets" role="tablist">${[['elements', 'Éléments'], ['bibliotheque', 'Bibliothèque'], ['calques', 'Calques'], ['global', 'Styles'], ['ia', 'IA']].map(([k, l]) => `<button type="button" role="tab" class="${trStu.panneau === k ? 'actif' : ''}" aria-selected="${trStu.panneau === k}" onclick="trStuPanneau('${k}')">${l}</button>`).join('')}</div><div class="trstu-corps" id="trStuGauche"></div></aside>
-      <section class="trstu-canevas" id="trStuZone" aria-label="Canevas"></section>
+      <aside class="trstu-col" aria-label="Ajouter, composants, calques, pages et styles"><div class="trstu-onglets" role="tablist">${[['ajouter', 'Ajouter', 'fa-plus'], ['composants', 'Bibliothèque', 'fa-book-open'], ['calques', 'Calques', 'fa-layer-group'], ['pages', 'Pages', 'fa-file-lines'], ['global', 'Styles', 'fa-palette'], ['ia', 'IA', 'fa-wand-magic-sparkles']].map(([k, l, ic]) => `<button type="button" role="tab" data-onglet="${k}" class="${trStu.panneau === k ? 'actif' : ''}" aria-selected="${trStu.panneau === k}" onclick="trStuPanneau('${k}')" title="${l}"><i class="fa-solid ${ic}"></i><span>${l}</span></button>`).join('')}</div><div class="trstu-corps" id="trStuGauche"></div></aside>
+      <section class="trstu-canevas" id="trStuZone" aria-label="Zone de création"></section>
       <aside class="trstu-col" aria-label="Réglages de l’élément sélectionné"><div id="trStuDroite"></div></aside>
     </div></div>`;
+}
+function trStuAllerPage(ch) { trStu.page = ch || ''; trStu.sel = null; trStuMajGauche(); trStuMajReglages(); trStuEnvoyer(true); }
+function trStuNouvellePage() {
+  const nom = prompt('Nom de la nouvelle page (ex. La carte, À propos, Contact) :'); if (!nom || !nom.trim()) return;
+  let ch = nom.trim().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'page';
+  while (trStuPages().some(p => p.chemin === ch)) ch = (ch + '-2').slice(0, 40);
+  trStuModifier(() => { trStuPages().push({id: TRB.nouvelId('pg'), nom: nom.trim().slice(0, 60), chemin: ch, sections: []}); trStu.page = ch; trStu.sel = null; }, 'Nouvelle page « ' + nom.trim() + ' »');
+  void trLabRecharger();
+}
+function trStuHistorique(btn) {
+  const j = (trStu.journal || []).map((x, k) => [x, k]).reverse();
+  trLabModale(`<h3 style="margin:0 0 8px">Historique des actions</h3><p class="tr-admin-muted" style="font-size:12px;margin:0 0 10px">Cliquez sur une action pour revenir à l’état d’avant cette action (vous pourrez rétablir ensuite).</p>
+    ${j.length ? `<ol class="trstu-histo">${j.map(([x, k]) => `<li><button type="button" onclick="trLabFermerModale();trStuRevenirA(${k})"><span>${trStuE(x.libelle)}</span><small>${trStuE(x.heure)}</small></button></li>`).join('')}</ol>` : '<div class="trstu-vide">Aucune action pour l’instant dans cette session.</div>'}
+    <div class="trlab-barre" style="justify-content:flex-end;margin-top:10px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Fermer</button></div>`);
 }
 function trStuApresRendu() {
   if (!document.getElementById('trStuEditeur')) return;
@@ -307,13 +384,13 @@ function trStuMajBarre() {
   const a = document.getElementById('trStuAnnuler'), r = document.getElementById('trStuRetablir');
   if (a) a.disabled = !trStu.hist.length; if (r) r.disabled = !trStu.futur.length;
 }
-function trStuPanneau(k) { trStu.panneau = k; document.querySelectorAll('#trStuEditeur .trstu-onglets')[0].querySelectorAll('button').forEach((b, i) => { const on = ['elements', 'bibliotheque', 'calques', 'global', 'ia'][i] === k; b.classList.toggle('actif', on); b.setAttribute('aria-selected', on); }); trStuMajGauche(); }
+function trStuPanneau(k) { trStu.panneau = k; document.querySelectorAll('#trStuEditeur .trstu-onglets')[0].querySelectorAll('button').forEach(b => { const on = b.dataset.onglet === k; b.classList.toggle('actif', on); b.setAttribute('aria-selected', on); }); trStuMajGauche(); }
 function trStuMajGauche() {
   const el = document.getElementById('trStuGauche'); if (!el) return;
-  el.innerHTML = ({elements: trStuPanneauElements, bibliotheque: trStuPanneauBiblio, calques: trStuPanneauCalques, global: trStuPanneauGlobal, ia: trStuPanneauIa}[trStu.panneau] || trStuPanneauElements)();
-  if (trStu.panneau === 'elements' || trStu.panneau === 'bibliotheque') trStuActiverGlisserPalette(el);
+  el.innerHTML = ({ajouter: trStuPanneauAjouter, composants: trStuPanneauBiblio, calques: trStuPanneauCalques, pages: trStuPanneauPages, global: trStuPanneauGlobal, ia: trStuPanneauIa}[trStu.panneau] || trStuPanneauAjouter)();
+  if (trStu.panneau === 'ajouter' || trStu.panneau === 'composants') { trStuActiverGlisserPalette(el); trStuMiniatures(el); }
   if (trStu.panneau === 'calques') trStuActiverGlisserCalques(el);
-  if (trStu.panneau === 'bibliotheque' && !trStu.biblio.charge) void trStuChargerBiblio();
+  if (trStu.panneau === 'composants' && (!trStu.biblio.charge || (trStu.biblio.lignes == null && !trStu.biblio.enCours))) void trStuChargerBiblio();
 }
 function trStuMajCalques() { if (trStu.panneau === 'calques') trStuMajGauche(); }
 
@@ -339,11 +416,12 @@ window.addEventListener('resize', () => { if (document.getElementById('trStuCadr
 /* --- panneau Éléments */
 function trStuPanneauElements() {
   const q = trStu.recherche.toLowerCase(), groupes = {};
+  const ordre = ['Structure', 'Base', 'Éléments interactifs', 'En-tête et navigation', 'Menu et produits', 'Commande', 'Restaurant', 'Pied de page', 'Avancé', 'Sections TerangaResto'];
   Object.values(TRB.widgets).forEach(w => { if (q && !(w.libelle + ' ' + w.groupe).toLowerCase().includes(q)) return; (groupes[w.groupe] = groupes[w.groupe] || []).push(w); });
-  const ordre = ['Structure', 'Base', 'En-tête et navigation', 'Menu et produits', 'Commande', 'Restaurant', 'Pied de page', 'Avancé', 'Sections TerangaResto'];
-  return `<input type="search" class="tr-admin-input" placeholder="Rechercher un élément" aria-label="Rechercher un élément" value="${trStuE(trStu.recherche)}" oninput="trStu.recherche=this.value;clearTimeout(window.__trStuR);window.__trStuR=setTimeout(()=>{trStuMajGauche();document.querySelector('#trStuGauche input[type=search]')?.focus()},250)" style="width:100%;box-sizing:border-box">
-    ${ordre.filter(g => groupes[g]).map(g => `<div class="trstu-groupe-titre">${trStuE(g)}</div><div class="trstu-widgets">${groupes[g].map(w => `<div class="trstu-widget" draggable="true" tabindex="0" role="button" data-trb-glisser='${trStuE(JSON.stringify({type: w.type}))}' title="Glisser dans la page ou cliquer pour ajouter" onclick="trStuAjouterElement('${w.type}')" onkeydown="if(event.key==='Enter')trStuAjouterElement('${w.type}')"><i class="fa-solid ${trStuE(w.icone)}"></i>${trStuE(w.libelle)}</div>`).join('')}</div>`).join('') || '<div class="trstu-vide">Aucun élément ne correspond.</div>'}
-    <p class="tr-admin-muted" style="font-size:10.5px;margin-top:12px">Les éléments « Menu et produits » affichent les produits réels du restaurant qui utilise le thème (aucun produit n’est copié). Les « Sections TerangaResto » reprennent les sections existantes avec tout leur fonctionnement (panier, commande, avis réels).</p>`;
+  return `<input type="search" class="tr-admin-input" placeholder="Rechercher un élément" aria-label="Rechercher un élément" value="${trStuE(trStu.recherche)}" oninput="trStu.recherche=this.value;clearTimeout(window.__trStuR);window.__trStuR=setTimeout(()=>{trStuMajGauche();const i=document.querySelector('#trStuGauche input[type=search]');if(i){i.focus()}},250)" style="width:100%;box-sizing:border-box">
+    ${ordre.filter(g => groupes[g]).map(g => `<div class="trstu-groupe-titre">${trStuE(g)}</div><div class="trstu-widgets">${groupes[g].map(w => `<div class="trstu-widget" draggable="true" tabindex="0" role="button" data-trb-glisser='${trStuE(JSON.stringify({type: w.type}))}' title="Glisser dans la page ou cliquer pour ajouter" onclick="trStuAjouterElement('${w.type}')" onkeydown="if(event.key==='Enter')trStuAjouterElement('${w.type}')">
+      ${w.natif ? `<div class="trstu-picto"><i class="fa-solid ${trStuE(w.icone)}"></i></div>` : `<div class="trstu-vign trstu-vign-petit" data-mini="type:${trStuE(w.type)}" data-mini-largeur="900"></div>`}<span><i class="fa-solid ${trStuE(w.icone)}"></i> ${trStuE(w.libelle)}</span></div>`).join('')}</div>`).join('') || '<div class="trstu-vide">Aucun élément ne correspond.</div>'}
+    <p class="tr-admin-muted" style="font-size:10.5px;margin-top:12px">Chaque vignette est un vrai rendu de l’élément. « Menu et produits » affiche les produits réels du restaurant qui utilise le thème (démonstration ici). Les « Sections TerangaResto » reprennent les sections d’origine (panier, commande, avis réels).</p>`;
 }
 function trStuActiverGlisserPalette(el) {
   el.querySelectorAll('[data-trb-glisser]').forEach(x => x.addEventListener('dragstart', ev => {
@@ -372,9 +450,35 @@ async function trStuAjouterSection(index) {
   trLabModale(`<h3 style="margin:0 0 4px">Ajouter une section ici</h3><p class="tr-admin-muted" style="margin:0 0 12px;font-size:12px">La section sera insérée exactement à cet endroit (position ${index + 1}).</p>
     <div class="trstu-groupe-titre">Section vierge</div><div class="trstu-choix">${vierges.map(([n, t, a]) => carte(t, a, `trStuInsererVierge(${n})`)).join('')}${carte('Section de code', 'HTML, CSS et JavaScript isolé', 'trStuInsererCode()')}</div>
     ${[['section', 'Sections de la bibliothèque'], ['modele', 'Modèles de pages (ajoute toutes leurs sections)'], ['composant', 'Composants personnalisés']].map(([b, t]) => parBiblio(b).length ? `<div class="trstu-groupe-titre">${t}</div><div class="trstu-choix">${parBiblio(b).map(x => carte(x.nom, (x.categorie ? x.categorie + ' · ' : '') + (x.origine === 'systeme' ? 'TerangaResto' : x.origine === 'ia' ? 'Créée avec l’IA' : 'Personnalisée'), `trStuInsererRessource('${x.id}')`)).join('')}</div>` : '').join('')}
+    <div class="trstu-groupe-titre">Modèles de la bibliothèque visuelle</div>
+    <div class="trlab-barre" style="margin:0 0 6px"><select class="tr-admin-select" aria-label="Catégorie de modèles" onchange="trStuPlusModeles(this.value)">${((window.TR_STU_PROPOSITIONS || {}).categories || []).map(c => `<option>${trStuE(c)}</option>`).join('')}</select></div>
+    <div id="trStuPlusModeles" class="trstu-modeles" style="max-height:340px;overflow:auto"></div>
+    ${trStuDejaCrees().length ? `<div class="trstu-groupe-titre">Déjà créé dans ce thème (copie)</div><div class="trstu-choix">${trStuDejaCrees().map(x => carte(x.nom, x.page, `trStuInsererCopie('${x.id}')`)).join('')}</div>` : ''}
     <div class="trstu-groupe-titre">Sections TerangaResto (fonctionnement d’origine)</div><div class="trstu-choix">${Object.values(TRB.widgets).filter(w => w.natif).map(w => carte(w.libelle, 'Section existante du site', `trStuInsererType('${w.type}')`)).join('')}</div>
     <div class="trlab-barre" style="justify-content:flex-end;margin-top:12px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Annuler</button></div>`);
   document.querySelector('#trLabModale > div').classList.add('trstu-modale-large');
+  if (window.TR_STU_PROPOSITIONS) trStuPlusModeles(TR_STU_PROPOSITIONS.categories[0]);
+}
+function trStuPlusModeles(cat) {
+  const z = document.getElementById('trStuPlusModeles'); if (!z || !window.TR_STU_PROPOSITIONS) return;
+  z.innerHTML = TR_STU_PROPOSITIONS.propositions.filter(p => p.categorie === cat).map(p => `<div class="trstu-modele"><div class="trstu-vign" data-mini="prop:${trStuE(p.id)}"></div><div class="trstu-modele-act"><strong style="font-size:12px">${trStuE(p.nom)}</strong><button type="button" class="trstu-mini" onclick="trStuInsererPropositionIci('${trStuE(p.id)}')"><i class="fa-solid fa-plus"></i> Insérer ici</button></div></div>`).join('');
+  trStuMiniatures(z);
+}
+function trStuInsererPropositionIci(id) {
+  const p = trStuProposition(id); if (!p) return;
+  const n = trStuEnveloppe(TRB.cloner(p.noeud)); TRB.parcourir([n], x => { x.id = TRB.nouvelId(x.type.slice(0, 2)); });
+  trLabFermerModale(); trStuModifier(() => { trStuSections().splice(trStu.indexAjout, 0, n); trStu.sel = n.id; }, 'Modèle « ' + p.nom + ' »');
+}
+function trStuDejaCrees() {
+  const l = []; trStuPages().forEach(pg => (pg.sections || []).forEach(sec => l.push({id: sec.id, nom: (sec.props && sec.props.nom) || ((sec.children || [])[0] && (TRB.widgets[sec.children[0].type] || {}).libelle) || 'Section', page: 'Page « ' + pg.nom + ' »'})));
+  return l.slice(0, 40);
+}
+function trStuInsererCopie(id) {
+  const r = trStuTrouver(id); let src = r && r.noeud;
+  if (!src) trStuPages().forEach(pg => TRB.parcourir(pg.sections, x => { if (x.id === id) src = x; }));
+  if (!src) return;
+  const n = TRB.cloner(src); TRB.parcourir([n], x => { x.id = TRB.nouvelId(x.type.slice(0, 2)); });
+  trLabFermerModale(); trStuModifier(() => { trStuSections().splice(trStu.indexAjout, 0, n); trStu.sel = n.id; }, 'Copie d’une section');
 }
 function trStuInsererVierge(n) {
   const s = TRB.nouveauNoeud('section');
@@ -408,14 +512,24 @@ function trStuAppliquerJetons(tokens, nom) {
 
 /* --- panneau Bibliothèque (dans le Studio) */
 async function trStuChargerBiblio() {
-  trStu.biblio.charge = true;
-  try { const l = await trLabRpc('tr_admin_theme_ressources', {p_bibliotheque: trStu.biblio.type || null, p_recherche: trStu.biblio.q || null, p_taille: 120}); trStu.biblio.lignes = l.lignes || []; }
+  trStu.biblio.charge = true; trStu.biblio.enCours = true;
+  try {
+    const trousse = ((trLab.studio.def || {}).trousse || {}).ressources || [];
+    const ids = trStu.biblio.trousse ? trousse.map(x => x.id) : null;
+    if (ids && !ids.length) { trStu.biblio.lignes = []; } else {
+      const l = trStu.biblio.type === 'perso'
+        ? {lignes: (await Promise.all(['section', 'composant', 'modele'].map(b => trLabRpc('tr_admin_theme_ressources', {p_bibliotheque: b, p_recherche: trStu.biblio.q || null, p_taille: 200, p_studio: true, p_ids: ids})))).flatMap(x => x.lignes || [])}
+        : await trLabRpc('tr_admin_theme_ressources', {p_bibliotheque: trStu.biblio.type === 'tout' ? null : (trStu.biblio.type || null), p_recherche: trStu.biblio.q || null, p_taille: 150, p_studio: true, p_ids: ids});
+      trStu.biblio.lignes = (l.lignes || []).filter(x => trStu.biblio.type !== 'perso' || (x.origine !== 'systeme' && ['section', 'composant', 'modele'].includes(x.bibliotheque)));
+    }
+  }
   catch (e) { trStu.biblio.lignes = []; trStu.biblio.erreur = e.code === 'MIGRATION_ABSENTE' ? 'Bibliothèque non installée sur le serveur.' : e.message; }
-  if (trStu.panneau === 'bibliotheque') trStuMajGauche();
+  trStu.biblio.enCours = false;
+  if (trStu.panneau === 'composants') trStuMajGauche();
 }
 function trStuPanneauBiblio() {
   const b = trStu.biblio;
-  const types = [['section', 'Sections'], ['modele', 'Modèles'], ['composant', 'Composants'], ['animation', 'Animations'], ['palette', 'Palettes'], ['typographie', 'Typographies'], ['style', 'Styles'], ['media', 'Médias']];
+  const types = [['section', 'Sections'], ['modele', 'Pages complètes'], ['composant', 'Composants'], ['perso', 'Mes créations'], ['animation', 'Animations'], ['palette', 'Palettes'], ['typographie', 'Typographies'], ['style', 'Styles'], ['media', 'Médias'], ['tout', 'Tout']];
   const lignes = b.lignes;
   const action = x => ['palette', 'typographie'].includes(x.bibliotheque) ? `<button type="button" class="trstu-mini" onclick="trStuAppliquerRessource('${x.id}')">Appliquer</button>`
     : x.bibliotheque === 'animation' ? `<button type="button" class="trstu-mini" ${trStu.sel ? '' : 'disabled title="Sélectionnez d’abord un élément"'} onclick="trStuAppliquerRessource('${x.id}')">Appliquer à la sélection</button>`
@@ -425,13 +539,16 @@ function trStuPanneauBiblio() {
   const vignette = x => x.bibliotheque === 'palette' && x.contenu && x.contenu.tokens ? `<div style="display:flex;gap:2px;margin:4px 0">${['primary', 'secondary', 'dark', 'lightBg', 'cardBg'].map(k => x.contenu.tokens[k] ? `<span style="flex:1;height:14px;border-radius:3px;background:${trStuE(x.contenu.tokens[k])}"></span>` : '').join('')}</div>`
     : x.bibliotheque === 'typographie' && x.contenu && x.contenu.tokens ? `<div style="font-family:'${trStuE(x.contenu.tokens.fontHeading || '')}',serif;font-size:15px;margin:3px 0">Aa · ${trStuE(x.contenu.tokens.fontHeading || '')}</div>`
     : x.bibliotheque === 'media' && x.apercu ? `<img src="${trStuE(x.apercu)}" alt="" style="width:100%;height:80px;object-fit:cover;border-radius:6px;margin:4px 0">` : '';
-  return `<select class="tr-admin-select" aria-label="Bibliothèque" style="width:100%;margin-bottom:6px" onchange="trStu.biblio.type=this.value;trStu.biblio.lignes=null;trStuChargerBiblio()">${types.map(([v, l]) => `<option value="${v}" ${b.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+  const nbTrousse = (((trLab.studio.def || {}).trousse || {}).ressources || []).length;
+  return `<div class="trstu-seg"><button type="button" class="${b.trousse ? '' : 'actif'}" onclick="trStu.biblio.trousse=false;trStu.biblio.lignes=null;trStuChargerBiblio()">Toute la bibliothèque</button><button type="button" class="${b.trousse ? 'actif' : ''}" onclick="trStu.biblio.trousse=true;trStu.biblio.lignes=null;trStuChargerBiblio()">Trousse du thème (${nbTrousse})</button></div>
+    <select class="tr-admin-select" aria-label="Bibliothèque" style="width:100%;margin-bottom:6px" onchange="trStu.biblio.type=this.value;trStu.biblio.lignes=null;trStuChargerBiblio()">${types.map(([v, l]) => `<option value="${v}" ${b.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <input type="search" class="tr-admin-input" placeholder="Rechercher" aria-label="Rechercher dans la bibliothèque" value="${trStuE(b.q)}" style="width:100%;box-sizing:border-box;margin-bottom:8px" onkeydown="if(event.key==='Enter'){trStu.biblio.q=this.value;trStuChargerBiblio()}">
-    ${trStu.sel && ['section', 'composant'].includes(b.type) ? `<button type="button" class="tr-admin-btn tr-admin-btn-light" style="width:100%;margin-bottom:8px" onclick="trStuEnregistrerDansBiblio('${b.type}')">Enregistrer la sélection comme ${b.type === 'section' ? 'section' : 'composant'}</button>` : ''}
+    ${trStu.sel && ['section', 'composant', 'perso'].includes(b.type) ? `<button type="button" class="tr-admin-btn tr-admin-btn-light" style="width:100%;margin-bottom:8px" onclick="trStuEnregistrerDansBiblio('${b.type === 'perso' ? 'composant' : b.type}')">Enregistrer la sélection comme ${b.type === 'section' ? 'section' : 'composant'}</button>` : ''}
     ${lignes == null ? '<div class="trstu-vide">Chargement…</div>' : b.erreur ? `<div class="trstu-vide">${trStuE(b.erreur)}</div>` : lignes.length ? lignes.map(x => `<div class="trstu-ress" ${glissable(x) ? `draggable="true" data-trb-glisser='${trStuE(JSON.stringify({ressource: x.id}))}'` : ''}>
+      ${['section', 'modele', 'composant'].includes(x.bibliotheque) ? `<div class="trstu-vign" data-mini="ress:${trStuE(x.id)}"></div>` : ''}
       <strong>${x.favori ? '★ ' : ''}${trStuE(x.nom)}</strong><small>${trStuE(x.categorie || '')}${x.origine === 'systeme' ? ' · TerangaResto' : x.origine === 'ia' ? ' · IA' : ''}</small>${vignette(x)}
       ${x.description ? `<small style="display:block;margin-top:3px">${trStuE(x.description.slice(0, 110))}</small>` : ''}<div style="margin-top:6px;display:flex;gap:4px;justify-content:flex-end">${action(x)}</div></div>`).join('')
-      : `<div class="trstu-vide">Cette bibliothèque est vide.${['section', 'composant'].includes(b.type) ? ' Sélectionnez un élément de la page puis « Enregistrer la sélection » pour l’y ajouter.' : ''}</div>`}
+      : `<div class="trstu-vide">${b.trousse ? 'La trousse de ce thème est vide : ajoutez-y des ressources depuis la rubrique Bibliothèque (sélection multiple → « Ajouter à la trousse »).' : 'Cette bibliothèque est vide.'}${['section', 'composant', 'perso'].includes(b.type) && !b.trousse ? ' Sélectionnez un élément de la page puis « Enregistrer la sélection » pour l’y ajouter.' : ''}</div>`}
     <p class="tr-admin-muted" style="font-size:10.5px">Glissez une section, un modèle ou un composant dans la page. La bibliothèque complète (recherche, favoris, versions, archives) est dans la rubrique Bibliothèque.</p>`;
 }
 async function trStuInsererRessourceSel(id) {
@@ -494,7 +611,20 @@ function trStuPanneauGlobal() {
   const d = trStuDef(), t = d.tokens || {}, polices = [['', 'Par défaut'], ...TR_THEME_POLICES.map(p => [p, p])];
   const anim = (d.animations && d.animations.css) || '';
   return `<div class="trstu-groupe-titre">Couleurs du thème</div><div class="trlab-champs">${[['primary', 'Principale'], ['primaryHover', 'Principale (survol)'], ['secondary', 'Secondaire'], ['dark', 'Sombre'], ['lightBg', 'Fond de page'], ['cardBg', 'Fond des cartes'], ['textMain', 'Texte'], ['textMuted', 'Texte secondaire'], ['border', 'Bordures'], ['headerBg', 'En-tête TerangaResto : fond'], ['headerText', 'En-tête TerangaResto : texte'], ['footerBg', 'Pied TerangaResto : fond'], ['footerText', 'Pied TerangaResto : texte']].map(([k, l]) => trLabCouleurChamp(k, l)).join('')}</div>
-    <div class="trstu-groupe-titre">Typographie</div><div class="trlab-champs"><div class="trlab-champ"><label>Police des titres</label>${trLabSel('tokens.fontHeading', polices, t.fontHeading)}</div><div class="trlab-champ"><label>Police du texte</label>${trLabSel('tokens.fontBody', polices, t.fontBody)}</div></div>
+    <div class="trstu-groupe-titre">Typographie</div><div class="trlab-champs"><div class="trlab-champ"><label>Police des titres</label>${trLabSel('tokens.fontHeading', polices, t.fontHeading)}</div><div class="trlab-champ"><label>Police du texte</label>${trLabSel('tokens.fontBody', polices, t.fontBody)}</div>
+      <div class="trlab-champ"><label>Police des boutons</label>${trStuSelJeton('fontButton', polices, t.fontButton)}</div>
+      <div class="trlab-champ"><label>Taille du texte</label>${trStuSelJeton('tailleTexte', [['', 'Par défaut'], ...[14, 15, 16, 17, 18, 19, 20].map(x => [x + 'px', x + ' px'])], t.tailleTexte)}</div>
+      <div class="trlab-champ"><label>Hauteur de ligne</label>${trStuSelJeton('interligne', [['', 'Par défaut'], ...['1.3', '1.45', '1.6', '1.75', '1.9'].map(x => [x, x])], t.interligne)}</div>
+      <div class="trlab-champ"><label>Graisse des titres</label>${trStuSelJeton('graisseTitres', [['', 'Par défaut'], ['400', 'Normale'], ['600', 'Semi-grasse'], ['700', 'Grasse'], ['800', 'Très grasse'], ['900', 'Noire']], t.graisseTitres)}</div>
+      <div class="trlab-champ"><label>Espacement des titres</label>${trStuSelJeton('espacementTitres', [['', 'Normal'], ['-2px', 'Serré'], ['-1px', 'Légèrement serré'], ['1px', 'Aéré'], ['3px', 'Très aéré']], t.espacementTitres)}</div>
+      <div class="trlab-champ"><label>Texte des boutons</label>${trStuSelJeton('casseBoutons', [['', 'Normal'], ['uppercase', 'MAJUSCULES']], t.casseBoutons)}</div></div>
+    <button type="button" class="trstu-mini" style="margin-top:6px" onclick="trStuEnregistrerTypo()"><i class="fa-solid fa-bookmark"></i> Enregistrer cette association dans la bibliothèque</button>
+    <div class="trstu-groupe-titre">Interactions du panier</div>${(() => { const pa = ((d.interactions || {}).panier) || {}; return `<div class="trlab-champs">
+      <div class="trlab-champ"><label>Ouverture / fermeture</label>${trStuSelInter('ouverture', [['', 'Comportement d’origine'], ['glisser', 'Glissement'], ['fondu', 'Fondu'], ['zoom', 'Zoom']], pa.ouverture)}</div>
+      <div class="trlab-champ"><label>Quand un produit est ajouté</label>${trStuSelInter('ajout', [['', 'Aucun effet'], ['rebond', 'Rebond de l’icône panier'], ['secousse', 'Secousse'], ['pulsation', 'Onde lumineuse']], pa.ajout)}</div>
+      <div class="trlab-champ"><label>Confirmation visuelle</label>${trStuSelInter('confirmation', [['toast', 'Message « Ajouté au panier »'], ['aucune', 'Aucune']], pa.confirmation || (pa.ajout ? 'toast' : 'aucune'))}</div>
+      <div class="trlab-champ"><label>Message</label><input class="tr-admin-input" maxlength="60" value="${trStuE(pa.message || '')}" placeholder="Ajouté au panier" onchange="trStuInter('message',this.value)"></div></div>
+      <p class="tr-admin-muted" style="font-size:10.5px">Effets visibles sur le site publié (le panier et la commande d’origine restent inchangés).</p>`; })()}
     <div class="trstu-groupe-titre">Formes</div><div class="trlab-champs">${['radiusSm', 'radiusMd', 'radiusLg'].map((k, i) => `<div class="trlab-champ"><label>Arrondi ${['petit', 'moyen', 'grand'][i]}</label>${trLabSel('tokens.' + k, [['', 'Par défaut'], ...[0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28].map(n => [n + 'px', n + ' px'])], t[k])}</div>`).join('')}
       <div class="trlab-champ"><label>Boutons</label>${trLabSel('boutons.forme', [['pilule', 'Pilule'], ['arrondi', 'Arrondis'], ['carre', 'Carrés']], (d.boutons || {}).forme)}</div><div class="trlab-champ"><label>Ombres</label>${trLabSel('ombres', [['douces', 'Douces'], ['aucune', 'Aucune'], ['marquees', 'Marquées']], d.ombres)}</div>
       <div class="trlab-champ"><label>Animations TerangaResto</label>${trLabSel('animations.niveau', [['douces', 'Douces'], ['aucune', 'Aucune'], ['marquees', 'Marquées']], (d.animations || {}).niveau)}</div></div>
@@ -502,6 +632,15 @@ function trStuPanneauGlobal() {
     <textarea class="trstu-code" id="trStuKeyframes" style="min-height:140px" spellcheck="false" aria-label="Animations personnalisées" placeholder="@keyframes vague {\n  0% { transform: translateY(0) }\n  50% { transform: translateY(-12px) }\n  100% { transform: translateY(0) }\n}">${trStuE(anim)}</textarea>
     <div class="trstu-ligne" style="margin-top:6px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trStuAppliquerKeyframes()">Vérifier et appliquer</button><span class="tr-admin-muted" id="trStuKfEtat" style="font-size:11px"></span></div>
     <p class="tr-admin-muted" style="font-size:10.5px">Chaque animation déclarée devient disponible dans l’onglet Animation de chaque élément (« Personnalisée : nom »). Le CSS est vérifié (aucune url externe non https, aucun @import, aucun javascript:) et désactivé pour les visiteurs qui demandent moins d’animations.</p>`;
+}
+function trStuSelJeton(cle, opts, val) { return `<select class="tr-admin-select" onchange="trStuJeton('${cle}',this.value)">${opts.map(([v, l]) => `<option value="${trStuE(v)}" ${String(v) === String(val || '') ? 'selected' : ''}>${trStuE(l)}</option>`).join('')}</select>`; }
+function trStuJeton(cle, v) { trStuModifier(() => { const d = trStuDef(); d.tokens = Object.assign({}, d.tokens || {}); if (v) d.tokens[cle] = v; else delete d.tokens[cle]; }, 'Typographie'); }
+function trStuSelInter(cle, opts, val) { return `<select class="tr-admin-select" onchange="trStuInter('${cle}',this.value)">${opts.map(([v, l]) => `<option value="${trStuE(v)}" ${String(v) === String(val || '') ? 'selected' : ''}>${trStuE(l)}</option>`).join('')}</select>`; }
+function trStuInter(cle, v) { trStuModifier(() => { const d = trStuDef(); d.interactions = Object.assign({}, d.interactions || {}); d.interactions.panier = Object.assign({}, d.interactions.panier || {}); if (v) d.interactions.panier[cle] = String(v).slice(0, 60); else delete d.interactions.panier[cle]; }, 'Interactions du panier'); }
+async function trStuEnregistrerTypo() {
+  const t = trStuDef().tokens || {}, nom = prompt('Nom de cette association de polices :', `${t.fontHeading || 'Titres'} + ${t.fontBody || 'Texte'}`); if (!nom) return;
+  const tokens = {}; ['fontHeading', 'fontBody', 'fontButton', 'tailleTexte', 'interligne', 'graisseTitres', 'espacementTitres', 'casseBoutons'].forEach(k => { if (t[k]) tokens[k] = t[k]; });
+  try { await trLabAction('tr_admin_theme_ressource_enregistrer', {p_id: null, p_valeurs: {bibliotheque: 'typographie', nom, categorie: 'Mes associations', contenu: {tokens}}}, 'Association de polices enregistrée.'); } catch (e) {}
 }
 function trStuNomsKeyframes() { const css = ((trStuDef().animations || {}).css) || ''; return [...css.matchAll(/@keyframes\s+([A-Za-z][A-Za-z0-9_-]{0,40})/g)].map(m => m[1]); }
 function trStuAppliquerKeyframes() {
@@ -759,6 +898,7 @@ function trStuOngletAnimation(n) {
       ${e.type === 'deplacement' ? `<div class="trstu-champ"><label>Départ X (px)</label>${num('anim.entree.dx', e.dx, -800, 800, 10, '0')}</div><div class="trstu-champ"><label>Départ Y (px)</label>${num('anim.entree.dy', e.dy, -800, 800, 10, '0')}</div>` : ''}</div>` : ''}
     <div class="trstu-groupe-titre">Au survol</div><div class="trstu-grille2"><div class="trstu-champ"><label>Effet</label>${sel('anim.survol.type', opts(TRB.animations.survol), s.type)}</div><div class="trstu-champ"><label>Durée (ms)</label>${num('anim.survol.duree', s.duree, 50, 2000, 50, '300')}</div></div>
     <div class="trstu-groupe-titre">En continu</div><div class="trstu-grille2"><div class="trstu-champ"><label>Effet</label>${sel('anim.continue.type', opts(TRB.animations.continue, persos), c.type)}</div><div class="trstu-champ"><label>Durée d’un cycle (ms)</label>${num('anim.continue.duree', c.duree, 300, 20000, 100, '3000')}</div></div>
+    <div class="trstu-groupe-titre">Au clic</div><div class="trstu-grille2"><div class="trstu-champ"><label>Effet</label>${sel('anim.clic.type', opts(TRB.animations.clic), (a.clic || {}).type)}</div><div class="trstu-champ"><label>Durée (ms)</label>${num('anim.clic.duree', (a.clic || {}).duree, 100, 2000, 50, '450')}</div></div>
     <div class="trstu-groupe-titre">Écrans</div>${[['d', 'Ordinateur'], ['t', 'Tablette'], ['m', 'Téléphone']].map(([k, l]) => `<label style="display:inline-flex;gap:5px;align-items:center;margin-right:10px;font-size:12px"><input type="checkbox" ${ap[k] === false ? '' : 'checked'} onchange="trStuFixerDirect('anim.appareils.${k}',this.checked?undefined:false)"> ${l}</label>`).join('')}
     <div class="trstu-ligne" style="margin-top:12px;flex-wrap:wrap"><button type="button" class="trstu-mini" onclick="trStuRejouer()"><i class="fa-solid fa-play"></i> Rejouer l’aperçu</button><button type="button" class="trstu-mini" onclick="trStuFixerDirect('anim',undefined)">Désactiver toutes les animations</button><button type="button" class="trstu-mini" ${n.anim ? '' : 'disabled'} onclick="trStuAnimVersBiblio()">Enregistrer dans la bibliothèque</button></div>
     <p class="tr-admin-muted" style="font-size:10.5px;margin-top:10px">Les animations sont désactivées pour les visiteurs qui ont demandé moins d’animations (préférence du téléphone). Durées et répétitions sont plafonnées ; au plus 12 animations en boucle par page.</p>`;
@@ -921,4 +1061,198 @@ async function trStuConvertirModele(id) {
   if (x.contenu.tokens) d.tokens = Object.assign({}, d.tokens || {}, x.contenu.tokens);
   trStu.hist = [avant]; trStu.futur = []; trLab.studio.modifie = true;
   await trLabRecharger();
+}
+
+/* ================================================================================================
+   v3 — PANNEAU « AJOUTER » (modèles A–H avec aperçus réels, éléments), MINIATURES, PAGES, OUTILS
+   ================================================================================================ */
+const TR_STU_CATS = [['Accueil et Hero', 'fa-panorama', 'A'], ['En-têtes et navigation', 'fa-bars', 'B'], ['Produits', 'fa-bowl-food', 'C'], ['Catégories', 'fa-tags', 'D'],
+  ['Présentation et contenu', 'fa-book-open', 'E'], ['Pied de page', 'fa-window-minimize', 'F'], ['Commandes et interactions', 'fa-bag-shopping', 'G'], ['Autres éléments', 'fa-shapes', 'H']];
+function trStuPanneauAjouter() {
+  const a = trStu.ajout, C = window.TR_STU_PROPOSITIONS;
+  const onglets = `<div class="trstu-seg"><button type="button" class="${a.onglet === 'modeles' ? 'actif' : ''}" onclick="trStu.ajout.onglet='modeles';trStuMajGauche()">Modèles prêts</button><button type="button" class="${a.onglet === 'elements' ? 'actif' : ''}" onclick="trStu.ajout.onglet='elements';trStuMajGauche()">Éléments</button></div>`;
+  if (a.onglet === 'elements') return onglets + trStuPanneauElements();
+  if (!C) return onglets + '<div class="trstu-vide">Catalogue indisponible : rechargez la page.</div>';
+  const q = trStu.recherche.toLowerCase();
+  const liste = C.propositions.filter(p => q ? (p.nom + ' ' + p.description + ' ' + p.categorie).toLowerCase().includes(q) : p.categorie === a.categorie);
+  return onglets + `<input type="search" class="tr-admin-input" placeholder="Rechercher un modèle (ex. slider, footer, carrousel)" aria-label="Rechercher un modèle" value="${trStuE(trStu.recherche)}" oninput="trStu.recherche=this.value;clearTimeout(window.__trStuR);window.__trStuR=setTimeout(()=>{trStuMajGauche();const i=document.querySelector('#trStuGauche input[type=search]');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},250)" style="width:100%;box-sizing:border-box;margin-bottom:8px">
+    ${q ? '' : `<div class="trstu-cats">${TR_STU_CATS.map(([c, ic, l]) => `<button type="button" class="${a.categorie === c ? 'actif' : ''}" onclick="trStu.ajout.categorie='${trStuE(c)}';trStuMajGauche()" title="${trStuE(c)}"><b>${l}</b><i class="fa-solid ${ic}"></i><span>${trStuE(c)}</span><small>${C.propositions.filter(p => p.categorie === c).length}</small></button>`).join('')}</div>`}
+    ${a.comparer.length ? `<div class="trstu-comparer-barre">${a.comparer.length} modèle(s) à comparer <button type="button" class="trstu-mini" onclick="trStuComparer()">Comparer</button><button type="button" class="trstu-mini" onclick="trStu.ajout.comparer=[];trStuMajGauche()">Vider</button></div>` : ''}
+    <div class="trstu-modeles">${liste.map(p => `<div class="trstu-modele" draggable="true" data-trb-glisser='${trStuE(JSON.stringify({proposition: p.id}))}'>
+      <div class="trstu-vign" data-mini="prop:${trStuE(p.id)}" onclick="trStuApercuProposition('${trStuE(p.id)}')" title="Agrandir l’aperçu"></div>
+      <div class="trstu-modele-txt"><strong>${trStuE(p.nom)}</strong><small>${trStuE(p.description)}</small></div>
+      <div class="trstu-modele-act"><label title="Comparer"><input type="checkbox" ${a.comparer.includes(p.id) ? 'checked' : ''} onchange="trStuBasculerComparer('${trStuE(p.id)}',this.checked)"> Comparer</label><button type="button" class="trstu-mini" onclick="trStuInsererProposition('${trStuE(p.id)}')"><i class="fa-solid fa-plus"></i> Insérer</button></div></div>`).join('') || '<div class="trstu-vide">Aucun modèle ne correspond.</div>'}</div>
+    <p class="tr-admin-muted" style="font-size:10.5px;margin-top:10px">Glissez un modèle à l’endroit voulu de la page, ou « Insérer » (après la sélection, sinon à la fin). Une fois déposé, chaque élément se modifie, se déplace ou se supprime librement. Produits, catégories, horaires et avis sont lus chez le restaurant (données de démonstration dans les aperçus).</p>`;
+}
+function trStuBasculerComparer(id, on) { const l = trStu.ajout.comparer; const i = l.indexOf(id); if (on && i < 0) l.push(id); if (!on && i >= 0) l.splice(i, 1); if (l.length > 3) l.shift(); trStuMajGauche(); }
+function trStuProposition(id) { return ((window.TR_STU_PROPOSITIONS || {}).propositions || []).find(p => p.id === id); }
+function trStuInsererProposition(id) {
+  const p = trStuProposition(id); if (!p) return;
+  const n = TRB.cloner(p.noeud), r = trStu.sel && trStuTrouver(trStu.sel);
+  trStuModifier(() => {
+    if (n.type === 'section') { const racine = r ? trStuAncetreRacine(r.noeud.id) : null; trStuSections().splice(racine ? racine.index + 1 : trStuSections().length, 0, n); }
+    else if (r && trStuAccepte(r.noeud)) trStuInserer(n, r.noeud.id);
+    else if (r) trStuInserer(n, r.parent ? r.parent.id : null, r.index + 1);
+    else trStuInserer(n, null);
+    trStu.sel = n.id;
+  }, 'Ajout du modèle « ' + p.nom + ' »');
+  trStuPoster({type: 'trb-selectionner', id: n.id, defiler: true});
+}
+// Variables de couleur du thème courant (les aperçus prennent la palette du thème en cours de création).
+function trStuVarsTheme() {
+  const t = (trLab.studio.def && trLab.studio.def.tokens) || {}, v = [];
+  const m = {primary: '--primary', primaryHover: '--primary-hover', secondary: '--secondary', dark: '--dark', lightBg: '--light-bg', cardBg: '--card-bg', textMain: '--text-main', textMuted: '--text-muted', border: '--border'};
+  Object.entries(m).forEach(([k, c]) => { if (/^#[0-9a-f]{6}$/i.test(t[k] || '')) v.push(`${c}:${t[k]}`); });
+  if (t.primary && /^#[0-9a-f]{6}$/i.test(t.primary)) v.push(`--primary-soft:${t.primary}1f`);
+  return v.join(';');
+}
+function trStuRenduMini(div, sections, defBase, largeur) {
+  const ombre = div.shadowRoot || div.attachShadow({mode: 'open'}); ombre.innerHTML = '';
+  const lk = document.querySelector('link[href*="icones.css"]'); if (lk) ombre.appendChild(lk.cloneNode());
+  const cadre = document.createElement('div'); const L = largeur || 1200;
+  cadre.style.cssText = `width:${L}px;transform-origin:top left;pointer-events:none;background:var(--light-bg,#fff);font-family:'Manrope',system-ui,sans-serif;--primary:#c1440e;--secondary:#e9b949;--dark:#1f2330;--card-bg:#fff;--light-bg:#fff;${trStuVarsTheme()}`;
+  const hote = document.createElement('div'); hote.id = 'trbPage'; cadre.appendChild(hote); ombre.appendChild(cadre);
+  const t = (defBase && defBase.tokens) || {};
+  try { if (typeof trThemeChargerPolices === 'function') trThemeChargerPolices([t.fontHeading, t.fontBody].filter(Boolean)); TRB.rendre(Object.assign({schema: 2, tokens: t}, defBase || {}, {pages: [{id: 'm', nom: 'm', chemin: '', sections}]}), hote, {editeur: false, donnees: 'demo', sansNavigation: true}); }
+  catch (e) { hote.textContent = e.message; }
+  const st = document.createElement('style'); st.textContent = '#trbPage .trb-a-attente{opacity:1!important}#trbPage .trb-p-app{opacity:1!important}#trbPage .trb-entete-collant,#trbPage .trb-t-section:has(.trb-entete-collant){position:relative!important}'; ombre.appendChild(st);
+  const k = (div.clientWidth || 260) / L; cadre.style.transform = `scale(${k})`;
+}
+function trStuNoeudsMini(cle) {
+  const [genre, id] = cle.split(':');
+  let n = null;
+  if (genre === 'prop') { const p = trStuProposition(id); n = p && p.noeud; }
+  else if (genre === 'ress') { const r = (trStu.biblio.lignes || []).find(x => x.id === id) || ((trLab.cache.ressources || []).find(x => x.id === id)); const c = r && r.contenu; if (c && Array.isArray(c.sections)) return c.sections; n = c && c.noeud; }
+  else if (genre === 'type') { n = TRB.nouveauNoeud(id); if (n && id === 'colonnes') n.children = [0, 1].map(() => Object.assign(TRB.nouveauNoeud('conteneur'), {children: [TRB.nouveauNoeud('titre')]})); }
+  if (!n) return null;
+  return [n.type === 'section' ? n : {id: 'mini', type: 'section', props: {largeur: 'boite', contenuMax: 1000}, styles: {d: {pt: '40px', pb: '40px'}}, children: [n]}];
+}
+let trStuObsMini = null;
+function trStuMiniatures(racine) {
+  const els = [...racine.querySelectorAll('[data-mini]:not([data-mini-fait])')]; if (!els.length) return;
+  const faire = el => { el.setAttribute('data-mini-fait', '1'); const sec = trStuNoeudsMini(el.dataset.mini); if (!sec) { el.innerHTML = '<div class="trstu-vign-vide"><i class="fa-solid fa-cube"></i></div>'; return; } trStuRenduMini(el, sec, trLab.studio.def ? {tokens: trLab.studio.def.tokens, interactions: {}} : null, el.dataset.miniLargeur ? Number(el.dataset.miniLargeur) : 1200); };
+  if (!('IntersectionObserver' in window)) { els.forEach(faire); return; }
+  if (trStuObsMini) trStuObsMini.disconnect();
+  trStuObsMini = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { trStuObsMini.unobserve(e.target); faire(e.target); } }), {rootMargin: '200px'});
+  els.forEach(e => trStuObsMini.observe(e));
+}
+function trStuApercuProposition(id) {
+  const p = trStuProposition(id); if (!p) return;
+  trLabModale(`<h3 style="margin:0 0 4px">${trStuE(p.nom)}</h3><p class="tr-admin-muted" style="font-size:12.5px;margin:0 0 10px">${trStuE(p.categorie)} · ${trStuE(p.description)}</p>
+    <div class="trstu-appareil">${[['1200', 'Ordinateur'], ['820', 'Tablette'], ['390', 'Téléphone']].map(([w, l], i) => `<button type="button" class="${i === 0 ? 'actif' : ''}" onclick="this.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('actif'));this.classList.add('actif');const z=document.getElementById('trStuApercuProp');z.style.width=Math.min(${w},z.parentElement.clientWidth)+'px';z.dataset.miniLargeur='${w}';z.removeAttribute('data-mini-fait');trStuMiniatures(z.parentElement)">${l}</button>`).join('')}</div>
+    <div style="background:#ece8e1;border-radius:12px;padding:12px;max-height:62vh;overflow:auto"><div id="trStuApercuProp" class="trstu-vign trstu-vign-grand" data-mini="prop:${trStuE(id)}" data-mini-largeur="1200" style="width:100%"></div></div>
+    <div class="trlab-barre" style="justify-content:flex-end;margin-top:10px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Fermer</button><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabFermerModale();trStuInsererProposition('${trStuE(id)}')">Insérer dans la page</button></div>`);
+  document.querySelector('#trLabModale > div').classList.add('trstu-modale-large');
+  trStuMiniatures(document.getElementById('trLabModale'));
+}
+function trStuComparer() {
+  const l = trStu.ajout.comparer.map(trStuProposition).filter(Boolean); if (!l.length) return;
+  trLabModale(`<h3 style="margin:0 0 10px">Comparer ${l.length} modèle(s)</h3><div class="trstu-compare" style="grid-template-columns:repeat(${l.length},minmax(0,1fr))">${l.map(p => `<div><strong>${trStuE(p.nom)}</strong><small class="tr-admin-muted" style="display:block;margin-bottom:6px">${trStuE(p.description)}</small>
+      <div class="trstu-vign trstu-vign-grand" data-mini="prop:${trStuE(p.id)}"></div><button type="button" class="tr-admin-btn tr-admin-btn-gold" style="margin-top:8px;width:100%" onclick="trLabFermerModale();trStuInsererProposition('${trStuE(p.id)}')">Choisir celui-ci</button></div>`).join('')}</div>
+    <div class="trlab-barre" style="justify-content:flex-end;margin-top:10px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Fermer</button></div>`);
+  document.querySelector('#trLabModale > div').classList.add('trstu-modale-large');
+  trStuMiniatures(document.getElementById('trLabModale'));
+}
+
+/* --- panneau Pages */
+function trStuPanneauPages() {
+  const l = trStuPages();
+  return `<p class="tr-admin-muted" style="font-size:11.5px;margin-top:0">Chaque page a sa propre adresse (#/chemin). Liez-les depuis la navigation (« #/carte »). La première page est l’accueil.</p>
+    <ul class="trstu-pages">${l.map((p, i) => `<li class="${(p.chemin || '') === trStu.page ? 'actif' : ''}"><button type="button" class="nom" onclick="trStuAllerPage('${trStuE(p.chemin || '')}');trStuMajGauche()"><i class="fa-solid ${i === 0 ? 'fa-house' : 'fa-file-lines'}"></i> ${trStuE(p.nom || 'Page')}<small>${i === 0 ? 'accueil' : '#/' + trStuE(p.chemin)}</small></button>
+      <span><button type="button" class="trstu-mini" title="Renommer" onclick="trStuRenommerPage(${i})"><i class="fa-solid fa-pen"></i></button><button type="button" class="trstu-mini" title="Dupliquer" onclick="trStuDupliquerPage(${i})"><i class="fa-regular fa-copy"></i></button>
+      <button type="button" class="trstu-mini" title="Monter" ${i === 0 ? 'disabled' : ''} onclick="trStuDeplacerPage(${i},-1)">↑</button><button type="button" class="trstu-mini" title="Supprimer" ${l.length === 1 ? 'disabled' : ''} onclick="trStuSupprimerPage(${i})"><i class="fa-regular fa-trash-can"></i></button></span>
+      <small class="tr-admin-muted">${p.sections.length} section(s)</small></li>`).join('')}</ul>
+    <button type="button" class="tr-admin-btn tr-admin-btn-light" style="width:100%" onclick="trStuNouvellePage()"><i class="fa-solid fa-plus"></i> Nouvelle page</button>`;
+}
+function trStuRenommerPage(i) {
+  const p = trStuPages()[i], nom = prompt('Nom de la page :', p.nom); if (!nom || !nom.trim()) return;
+  let ch = p.chemin; if (i > 0) { const c = prompt('Adresse (lettres minuscules, chiffres, tirets) :', p.chemin); if (c == null) return; ch = c.trim().toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40); if (!ch || trStuPages().some((x, k) => k !== i && x.chemin === ch)) { trAdminSetNotice('Adresse vide ou déjà utilisée.', true); return; } }
+  const ancien = p.chemin; trStuModifier(() => { p.nom = nom.trim().slice(0, 60); p.chemin = ch; if (trStu.page === ancien) trStu.page = ch; }, 'Page renommée'); void trLabRecharger();
+}
+function trStuDupliquerPage(i) {
+  const p = trStuPages()[i]; let ch = (p.chemin || 'accueil') + '-copie'; while (trStuPages().some(x => x.chemin === ch)) ch += '-2';
+  trStuModifier(() => { trStuPages().splice(i + 1, 0, {id: TRB.nouvelId('pg'), nom: p.nom + ' (copie)', chemin: ch.slice(0, 40), sections: p.sections.map(x => TRB.cloner(x))}); }, 'Page dupliquée'); void trLabRecharger();
+}
+function trStuDeplacerPage(i, sens) { const l = trStuPages(), j = i + sens; if (j < 0 || j >= l.length) return; trStuModifier(() => { [l[i], l[j]] = [l[j], l[i]]; if (!l[0].chemin) return; }, 'Ordre des pages'); void trLabRecharger(); }
+function trStuSupprimerPage(i) {
+  const l = trStuPages(); if (l.length === 1) return;
+  if (!confirm(`Supprimer la page « ${l[i].nom} » et ses ${l[i].sections.length} section(s) ? (Annulable avec Ctrl+Z tant que vous restez dans le Studio.)`)) return;
+  trStuModifier(() => { l.splice(i, 1); trStu.page = l[0].chemin || ''; trStu.sel = null; }, 'Page supprimée'); void trLabRecharger();
+}
+
+/* --- Aperçu complet (vrai moteur, hors édition) */
+function trStuApercuComplet() {
+  trLabModale(`<div class="trlab-barre" style="justify-content:space-between;margin:0 0 8px"><h3 style="margin:0">Aperçu du site — ${trStuE(trLab.studio.fiche ? trLab.studio.fiche.nom : '')}</h3>
+      <div class="trstu-appareil" style="margin:0">${[['1280', 'Ordinateur'], ['820', 'Tablette'], ['390', 'Téléphone']].map(([w, l], i) => `<button type="button" class="${i === 0 ? 'actif' : ''}" onclick="this.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('actif'));this.classList.add('actif');document.getElementById('trStuApercuCadre').style.width='${w}px'">${l}</button>`).join('')}</div>
+      <select class="tr-admin-select" aria-label="Page" onchange="trStuApercuPage(this.value)">${trStuPages().map(p => `<option value="${trStuE(p.chemin || '')}" ${(p.chemin || '') === trStu.page ? 'selected' : ''}>${trStuE(p.nom)}</option>`).join('')}</select></div>
+    <div style="background:#ece8e1;border-radius:12px;padding:12px;overflow:auto;height:72vh;display:flex;justify-content:center"><iframe id="trStuApercuCadre" title="Aperçu du site" src="${trStuE(trLabApercuUrl(trLab.studio.themeId, null))}#/${trStuE(trStu.page)}" style="width:1280px;height:100%;border:0;background:#fff;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.18)"></iframe></div>
+    <p class="tr-admin-muted" style="font-size:11.5px">Même moteur que les sites publiés, sans outils d’édition. Les commandes sont désactivées. Les liens « #/… » changent de page.</p>
+    <div class="trlab-barre" style="justify-content:flex-end"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Fermer</button></div>`);
+  document.querySelector('#trLabModale > div').classList.add('trstu-modale-large');
+  const f = document.getElementById('trStuApercuCadre');
+  f.addEventListener('load', () => setTimeout(() => { try { f.contentWindow.postMessage({type: 'tr-theme-definition-directe', theme: {theme_id: trLab.studio.themeId, definition: trStuDef(), css: trLab.studio.css, personnalisation: {}}}, location.origin); } catch (e) {} }, 500));
+}
+function trStuApercuPage(ch) { const f = document.getElementById('trStuApercuCadre'); if (f) try { f.contentWindow.location.hash = '#/' + ch; } catch (e) {} }
+
+/* --- Informations du thème (nom, description, catégorie, images, étiquettes, version, présentation, statut, commerce) */
+async function trStuInformations() {
+  const f = trLab.studio.fiche, ref = await trLabReferences(true);
+  const c = f.commerce || {};
+  trLabModale(`<h3 style="margin:0 0 10px">Informations du thème</h3>
+    <div class="trstu-onglets" style="position:static;margin-bottom:10px">${['Général', 'Images', 'Étiquettes', 'Commerce'].map((l, i) => `<button type="button" class="${i === 0 ? 'actif' : ''}" onclick="this.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('actif'));this.classList.add('actif');document.querySelectorAll('.trstu-info-p').forEach((p,k)=>p.hidden=k!==${i})">${l}</button>`).join('')}</div>
+    <div class="trstu-info-p"><div class="trlab-champs">
+      <div class="trlab-champ"><label for="trSiNom">Nom</label><input class="tr-admin-input" id="trSiNom" maxlength="80" value="${trStuE(f.nom)}"></div>
+      <div class="trlab-champ"><label for="trSiCat">Catégorie</label><select class="tr-admin-select" id="trSiCat"><option value="">—</option>${ref.categories.map(x => `<option value="${x.id}" ${x.id === f.categorie_id ? 'selected' : ''}>${trStuE(x.nom)}</option>`).join('')}</select></div>
+      <div class="trlab-champ"><label for="trSiVer">Version (libellé)</label><input class="tr-admin-input" id="trSiVer" maxlength="30" value="${trStuE(f.version_libelle || '')}" placeholder="ex. 1.2"></div>
+      <div class="trlab-champ"><label for="trSiAut">Auteur</label><input class="tr-admin-input" id="trSiAut" maxlength="80" value="${trStuE(f.auteur || '')}"></div></div>
+      <div class="trlab-champ" style="margin-top:8px"><label for="trSiDesc">Description</label><textarea class="tr-admin-textarea" id="trSiDesc" rows="3" maxlength="2000">${trStuE(f.description)}</textarea></div>
+      <div class="trlab-champ" style="margin-top:8px"><label for="trSiCar">Points forts (un par ligne)</label><textarea class="tr-admin-textarea" id="trSiCar" rows="4">${trStuE((f.caracteristiques || []).join('\n'))}</textarea></div>
+      <div class="trlab-champ" style="margin-top:8px"><label for="trSiInf">Informations de présentation (notes, conditions)</label><textarea class="tr-admin-textarea" id="trSiInf" rows="3" maxlength="4000">${trStuE(f.informations || '')}</textarea></div>
+      <p class="tr-admin-muted" style="font-size:12px">Statut actuel : ${trLabStatut(f.statut)} — il se change par le cycle de publication (bouton « Versions »).</p></div>
+    <div class="trstu-info-p" hidden><div class="trlab-champ"><label>Image principale</label><div class="trlab-barre" style="margin:0"><input class="tr-admin-input" id="trSiImg" style="flex:1" value="${trStuE(f.image_couverture || '')}" placeholder="https://… (vide = miniature générée)"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trStuMediatheque(null,u=>{trStuInformations().then(()=>{document.querySelectorAll('.trstu-onglets button')[1]?.click();document.getElementById('trSiImg').value=u})})">Médiathèque</button></div></div>
+      <div class="trlab-champ" style="margin-top:8px"><label for="trSiImgs">Images secondaires (une adresse https par ligne)</label><textarea class="tr-admin-textarea" id="trSiImgs" rows="4">${trStuE((f.images || []).join('\n'))}</textarea></div></div>
+    <div class="trstu-info-p" hidden>${ref.etiquettes.map(e => { const lie = (f.etiquettes || []).some(x => x.id === e.id); return `<label style="display:inline-flex;align-items:center;gap:4px;margin:4px 10px 4px 0;font-size:12.5px"><input type="checkbox" ${lie ? 'checked' : ''} onchange="trLabLierEtiquette('${e.id}','${f.id}',this.checked)"> ${trLabEtiquettesHtml([e])}</label>`; }).join('') || '<p class="tr-admin-muted">Aucune étiquette.</p>'}
+      <div class="trlab-barre" style="margin-top:10px"><input class="tr-admin-input" id="trSiNvEti" placeholder="Nouvelle étiquette" maxlength="40"><input type="color" id="trSiNvEtiC" value="#3868aa" aria-label="Couleur"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trStuCreerEtiquette()">Créer et ajouter</button></div>
+      <p class="tr-admin-muted" style="font-size:11.5px">Les cases s’enregistrent immédiatement. La gestion complète des étiquettes (couleurs, ordre, visibilité) est aussi dans Studio → Étiquettes.</p></div>
+    <div class="trstu-info-p" hidden><div class="tr-admin-callout" style="font-size:12px;margin-bottom:8px">Fermé aux restaurants tant que l’ouverture commerciale n’est pas autorisée : ces réglages sont préparés, pas exposés.</div><div class="trlab-champs">
+      <div class="trlab-champ"><label for="trSiAcc">Accès</label><select class="tr-admin-select" id="trSiAcc">${Object.entries(TR_LAB_ACCES).map(([v, x]) => `<option value="${v}" ${v === c.type_acces ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div class="trlab-champ"><label for="trSiPrix">Prix (FCFA)</label><input class="tr-admin-input" type="number" min="0" step="500" id="trSiPrix" value="${Number(c.prix_fcfa) || 0}"></div></div>
+      <p class="tr-admin-muted" style="font-size:11.5px">Promotions, formules et achats : Classement → Tarifs et accès.</p></div>
+    <div class="trlab-barre" style="justify-content:flex-end;margin-top:12px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Fermer</button><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trStuEnregistrerInfos()">Enregistrer</button></div>`);
+}
+async function trStuEnregistrerInfos() {
+  const v = id => document.getElementById(id).value, lignes = id => v(id).split('\n').map(x => x.trim()).filter(Boolean);
+  const img = v('trSiImg').trim(), imgs = lignes('trSiImgs');
+  if (img && !/^(https:\/\/|\/assets\/)/.test(img)) { trAdminSetNotice('Image principale : adresse https:// attendue.', true); return; }
+  if (imgs.some(u => !/^(https:\/\/|\/assets\/)/.test(u))) { trAdminSetNotice('Images secondaires : adresses https:// attendues.', true); return; }
+  try {
+    const f = await trLabAction('tr_admin_theme_enregistrer_meta', {p_theme: trLab.studio.themeId, p_meta: {nom: v('trSiNom'), categorie_id: v('trSiCat'), description: v('trSiDesc'), caracteristiques: lignes('trSiCar'), informations: v('trSiInf'),
+      version_libelle: v('trSiVer'), auteur: v('trSiAut'), image_couverture: img, images: imgs}}, 'Informations du thème enregistrées.');
+    const acc = v('trSiAcc'), prix = Math.max(0, Math.round(Number(v('trSiPrix')) || 0)), c = trLab.studio.fiche.commerce || {};
+    if (acc !== c.type_acces || prix !== Number(c.prix_fcfa)) {
+      if (acc === 'payant' && prix <= 0) { trAdminSetNotice('Un thème payant doit avoir un prix supérieur à 0.', true); return; }
+      await trLabRpc('tr_admin_theme_commerce', {p_theme: trLab.studio.themeId, p_reglages: {type_acces: acc, prix_fcfa: prix}});
+    }
+    trLab.studio.fiche = Object.assign(trLab.studio.fiche, f || {}); trLabFermerModale(); void trLabRecharger();
+  } catch (e) {}
+}
+async function trStuCreerEtiquette() {
+  const nom = document.getElementById('trSiNvEti').value.trim(); if (!nom) return;
+  try { const e = await trLabRpc('tr_admin_theme_etiquette', {p_action: 'creer', p_valeurs: {nom, couleur: document.getElementById('trSiNvEtiC').value, style: 'plein'}}); await trLabRpc('tr_admin_theme_etiquette', {p_action: 'lier', p_id: e.id, p_valeurs: {theme_id: trLab.studio.themeId}}); trLab.cache.ref = null; trLab.studio.fiche = await trLabRpc('tr_admin_theme_lire', {p_theme: trLab.studio.themeId}); trStuInformations(); trAdminSetNotice('Étiquette créée et ajoutée.', false); } catch (e) { trAdminSetNotice(e.message, true); }
+}
+
+/* --- Versions et publication (dans le Studio) */
+async function trStuVersions() {
+  const f = trLab.studio.fiche = await trLabRpc('tr_admin_theme_lire', {p_theme: trLab.studio.themeId});
+  const etape = trLabEtapeCycle(f), i = TR_LAB_CYCLE.findIndex(x => x[0] === etape);
+  const b = (action, texte, actif) => `<button type="button" class="tr-admin-btn tr-admin-btn-light" ${actif ? '' : 'disabled'} onclick="trLabFermerModale();trLabTransition('${f.id}','${action}').then(()=>trStuVersions())">${texte}</button>`;
+  trLabModale(`<h3 style="margin:0 0 8px">Versions et publication</h3>
+    <ol class="trlab-cycle">${TR_LAB_CYCLE.map(([k, l], j) => `<li class="${j < i ? 'fait' : j === i ? 'actuel' : ''}">${trStuE(l)}</li>`).join('')}</ol>
+    ${trLab.studio.modifie ? '<p style="color:#a16207;font-size:12px">Des modifications ne sont pas enregistrées : enregistrez avant d’envoyer en test.</p>' : ''}
+    <div class="trlab-barre">${b('envoyer_test', '1 · Envoyer le brouillon en test', !!f.version_brouillon && f.statut !== 'suspendu')}${b('demander_validation', '2 · Demander la validation', !!f.version_test && !['attente', 'valide', 'publie', 'suspendu'].includes(f.statut))}
+      ${b('valider', '3 · Valider', !!f.version_test && ['test', 'attente'].includes(f.statut))}${b('publier', '4 · Publier (interne)', !!f.version_test && ['valide', 'publie'].includes(f.statut))}${['test', 'attente', 'valide'].includes(f.statut) ? b('renvoyer_brouillon', 'Renvoyer en création', true) : ''}</div>
+    <p class="tr-admin-muted" style="font-size:11.5px">Publier en interne ne montre le thème à aucun restaurant. Disponibilité, retrait, archivage : Paramètres avancés → Publication.</p>
+    <div class="trlab-panneau" id="trLabPanneau" style="max-height:46vh">${trLabPanneauVersions(f)}</div>
+    <div class="trlab-barre" style="justify-content:flex-end;margin-top:10px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Fermer</button></div>`);
+  document.querySelector('#trLabModale > div').classList.add('trstu-modale-large');
 }

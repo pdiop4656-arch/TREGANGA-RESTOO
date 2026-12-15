@@ -466,5 +466,19 @@ select banc.ok('W08 dix thèmes de démonstration : 3 pages chacun, en test, inv
 reset role;
 select banc.ok('W08b thèmes de démonstration : chaque définition a 3 pages',
   (select count(*) from public.tr_theme_versions v join public.tr_themes t on t.id = v.theme_id where t.slug in ('epure','prestige','maison-gastronomique','neo','teranga-revisite','elegance','audace','gazette','express','grand-ecran') and jsonb_array_length(v.definition->'pages') = 3) = 10);
+set role authenticated; select banc.qui('00000000-0000-0000-0000-00000000a001');
+create temp table x1 as select (public.tr_admin_theme_creer('{"nom":"Vide","slug":"depart-vide"}'::jsonb, '{"schema":2,"tokens":{},"pages":[{"id":"accueil","nom":"Accueil","chemin":"","sections":[]}]}'::jsonb, '')->>'id')::uuid id;
+select banc.ok('X02 départ « projet de code vide » accepté', banc.erreur($q$select public.tr_admin_theme_creer('{"nom":"Code","slug":"depart-code"}'::jsonb, '{"schema":2,"tokens":{},"pages":[{"id":"accueil","nom":"Accueil","chemin":"","sections":[{"id":"se-code","type":"section","props":{},"children":[{"id":"cd-accueil","type":"code","props":{"rendu":"integre","html":"","css":"","js":""}}]}]}]}'::jsonb, '')$q$) is null);
+create temp table x3 as select banc.erreur($q$select public.tr_admin_theme_enregistrer_brouillon((select id from x1), jsonb_build_object('schema', 2, 'pages', '[{"id":"accueil","nom":"Accueil","chemin":"","sections":[]}]'::jsonb, 'trousse', jsonb_build_object('ressources', jsonb_build_array(jsonb_build_object('id', (select id from w6), 'version', 1)))), '', null, false)$q$) e;
+select banc.ok('X04 import : composant de bibliothèque d''origine « import » accepté', (public.tr_admin_theme_ressource_enregistrer(null, '{"bibliotheque":"composant","nom":"Composant importé","origine":"import","contenu":{"noeud":{"id":"c1","type":"code","props":{"html":"<p>x</p>"}}}}'::jsonb)->>'origine') = 'import');
+select banc.ok('X05 icône favorite enregistrée dans la bibliothèque', (public.tr_admin_theme_ressource_enregistrer(null, '{"bibliotheque":"icone","nom":"pizza-slice","contenu":{"classe":"fa-solid fa-pizza-slice"}}'::jsonb)->>'bibliotheque') = 'icone');
+select banc.ok('X06 animation personnalisée : CSS dangereux refusé', banc.erreur($q$select public.tr_admin_theme_ressource_enregistrer(null, '{"bibliotheque":"animation","nom":"x","contenu":{"anim":{},"css":"@import url(https://x.test/a.css);"}}'::jsonb)$q$) is not null);
+select banc.ok('X07 sécurité : état des protections lisible par l''administration', (public.tr_admin_theme_securite()->>'fonctions_admin_anon')::int = 0);
+reset role;
+select banc.ok('X01 départ « page vide » : thème créé avec un canevas réellement vide', (select jsonb_array_length(v.definition->'pages'->0->'sections') = 0 from public.tr_theme_versions v where v.theme_id = (select id from x1) and v.etat = 'brouillon'));
+select banc.ok('X03 trousse : références enregistrées dans le brouillon (pas de copie)', (select e is null from x3) and (select definition->'trousse'->'ressources'->0->>'id' from public.tr_theme_versions where theme_id = (select id from x1) and etat = 'brouillon') = (select id from w6)::text);
+set role authenticated; select banc.qui('00000000-0000-0000-0000-00000000b002');
+select banc.ok('X08 un gestionnaire ne peut ni installer ni lire la sécurité', banc.erreur($q$select public.tr_admin_theme_installer_fournis('[]'::jsonb,'[]'::jsonb)$q$) is not null and banc.erreur($q$select public.tr_admin_theme_securite()$q$) is not null);
+reset role;
 select format('%s %s%s', case when ok then 'OK    ' else 'ECHEC ' end, test, case when detail <> '' then ' — ' || detail else '' end) as resultat from banc.res order by n;
 select count(*) filter (where ok) as reussis, count(*) filter (where not ok) as echecs, count(*) as total from banc.res;
