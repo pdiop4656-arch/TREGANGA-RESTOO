@@ -585,6 +585,11 @@ function dashOverview(){
       </div>`}
   </div>
 
+  <!-- Thèmes et personnalisation (mobile/tablette) : petit bouton blanc juste sous
+       « Ajouter un nouveau plat », avant « Mon compte ». Rempli uniquement si le serveur
+       confirme que le module est ouvert (voir 16-themes-gestionnaire.js). -->
+  <div class="mobile-tablet-only tr-mobile-themes" id="trMobileThemes">${typeof trThemesBoutonMobileHtml==='function'?trThemesBoutonMobileHtml():''}</div>
+
   <!-- QR Code mobile : aperçu directement sur Accueil pour éviter de
        devoir ouvrir un menu secondaire. Le même lien canonique est utilisé
        partout dans le tableau de bord. -->

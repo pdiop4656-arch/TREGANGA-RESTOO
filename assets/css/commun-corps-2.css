@@ -19,6 +19,8 @@
 }
 #dashNav .nav-item .nav-icon{ width:20px; height:20px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
 #dashNav .nav-item .nav-label{ line-height:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+/* « Thèmes et personnalisation » : libellé lu en entier (deux lignes au plus) dans la même hauteur de 40 px. */
+#dashNav .nav-item[data-key="themes"] .nav-label{ white-space:normal; line-height:1.15; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
 #dashNav .nav-item.active{ background:var(--ink); color:var(--cream); }
 #dashNav .nav-item:not(.active):hover{ background:rgba(43,24,16,.05); }
 
@@ -55,7 +57,13 @@
 .mobile-tablet-only{ display:none; }
 .tr-overview-flow{display:contents;}
 .tr-overview-main{display:contents;}
-.tr-mobile-add,.tr-mobile-qr,.tr-mobile-direct-sections,.tr-mobile-account{display:none;}
+.tr-mobile-add,.tr-mobile-qr,.tr-mobile-direct-sections,.tr-mobile-account,.tr-mobile-themes{display:none;}
+/* Bouton « Thèmes et personnalisation » : mêmes dimensions que « Ajouter un nouveau plat », fond blanc. */
+.tr-mobile-themes .tr-mobile-themes-bouton{width:100%;padding:17px 18px;border:1.5px solid rgba(15,24,48,.16);background:#fff;color:#0F1830;display:flex;align-items:center;justify-content:center;gap:10px;text-align:center;box-shadow:0 8px 20px rgba(15,24,48,.08);border-radius:16px;cursor:pointer;}
+.tr-mobile-themes .tr-mobile-themes-bouton:active{transform:translateY(1px);}
+.tr-mobile-themes .tr-mobile-themes-bouton:focus-visible{outline:3px solid rgba(232,135,30,.35);outline-offset:2px;}
+.tr-mobile-themes-icone{width:40px;height:40px;border-radius:12px;background:#0F1830;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:#fff;}
+.tr-mobile-themes-libelle{font-size:15px;font-weight:800;letter-spacing:-.01em;min-width:0;}
 .tr-mobile-direct-sections{box-sizing:border-box;width:100%;}
 .tr-mobile-direct-sections .more-tile{background:#fff;color:#000;}
 .tr-country-picker{position:relative;flex:0 0 auto;}
@@ -74,6 +82,8 @@
   .tr-mobile-qr{display:block !important;order:1;}
   .tr-mobile-direct-sections{display:grid !important;order:2;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px;}
   .tr-mobile-add{display:block !important;order:4;}
+  .tr-mobile-themes{display:block !important;order:4;margin-top:12px;}
+  .tr-mobile-themes:empty{display:none !important;}
   .tr-mobile-account{display:flex !important;order:5;}
   .tr-mobile-account .mobile-more-card{display:none !important;}
   .tr-country-button{min-width:96px;}

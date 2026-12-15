@@ -35,24 +35,51 @@ async function trThRpc(nom, args) {
 
 /* ---------- visibilité de la rubrique (lue sur le serveur, jamais supposée) ---------- */
 function trThemesModuleVisible() {
-  if (trThemesG.module === null && !trThemesG.requete && typeof supabaseClient !== 'undefined') {
+  // La lecture n'a lieu que pour un compte connecté au tableau de bord (la fonction serveur exige une session).
+  const connecte = typeof viewerIsStaff !== 'undefined' && !!viewerIsStaff;
+  if (trThemesG.module === null && !trThemesG.requete && connecte && typeof supabaseClient !== 'undefined') {
     try { trThemesG.demandeUrl = new URLSearchParams(location.search).get('page') === 'themes'; } catch (e) {}
     trThemesG.requete = trThRpc('tr_theme_module_etat').then(r => { trThemesG.module = !!(r && r.actif); trThemesG.nom = (r && typeof r.nom === 'string' && r.nom.trim()) || 'Thèmes et personnalisation'; })
       .catch(() => { trThemesG.module = false; })
       .then(() => {
         trThemesG.requete = null;
-        if (!trThemesG.module) return;
         // L'entrée de menu n'existe QUE si le serveur confirme l'ouverture (jamais en phase « administration uniquement »).
-        if (typeof NAV_ITEMS !== 'undefined') {
-          const existant = NAV_ITEMS.find(([k]) => k === 'themes');
-          if (existant) existant[2] = trThemesNom();
-          else { const i = NAV_ITEMS.findIndex(([k]) => k === 'settings'); NAV_ITEMS.splice(i < 0 ? NAV_ITEMS.length : i, 0, ['themes', 'palette', trThemesNom()]); }
-        }
+        // Elle est retirée aussitôt si le module a été désactivé depuis l'administration.
+        trThemesSynchroniserMenu();
         if (typeof renderDashNav === 'function' && document.getElementById('dashNav')) renderDashNav();
+        trThemesMajBoutonMobile();
+        if (!trThemesG.module) return;
         if (trThemesG.demandeUrl && typeof setDashSection === 'function' && document.getElementById('dashContent')) { trThemesG.demandeUrl = false; setDashSection('themes'); }
       });
   }
   return trThemesG.module === true;
+}
+// Ordinateur : entrée du menu latéral placée exactement entre « Personnel » et « Paramètres ».
+function trThemesSynchroniserMenu() {
+  if (typeof NAV_ITEMS === 'undefined') return;
+  const i = NAV_ITEMS.findIndex(([k]) => k === 'themes');
+  if (!trThemesG.module) { if (i >= 0) NAV_ITEMS.splice(i, 1); return; }
+  if (i >= 0) { NAV_ITEMS[i][2] = trThemesNom(); return; }
+  const personnel = NAV_ITEMS.findIndex(([k]) => k === 'staff'), parametres = NAV_ITEMS.findIndex(([k]) => k === 'settings');
+  const pos = personnel >= 0 ? personnel + 1 : (parametres >= 0 ? parametres : NAV_ITEMS.length);
+  NAV_ITEMS.splice(pos, 0, ['themes', 'palette', trThemesNom()]);
+}
+// Téléphone / tablette : petit bouton blanc sous « Ajouter un nouveau plat », avant « Mon compte ».
+// Même rubrique que l'entrée du menu latéral (setDashSection('themes')) : un seul système, deux présentations.
+function trThemesBoutonMobileHtml() {
+  if (typeof canSeeSection !== 'function' || !canSeeSection('themes')) return '';
+  return `<button type="button" onclick="setDashSection('themes')" class="card tr-mobile-themes-bouton" aria-label="${trThE(trThemesNom())}"><span class="tr-mobile-themes-icone">${ic('palette', 20, {stroke: '#fff'})}</span><span class="tr-mobile-themes-libelle">${trThE(trThemesNom())}</span></button>`;
+}
+function trThemesMajBoutonMobile() {
+  const el = document.getElementById('trMobileThemes'); if (!el) return;
+  el.innerHTML = trThemesBoutonMobileHtml();
+  if (typeof hydrateIcons === 'function') hydrateIcons(el);
+}
+// Le menu est dessiné avant que ce fichier soit chargé et avant la connexion : chaque dessin du menu
+// déclenche (une seule fois) la lecture de l'état du module sur le serveur.
+if (typeof renderDashNav === 'function') {
+  const trThemesRenderDashNavOrigine = renderDashNav;
+  renderDashNav = function () { const r = trThemesRenderDashNavOrigine.apply(this, arguments); try { trThemesModuleVisible(); } catch (e) {} return r; };
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && trThemesG.module !== null) { trThemesG.module = null; trThemesModuleVisible(); } });
 
