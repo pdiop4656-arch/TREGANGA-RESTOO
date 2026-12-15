@@ -203,7 +203,7 @@ if (!TR_PROTO_FONCTIONS.__trFiabilite) {
         }
       }
     }
-    trCompter(nom, !(res && res.error));
+    trCompter(nom, !(res && res.error) ? 'ok' : (info && (info.categorie === 'validation' || info.categorie === 'permission')) ? 'refus' : 'ko');
     if (res && res.error && info) {
       try { res.error.tr = info; res.error.message = info.message + (info.categorie === 'validation' || info.categorie === 'permission' ? '' : ' (réf. ' + info.reference + ')'); } catch (e) {}
       trJournaliserErreur(Object.assign({}, info, {operation: options.body && (options.body.action || options.body.operation) || '', nouvelle_tentative: tentative, duree_ms: Date.now() - debut}));
@@ -219,7 +219,8 @@ function trAssainir(t) {
   return String(t || '').replace(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[jeton]').replace(/Bearer\s+\S+/gi, 'Bearer [masqué]')
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[e-mail]').replace(/(key|token|secret|password|apikey)=([^&\s]+)/gi, '$1=[masqué]').slice(0, 500);
 }
-function trCompter(nom, ok) { const c = TR_FIAB.compteurs[nom] = TR_FIAB.compteurs[nom] || {ok: 0, ko: 0}; ok ? c.ok++ : c.ko++; }
+// ok = réponse servie ; refus = refus attendu (4xx de validation ou de permission, ce n'est pas une panne) ; ko = échec de service.
+function trCompter(nom, issue) { const c = TR_FIAB.compteurs[nom] = TR_FIAB.compteurs[nom] || {ok: 0, ko: 0, refus: 0}; c[issue] = (c[issue] || 0) + 1; }
 function trJournaliserErreur(e) {
   TR_FIAB.file.push({fonction: String(e.fonction || '').slice(0, 80), operation: String(e.operation || '').slice(0, 60), statut: e.statut || 0, code: String(e.code || '').slice(0, 60),
     categorie: e.categorie, message: trAssainir(e.technique), reference: e.reference || '', page: trAssainir(location.pathname + (location.search.includes('admin=1') ? '?admin=1' : '')),
