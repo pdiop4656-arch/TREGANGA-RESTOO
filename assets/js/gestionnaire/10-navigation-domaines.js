@@ -196,7 +196,8 @@ function domainFormatPrice(value){
 
 async function appelerFonctionDomaine(nom, corps){
   const {data,error}=await supabaseClient.functions.invoke(nom,{body:corps});
-  if(error) throw new Error(error.message || 'Erreur du service domaine.');
+  // L'erreur porte désormais son analyse (statut, catégorie, référence) : voir commun/01b-fiabilite.js.
+  if(error){ const e=new Error(error.message || 'Erreur du service domaine.'); e.tr=error.tr||null; throw e; }
   if(data?.error) throw new Error(typeof data.error==='string' ? data.error : (data.error.message || 'Erreur du service domaine.'));
   return data;
 }
@@ -210,15 +211,17 @@ function isDomainGiftEligible(row){
     Number(row.price || 0) <= DOMAINE_CADEAU_LIMITE_XOF;
 }
 
+let domainSearchNote='';
 function renderDomainSearchResults(){
   const box=document.getElementById('domainSearchResults');
   if(!box) return;
+  const noteHtml = domainSearchNote ? `<p class="domain-search-note" style="margin:0 0 10px;font-size:12.5px;font-weight:700;">${escapeHtml(domainSearchNote)}</p>` : '';
   if(!domainSearchResults.length){
-    box.innerHTML='<p style="font-size:12.5px;color:rgba(255,255,255,.70);">Aucun domaine disponible pour cette recherche.</p>';
+    box.innerHTML=noteHtml+'<p style="font-size:12.5px;color:rgba(255,255,255,.70);">Aucun domaine disponible pour cette recherche.</p>';
     return;
   }
   const statusHtml = domainPaymentStatus ? `<div style="margin-bottom:12px;padding:10px 12px;border:1px solid rgba(20,122,72,.22);background:rgba(20,122,72,.06);border-radius:10px;color:var(--forest);font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:7px;">${ic('loader',14,{className:'spin',stroke:'var(--forest)'})}${escapeHtml(domainPaymentStatus)}</div>` : '';
-  box.innerHTML=statusHtml + domainSearchResults.map((r,i)=>{
+  box.innerHTML=statusHtml + noteHtml + domainSearchResults.map((r,i)=>{
     const gift=isDomainGiftEligible(r);
     const price=gift ? '<span style="font-weight:700;color:var(--forest);">Offert pendant 1 an</span>' : `<span class="font-tabular">${domainFormatPrice(r.price)}</span>`;
     const disabled=r.available===false;
@@ -249,6 +252,7 @@ async function lancerRechercheDomaine(){
 
   domainSearchBusy=true;
   domainPaymentStatus='';
+  domainSearchNote='';
   domainSearchResults=[];
 
   /* Cache local : affichage immédiat sans attendre le réseau. */
@@ -274,28 +278,25 @@ async function lancerRechercheDomaine(){
     let pendingDomainRows=[];
     let currentBackendHasMore=false;
     let currentBackendNextBatch=null;
+    let listeExtensions=null;   // liste renvoyée par le premier lot, réutilisée pour les suivants
 
+    // Plus de nouvelle tentative aveugle : une seule reprise, différée, et uniquement si le serveur
+    // signale une indisponibilité temporaire (recherche en lecture seule : aucun risque de doublon).
     const fetchDomainBatch=async(batchIndex)=>{
-      const body={
-        action:'search',
-        operation:'search',
-        query,
-        search:query,
-        domain:query,
-        restaurant_id:RESTAURANT.id,
-        batch:batchIndex,
-        limit:5
-      };
+      const body={action:'search',operation:'search',query,search:query,domain:query,restaurant_id:RESTAURANT.id,batch:batchIndex,limit:5,
+        ...(listeExtensions?{tlds:listeExtensions}:{})};
       try{
-        return await appelerFonctionDomaine(DOMAIN_EDGE_SEARCH,body);
-      }catch(firstError){
-        return await appelerFonctionDomaine(DOMAIN_EDGE_SEARCH,{
-          action:'search',
-          query,
-          restaurant_id:RESTAURANT.id,
-          batch:batchIndex,
-          limit:5
-        });
+        const data=await appelerFonctionDomaine(DOMAIN_EDGE_SEARCH,body);
+        if(Array.isArray(data?.tlds) && data.tlds.length) listeExtensions=data.tlds;
+        if(batchIndex===0) domainSearchNote=Array.isArray(data?.pris) && data.pris.includes(query+'.com') ? `${query}.com est déjà enregistré par quelqu’un d’autre.` : '';
+        return data;
+      }catch(e){
+        if(!e?.tr?.temporaire) throw e;
+        if(box && !domainSearchResults.length) box.innerHTML='<p style="font-size:12.5px;color:var(--ink-faint);">Le fournisseur de domaines est surchargé, nouvelle tentative…</p>';
+        await new Promise(ok=>setTimeout(ok,Math.min(10,Number(e.tr.reessai_apres_s)||3)*1000));
+        const data=await appelerFonctionDomaine(DOMAIN_EDGE_SEARCH,body);
+        if(Array.isArray(data?.tlds) && data.tlds.length) listeExtensions=data.tlds;
+        return data;
       }
     };
 
@@ -364,11 +365,15 @@ async function lancerRechercheDomaine(){
 
   }catch(e){
     console.error('recherche-domaines:',e);
+    const msg=escapeHtml(e.message || 'Recherche impossible pour le moment.');
+    const reessayer=e?.tr && e.tr.categorie!=='validation' && e.tr.categorie!=='permission'
+      ? ` <button type="button" class="btn btn-outline btn-sm" style="margin-left:6px" onclick="lancerRechercheDomaine()">Réessayer</button>` : '';
     if(domainSearchResults.length){
       renderDomainSearchResults();
+      if(box) box.insertAdjacentHTML('beforeend',`<p style="font-size:12px;margin-top:10px;color:var(--ink-faint);">Recherche partielle : ${msg}${reessayer}</p>`);
     }else{
-      if(box) box.innerHTML='';
-      toast(e.message || 'Recherche impossible. Vérifiez la fonction recherche-domaines dans Supabase.');
+      if(box) box.innerHTML=`<p style="font-size:12.5px;">${msg}${reessayer}</p>`;
+      toast(e.message || 'Recherche impossible pour le moment.');
     }
   }finally{
     domainSearchBusy=false;
