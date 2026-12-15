@@ -243,8 +243,9 @@ async function trIexAnalyser(fichier) {
         (m.ressources_non_incluses || []).forEach(r => avert.push(`Ressource non incluse à l’export : ${r.url}`));
         if (z['bibliotheque/ressources.json']) { try { a.biblio = JSON.parse(trIexTexte(z['bibliotheque/ressources.json'])) || []; } catch (e) { avert.push('bibliotheque/ressources.json illisible : ignoré.'); } }
         if (m.version && m.version.empreinte && await trIexEmpreinte(a.def, a.css) !== m.version.empreinte) avert.push('L’empreinte de la définition ne correspond pas à celle de l’export : le paquet a été modifié après l’export.');
+      } else if (noms.some(n => /\.(php|liquid)$/i.test(n))) { throw new Error('Thème WordPress ou Shopify détecté (PHP/Liquid) : non pris en charge. Seuls les sites statiques HTML/CSS peuvent être importés.');
       } else if (noms.some(n => /\.html?$/i.test(n))) {
-        if (noms.some(n => /\.(php|liquid)$/i.test(n) || /(^|\/)(functions\.php|style\.css)$/.test(n) && noms.some(x => /wp-content|\.php$/.test(x)))) throw new Error('Thème WordPress ou Shopify détecté (PHP/Liquid) : non pris en charge. Seuls les sites statiques HTML/CSS peuvent être importés.');
+        if (false) throw new Error('Thème WordPress ou Shopify détecté (PHP/Liquid) : non pris en charge. Seuls les sites statiques HTML/CSS peuvent être importés.');
         a.type = 'Site statique (HTML, CSS, images)';
         trIexDepuisSiteStatique(z, a);
       } else throw new Error('Archive non reconnue : ni theme.json (paquet TerangaResto) ni page .html (site statique).');

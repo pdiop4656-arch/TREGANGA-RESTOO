@@ -250,6 +250,40 @@ const { chromium, fs, path, execFileSync, OUT, HOTE, ADMIN, journal, sql, contex
     if (!a.equals(b)) throw new Error(`captures différentes (${a.length} / ${b.length} octets)`); return `captures identiques octet pour octet (${a.length} octets)`;
   });
 
+  await etape(page, 'IE07 import d’un site statique .zip (compressé) : pages HTML/CSS/images conservées à l’identique', async () => {
+    const zip = path.join(OUT, 'site-statique.zip');
+    execFileSync('python3', ['-c', `import zipfile,sys
+z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED)
+z.writestr('site/index.html','<!doctype html><html><head><title>Chez Awa</title><link rel="stylesheet" href="css/style.css"></head><body><section class="awa"><h1>Chez Awa</h1><img src="img/plat.png" alt="plat"><a href="carte.html">La carte</a></section></body></html>')
+z.writestr('site/carte.html','<!doctype html><html><head><title>La carte</title><link rel="stylesheet" href="css/style.css"></head><body><section class="awa"><h1>Notre carte</h1></section></body></html>')
+z.writestr('site/css/style.css','.awa{background:#264653;color:#e9c46a;padding:32px}.awa h1{font-size:40px}')
+z.write(sys.argv[2],'site/img/plat.png')
+z.close()`, zip, path.join(__dirname, '../../assets/images/logo-admin.png')]);
+    await page.evaluate(() => { trIex.analyse = null; trIex.resultat = null; trLabSous('studio', 'importexport'); }); await attendre(page, () => document.getElementById('trIexFichier'));
+    await page.setInputFiles('#trIexFichier', zip); await attendre(page, () => trIex.analyse && (document.getElementById('trIexGoImport') || trIex.analyse.err.length), null, 30000);
+    const a = await page.evaluate(() => ({ type: trIex.analyse.type, err: trIex.analyse.err, infos: trIex.analyse.infos, pages: trIex.analyse.pages }));
+    await page.screenshot({ path: path.join(OUT, 'ie-07-site-statique.png') });
+    if (a.err.length) throw new Error(JSON.stringify(a.err));
+    await page.click('#trIexGoImport'); await attendre(page, () => trIex.resultat, null, 30000);
+    const id = await page.evaluate(() => trIex.resultat.theme), d = sql(ADMIN, 'tr_admin_theme_lire', { p_theme: id }).data.brouillon.definition;
+    const n = d.pages[0].sections[0].children[0];
+    if (d.pages.length !== 2 || !/theme-medias/.test(n.props.html) || !/#264653/.test(n.props.css) || !/#\/carte/.test(n.props.html)) throw new Error(JSON.stringify({ pages: d.pages.map(p => p.chemin), html: n.props.html.slice(0, 200) }));
+    return { type: a.type, pages: d.pages.map(p => `${p.nom} (#/${p.chemin})`), image: 'envoyée dans le stockage des thèmes', lien: 'carte.html → #/carte' };
+  });
+  await etape(page, 'IE08 import d’un export .json TerangaResto (format 2) et refus d’un fichier non pris en charge', async () => {
+    const ep = sql(ADMIN, 'tr_admin_theme_exporter', { p_theme: T.epure }).data; const j = path.join(OUT, 'export-epure.json'); fs.writeFileSync(j, JSON.stringify(ep));
+    const wp = path.join(OUT, 'theme-wordpress.zip'); execFileSync('python3', ['-c', "import zipfile,sys\nz=zipfile.ZipFile(sys.argv[1],'w');z.writestr('mon-theme/style.css','/* Theme Name: X */');z.writestr('mon-theme/index.php','<?php get_header(); ?>');z.writestr('mon-theme/page.html','<p>x</p>');z.close()", wp]);
+    await page.evaluate(() => { trIex.analyse = null; trIex.resultat = null; trLabRecharger(); }); await attendre(page, () => document.getElementById('trIexFichier'));
+    await page.setInputFiles('#trIexFichier', wp); await attendre(page, () => trIex.analyse, null, 30000);
+    const refus = await page.evaluate(() => trIex.analyse.err.join(' | '));
+    await page.setInputFiles('#trIexFichier', j); await attendre(page, () => trIex.analyse && trIex.analyse.fichier.endsWith('.json'), null, 30000);
+    const a = await page.evaluate(() => ({ type: trIex.analyse.type, err: trIex.analyse.err, pages: trIex.analyse.pages.length }));
+    if (!/WordPress/.test(refus) || a.err.length || a.pages !== 3) throw new Error(JSON.stringify({ refus, a }));
+    await page.click('#trIexGoImport'); await attendre(page, () => trIex.resultat, null, 30000);
+    const ok = await page.evaluate(() => trIex.resultat.identique);
+    if (!ok) throw new Error('définition différente'); return { wordpress: refus.slice(0, 90), json: a.type + ', 3 pages, importé à l’identique' };
+  });
+
   /* ============================== BIBLIOTHÈQUES (7) ============================== */
   await etape(page, 'BIB01 disposition horizontale : grandes cartes en rangées', async () => {
     await page.evaluate(() => trLabPage('bibliotheque', 'accueil')); await attendre(page, () => document.querySelectorAll('.trv3-rangee').length); await page.waitForTimeout(2500);
