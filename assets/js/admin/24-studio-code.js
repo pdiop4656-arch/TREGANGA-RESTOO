@@ -70,6 +70,7 @@ async function trIdeEcran() {
       <button type="button" class="trstu-ico" id="trStuRetablir" title="Rétablir" onclick="trStuRetablir();trLabRecharger()"><i class="fa-solid fa-rotate-right"></i></button>
       <button type="button" class="trstu-ico" onclick="trStuHistorique(this)"><i class="fa-solid fa-clock-rotate-left"></i> Historique</button>
       <button type="button" class="trstu-ico" onclick="trStuVersions()"><i class="fa-solid fa-code-branch"></i> Versions</button>
+      <button type="button" class="trstu-ico" style="background:#c9962f;color:#fff;border-color:transparent" title="Publier dans la boutique (phrase de confirmation)" onclick="trLabPublierDirect(trLab.studio.themeId)"><i class="fa-solid fa-rocket"></i> Publier</button>
       <button type="button" class="trstu-ico" onclick="trIdeRessources()"><i class="fa-regular fa-images"></i> Ressources</button>
       <span class="etat" id="trStuEtat">${trLab.studio.modifie ? 'Modifications non enregistrées.' : 'Brouillon à jour.'}</span>
       <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trIdeEnregistrer()"><i class="fa-solid fa-floppy-disk"></i> Enregistrer</button></div>

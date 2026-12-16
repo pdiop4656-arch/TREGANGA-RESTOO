@@ -39,7 +39,9 @@ const TR_LAB_BIBLIO = {
   non_utilises: ['Non utilisés', 'Appliqués par aucun restaurant.'],
   populaires: ['Populaires', 'Classés par utilisations et sélections réelles.']
 };
-const TR_LAB_STATUTS = {brouillon: ['Brouillon', ''], creation: ['En création', ''], test: ['En test', 'blue'], attente: ['En validation', 'warn'], valide: ['Validé', 'blue'], publie: ['Publié (interne)', 'good'], archive: ['Archivé', ''], suspendu: ['Suspendu', 'bad']};
+// Deux états seulement pour l'administrateur : Brouillon (pas encore publié) ou Publié. Les anciennes étapes
+// (création, test, validation) restent en base et sont enchaînées automatiquement par « Publier ».
+const TR_LAB_STATUTS = {brouillon: ['Brouillon', ''], creation: ['Brouillon', ''], test: ['Brouillon', ''], attente: ['Brouillon', ''], valide: ['Brouillon', ''], publie: ['Publié', 'good'], archive: ['Archivé', ''], suspendu: ['Suspendu', 'bad']};
 const TR_LAB_FORMULES = {free: 'Gratuit', starter: 'Starter', pro: 'Premium'};
 const TR_LAB_ACCES = {gratuit: 'Gratuit', payant: 'Payant', abonnement: 'Inclus dans une formule'};
 const TR_LAB_SECTIONS_ID = ['hero', 'galerie', 'categories', 'menu', 'meilleures_ventes', 'infos', 'avis'];
@@ -251,7 +253,7 @@ async function trLabVue() {
       ${autre(d.consultations, 'Consultations de fiches', 'Gestionnaires', "trLabOuvrirBiblio('tous','populaires')")}
       ${autre(d.selections, 'Sélections', 'Thèmes appliqués par les restaurants', "trLabOuvrirBiblio('populaires','populaires')")}</div>`, 'Valeurs lues dans les tables ; aucune donnée n’est estimée.')}
     ${trAdminPanel('Thèmes les plus utilisés', pop.length ? `<div class="tr-admin-table-wrap"><table class="trlab-table"><thead><tr><th>Thème</th><th>Statut</th><th>Restaurants</th><th>Sélections</th><th>Prévisualisations</th><th>Achats</th></tr></thead><tbody>
-      ${pop.map(t => `<tr><td data-l="Thème"><button type="button" class="tr-admin-inline-link" onclick="trLabOuvrirStudio('${t.id}')">${trLabE(t.nom)}</button></td><td data-l="Statut">${trLabStatut(t.statut)}</td><td data-l="Restaurants">${t.restaurants}</td><td data-l="Sélections">${t.selections}</td><td data-l="Prévisualisations">${t.previsualisations}</td><td data-l="Achats">${t.achats}</td></tr>`).join('')}</tbody></table></div>`
+      ${pop.map(t => `<tr><td data-l="Thème"><button type="button" class="tr-admin-inline-link" onclick="trLabOuvrirStudio('${t.id}')">${trLabE(t.nom)}</button></td><td data-l="Statut">${trLabEtatPublication(t)}</td><td data-l="Restaurants">${t.restaurants}</td><td data-l="Sélections">${t.selections}</td><td data-l="Prévisualisations">${t.previsualisations}</td><td data-l="Achats">${t.achats}</td></tr>`).join('')}</tbody></table></div>`
       : '<div class="tr-admin-empty">Aucune utilisation enregistrée pour l’instant : ce classement se remplira avec les prévisualisations, sélections et achats réels.</div>')}`;
 }
 function trLabBandeauPhase(r) {
@@ -306,7 +308,7 @@ async function trLabDupliquer(id) {
   if (!confirm('Dupliquer ce thème ? La copie est créée en brouillon, sans prix, sans étiquettes et invisible des restaurants.')) return;
   try { const t = await trLabAction('tr_admin_theme_dupliquer', {p_theme: id}, 'Copie créée en brouillon.'); trLabOuvrirStudio(t.id); } catch (e) {}
 }
-function trLabModale(html) { trLabFermerModale(); const m = document.createElement('div'); m.className = 'trlab-modale'; m.id = 'trLabModale'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.innerHTML = `<div>${html}</div>`; m.addEventListener('click', e => { if (e.target === m) trLabFermerModale(); }); document.body.appendChild(m); m.querySelector('input,select,button')?.focus(); }
+function trLabModale(html) { trLabFermerModale(); const m = document.createElement('div'); m.className = 'trlab-modale'; m.id = 'trLabModale'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.innerHTML = `<div>${html}</div>`; m.addEventListener('click', e => { if (e.target === m) trLabFermerModale(); }); (document.getElementById('view-admin-console') || document.body).appendChild(m); m.querySelector('input,select,button')?.focus(); }
 function trLabFermerModale() { document.getElementById('trLabModale')?.remove(); }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') trLabFermerModale(); });
 
@@ -573,12 +575,50 @@ window.addEventListener('message', ev => {
 
 /* 4. PRÉVISUALISATION ET TESTS --------------------------------------------------------------------- */
 function trLabOuvrirApercu(themeId, version) { trLab.apercu.version = version || null; if (typeof trLabV3Apercu === 'function') return trLabV3Apercu(themeId); trLabOuvrirStudio(themeId, 'editeur'); }
-const TR_LAB_CYCLE = [['brouillon', 'Brouillon'], ['creation', 'En création'], ['test', 'Test'], ['attente', 'En validation'], ['valide', 'Validé'], ['publie', 'Publié (interne)'], ['disponible', 'Disponible'], ['commercialise', 'Commercialisé']];
+const TR_LAB_CYCLE = [['brouillon', 'Brouillon'], ['disponible', 'Publié dans la boutique']];
 function trLabEtapeCycle(f) {
   const c = f.commerce || {};
-  if (f.statut === 'publie' && c.disponible_catalogue && c.type_acces === 'payant' && c.achat_autorise && !c.commercialisation_arretee) return 'commercialise';
-  if (f.statut === 'publie' && c.disponible_catalogue) return 'disponible';
-  return f.statut;
+  return f.statut === 'publie' && c.disponible_catalogue ? 'disponible' : 'brouillon';
+}
+/* Publication en une action : bouton « Publier » → phrase de confirmation → publié et disponible dans la boutique. */
+const TR_LAB_PHRASE_PUBLIER = 'je confirme que je publie';
+function trLabPublierBouton(f, extra) {
+  const c = f.commerce || {}, aPublier = !!(f.version_brouillon || f.version_test) || (f.statut === 'publie' && !c.disponible_catalogue) || f.statut === 'archive';
+  const libelle = f.statut === 'publie' && c.disponible_catalogue ? (aPublier ? 'Publier les modifications' : 'Publié') : 'Publier';
+  return `<button type="button" class="tr-admin-btn tr-admin-btn-gold" ${aPublier && f.statut !== 'suspendu' ? '' : 'disabled'} onclick="${extra || ''}trLabPublierDirect('${f.id}')"><i class="fa-solid fa-rocket"></i> ${libelle}</button>`;
+}
+function trLabEtatPublication(f) {
+  const c = f.commerce || {};
+  if (f.statut === 'suspendu') return trLabChip('Suspendu', 'bad');
+  if (f.statut === 'archive') return trLabChip('Archivé', '');
+  if (f.statut === 'publie' && c.disponible_catalogue) return trLabChip('Publié dans la boutique', 'good') + (f.version_brouillon || f.version_test ? ' ' + trLabChip('Modifications non publiées', 'warn') : '');
+  if (f.statut === 'publie') return trLabChip('Publié, retiré de la boutique', 'warn');
+  return trLabChip('Brouillon : pas encore publié', '');
+}
+async function trLabPublierDirect(id) {
+  try { if (typeof trStuEnregistrer === 'function' && trLab.studio && trLab.studio.themeId === id && trLab.studio.modifie) await trStuEnregistrer(false); } catch (e) {}
+  let f; try { f = await trLabRpc('tr_admin_theme_lire', {p_theme: id}); } catch (e) { trAdminSetNotice(e.message, true); return; }
+  const deja = f.statut === 'publie' && (f.commerce || {}).disponible_catalogue;
+  trLabModale(`<h3 style="margin:0 0 8px">${deja ? 'Publier les modifications' : 'Publier'} « ${trLabE(f.nom)} »</h3>
+    <p style="font-size:13.5px;margin:0 0 8px">${deja ? 'La dernière version enregistrée remplace la version publiée.' : 'Le thème devient immédiatement disponible dans la boutique des restaurants.'}
+      Les restaurants qui utilisent déjà ce thème gardent leur version actuelle ; prix, formules et conditions d’accès ne changent pas.</p>
+    <label for="trLabPhrase" style="font-size:13px;font-weight:700;display:block;margin:12px 0 6px">Pour confirmer, écrivez : <em>${TR_LAB_PHRASE_PUBLIER}</em></label>
+    <input class="tr-admin-input" id="trLabPhrase" autocomplete="off" style="width:100%" placeholder="${TR_LAB_PHRASE_PUBLIER}"
+      oninput="document.getElementById('trLabPublierOk').disabled = this.value.trim().replace(/\s+/g,' ').toLowerCase() !== '${TR_LAB_PHRASE_PUBLIER}'"
+      onkeydown="if(event.key==='Enter'&&!document.getElementById('trLabPublierOk').disabled)trLabPublierConfirmer('${f.id}')">
+    <div class="trlab-barre" style="justify-content:flex-end;margin-top:14px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Annuler</button>
+      <button type="button" class="tr-admin-btn tr-admin-btn-gold" id="trLabPublierOk" disabled onclick="trLabPublierConfirmer('${f.id}')"><i class="fa-solid fa-rocket"></i> Publier</button></div>`);
+  setTimeout(() => document.getElementById('trLabPhrase')?.focus(), 30);
+}
+async function trLabPublierConfirmer(id) {
+  const ph = (document.getElementById('trLabPhrase') || {}).value || '', btn = document.getElementById('trLabPublierOk'); if (btn) btn.disabled = true;
+  try {
+    const r = await trLabAction('tr_admin_theme_publier', {p_theme: id, p_confirmation: ph}, null);
+    trLabFermerModale(); trLab.cache = {};
+    trAdminSetNotice(`« ${r.nom || 'Thème'} » est publié et disponible dans la boutique. Ses images de boutique seront prêtes d’ici 30 minutes.`, false);
+    if (typeof trThemeImagesCharger === 'function') void trThemeImagesCharger(true);
+    trLabRecharger();
+  } catch (e) { if (btn) btn.disabled = false; }
 }
 async function trLabApercuStudio(f) {
   const a = trLab.apercu, versions = f.versions || [];
@@ -586,15 +626,10 @@ async function trLabApercuStudio(f) {
   const frise = `<ol class="trlab-cycle">${TR_LAB_CYCLE.map(([k, l], i) => `<li class="${i < iEtape ? 'fait' : i === iEtape ? 'actuel' : ''}">${trLabE(l)}</li>`).join('')}</ol>
     ${['archive', 'suspendu'].includes(f.statut) ? `<p>${trLabStatut(f.statut)} ${f.suspendu_motif ? trLabE(f.suspendu_motif) : ''}</p>` : ''}`;
   const b = (action, texte, actif, ton, aide) => `<button type="button" class="tr-admin-btn ${ton || 'tr-admin-btn-light'}" ${actif ? '' : `disabled ${aide ? `title="${trLabE(aide)}"` : ''}`} onclick="trLabTransition('${f.id}','${action}')">${texte}</button>`;
-  const enCours = trLab.studio.modifie ? '<p class="tr-admin-muted" style="font-size:11.5px;color:#a16207">Des modifications ne sont pas encore enregistrées : enregistrez avant d’envoyer en test.</p>' : '';
-  const etapes = `<div class="trlab-barre">
-      ${b('envoyer_test', '1 · Envoyer le brouillon en test', !!f.version_brouillon && f.statut !== 'suspendu', '', 'Aucun brouillon enregistré')}
-      ${b('demander_validation', '2 · Demander la validation', !!f.version_test && !['attente', 'valide', 'publie', 'suspendu'].includes(f.statut))}
-      ${b('valider', '3 · Valider la version de test', !!f.version_test && ['test', 'attente'].includes(f.statut))}
-      ${b('publier', '4 · Publier en interne', !!f.version_test && ['valide', 'publie'].includes(f.statut), 'tr-admin-btn-gold', 'Validez d’abord une version de test')}
-      ${['test', 'attente', 'valide'].includes(f.statut) ? b('renvoyer_brouillon', 'Renvoyer en création', true) : ''}
-      <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabPage('parametres','publications')">Disponibilité, retrait, archivage…</button></div>${enCours}
-    <p class="tr-admin-muted" style="font-size:11.5px">Publier en interne ne montre le thème à personne : la mise à disposition, la commercialisation, le masquage, la suspension et l’archivage sont des actions séparées (Paramètres avancés → Publication et retraits). Tant que l’exposition aux restaurants est fermée, aucun restaurant ne voit ni n’utilise les thèmes.</p>`;
+  const enCours = trLab.studio.modifie ? '<p class="tr-admin-muted" style="font-size:11.5px;color:#a16207">Des modifications ne sont pas encore enregistrées : elles seront enregistrées avant la publication.</p>' : '';
+  const etapes = `<div class="trlab-barre">${trLabEtatPublication(f)} ${trLabPublierBouton(f)}
+      <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabPage('parametres','publications')">Retirer, masquer, archiver…</button></div>${enCours}
+    <p class="tr-admin-muted" style="font-size:11.5px">« Publier » rend le thème disponible tout de suite dans la boutique (après une phrase de confirmation). Les restaurants qui l’utilisent gardent leur version jusqu’à leur mise à jour.</p>`;
   const choix = `<div class="trlab-barre">
     <select class="tr-admin-select" aria-label="Version" onchange="trLab.apercu.version=this.value?Number(this.value):null;trLabRecharger()"><option value="">Brouillon en cours (ou dernière version)</option>${versions.map(v => `<option value="${v.id}" ${v.id === a.version ? 'selected' : ''}>v${v.numero} — ${({brouillon: 'brouillon', test: 'test', publiee: 'publiée', remplacee: 'remplacée'})[v.etat]}</option>`).join('')}</select>
     <select class="tr-admin-select" aria-label="Données" onchange="trLab.apercu.source=this.value;trLabRecharger()"><option value="demo" ${a.source !== 'restaurant' ? 'selected' : ''}>Données de démonstration</option><option value="restaurant" ${a.source === 'restaurant' ? 'selected' : ''}>Données réelles d’un restaurant</option></select>
@@ -700,13 +735,12 @@ async function trLabPublications() {
   if (!themes.length) return trAdminPanel('Publications', '<div class="tr-admin-empty">Aucun thème.</div>');
   const b = (id, action, texte, ton, actif = true) => `<button type="button" class="tr-admin-btn ${ton || 'tr-admin-btn-light'}" ${actif ? '' : 'disabled'} onclick="trLabTransition('${id}','${action}')">${texte}</button>`;
   return trAdminPanel('Circuit de publication', `<ol class="tr-admin-muted" style="font-size:12.5px;margin:0 0 12px;padding-left:18px"><li>Brouillon puis en création (Studio, sauvegarde automatique)</li><li>Test : version figée visible de l’administration seulement</li><li>En validation, puis validé</li><li>Publication interne : version officielle, visible de personne</li><li>Mise à disposition dans le catalogue (disponible) — action séparée</li><li>Commercialisation : accès payant + achat autorisé (Classement → Tarifs)</li><li>Retraits distincts : masquer aux nouveaux, arrêter la vente, suspendre les utilisations, retirer du catalogue, archiver, suspension d’urgence</li></ol>
-    <div class="tr-admin-table-wrap"><table class="trlab-table"><thead><tr><th>Thème</th><th>Statut</th><th>Versions</th><th>Catalogue</th><th>Restaurants</th><th>Étapes</th><th>Retraits</th></tr></thead><tbody>
+    <div class="tr-admin-table-wrap"><table class="trlab-table"><thead><tr><th>Thème</th><th>Statut</th><th>Versions</th><th>Catalogue</th><th>Restaurants</th><th>Publication</th><th>Retraits</th></tr></thead><tbody>
     ${themes.map(t => { const c = t.commerce || {}; return `<tr><td data-l="Thème"><strong>${trLabE(t.nom)}</strong>${t.suspendu_motif ? `<div class="tr-admin-muted">Motif : ${trLabE(t.suspendu_motif)}</div>` : ''}</td><td data-l="Statut">${trLabStatut(t.statut)}</td>
       <td data-l="Versions">${t.version_publiee ? 'publiée v' + t.version_publiee.numero : '—'}${t.version_test ? ' · test v' + t.version_test.numero : ''}${t.version_brouillon ? ' · brouillon v' + t.version_brouillon.numero : ''}</td>
       <td data-l="Catalogue">${c.disponible_catalogue ? trLabChip('Disponible', 'good') : trLabChip('Non', '')}${c.masque_nouveaux ? ' ' + trLabChip('Masqué aux nouveaux', 'warn') : ''}${c.commercialisation_arretee ? ' ' + trLabChip('Vente arrêtée', 'warn') : ''}${c.utilisation_autorisee === false ? ' ' + trLabChip('Utilisation fermée', 'warn') : ''}</td>
       <td data-l="Restaurants">${t.restaurants}</td>
-      <td data-l="Étapes"><span style="display:inline-flex;gap:4px;flex-wrap:wrap">${b(t.id, 'envoyer_test', 'Envoyer en test', '', !!t.version_brouillon && t.statut !== 'suspendu')}${b(t.id, 'valider', 'Valider', '', !!t.version_test && ['test', 'attente'].includes(t.statut))}${b(t.id, 'publier', 'Publier (interne)', '', !!t.version_test && ['valide', 'publie'].includes(t.statut))}
-        ${b(t.id, 'rendre_disponible', 'Mettre à disposition', 'tr-admin-btn-gold', t.statut === 'publie' && !c.disponible_catalogue)}</span></td>
+      <td data-l="Publication">${trLabPublierBouton(t)}</td>
       <td data-l="Retraits"><span style="display:inline-flex;gap:4px;flex-wrap:wrap">
         <button type="button" class="tr-admin-btn tr-admin-btn-light" ${c.masque_nouveaux ? '' : ''} onclick="trLabCommerce('${t.id}',{masque_nouveaux:${!c.masque_nouveaux}},true)">${c.masque_nouveaux ? 'Réafficher aux nouveaux' : 'Masquer aux nouveaux clients'}</button>
         <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabCommerce('${t.id}',{commercialisation_arretee:${!c.commercialisation_arretee}},true)">${c.commercialisation_arretee ? 'Reprendre la vente' : 'Arrêter la vente'}</button>

@@ -148,14 +148,15 @@ function trV3CarteTheme(t, contexte) {
     ? `<button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabOuvrirStudio('${t.id}','editeur')"><i class="fa-solid fa-object-group"></i> Mode visuel</button>
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabOuvrirStudio('${t.id}','code')"><i class="fa-solid fa-code"></i> Code</button>
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabV3Apercu('${t.id}')"><i class="fa-solid fa-eye"></i> Aperçu</button>
-       <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trIexExporterModale('${t.id}')"><i class="fa-solid fa-file-export"></i> Exporter</button>`
+       <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trIexExporterModale('${t.id}')"><i class="fa-solid fa-file-export"></i> Exporter</button>
+       ${trLabPublierBouton(t)}`
     : `<button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabOuvrirStudio('${t.id}','editeur')">Ouvrir</button>
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabV3Apercu('${t.id}')">Aperçu</button>
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabOuvrirStudio('${t.id}','editeur')">Modifier</button>
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabDupliquer('${t.id}')">Dupliquer</button>
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabV3Renommer('${t.id}')">Renommer / classer</button>
-       <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabV3Cycle('${t.id}')">Publier…</button>`;
-  return `<article class="trv3-theme">${trV3ApercuTheme(t)}<div class="infos"><strong>${trV3E(t.nom)}</strong><div>${trLabStatut(t.statut)} ${trLabEtiquettesHtml(t.etiquettes)}</div>
+       ${trLabPublierBouton(t)}`;
+  return `<article class="trv3-theme">${trV3ApercuTheme(t)}<div class="infos"><strong>${trV3E(t.nom)}</strong><div>${trLabEtatPublication(t)} ${trLabEtiquettesHtml(t.etiquettes)}</div>
     ${trV3EtatImages(t)}
     ${t.description ? `<p>${trV3E(t.description)}</p>` : ''}<span class="meta">${trV3E(t.categorie || 'Sans catégorie')} · ${v ? 'v' + v.numero : 'aucune version'} · modifié ${trLabD(t.maj_le)}${t.restaurants ? ` · ${t.restaurants} restaurant(s)` : ''}</span>
     <div class="actions">${acts}</div></div></article>`;
@@ -211,9 +212,8 @@ async function trLabV3Cycle(id) {
   const b = (action, texte, actif, ton) => `<button type="button" class="tr-admin-btn ${ton || 'tr-admin-btn-light'}" ${actif ? '' : 'disabled'} onclick="trLabFermerModale();trLabTransition('${f.id}','${action}')">${texte}</button>`;
   trLabModale(`<h3 style="margin:0 0 8px">Publication — ${trV3E(f.nom)}</h3>
     <ol class="trlab-cycle">${TR_LAB_CYCLE.map(([k, l], j) => `<li class="${j < i ? 'fait' : j === i ? 'actuel' : ''}">${trV3E(l)}</li>`).join('')}</ol>
-    <div class="trlab-barre">${b('envoyer_test', '1 · Envoyer le brouillon en test', !!f.version_brouillon && f.statut !== 'suspendu')}${b('demander_validation', '2 · Demander la validation', !!f.version_test && !['attente', 'valide', 'publie', 'suspendu'].includes(f.statut))}
-      ${b('valider', '3 · Valider', !!f.version_test && ['test', 'attente'].includes(f.statut))}${b('publier', '4 · Publier (interne)', !!f.version_test && ['valide', 'publie'].includes(f.statut), 'tr-admin-btn-gold')}</div>
-    <p class="tr-admin-muted" style="font-size:11.5px">Publier en interne ne montre le thème à aucun restaurant. Mise à disposition, retrait et archivage : Paramètres avancés → Publication et retraits (fermés aux restaurants tant que l’ouverture commerciale n’est pas autorisée).</p>
+    <div class="trlab-barre">${trLabEtatPublication(f)} ${trLabPublierBouton(f, 'trLabFermerModale();')}</div>
+    <p class="tr-admin-muted" style="font-size:11.5px">Une phrase de confirmation suffit : le thème est publié et disponible dans la boutique. Retrait, masquage et archivage : Paramètres avancés → Publication et retraits.</p>
     <div class="trlab-barre" style="justify-content:flex-end"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Fermer</button></div>`);
 }
 

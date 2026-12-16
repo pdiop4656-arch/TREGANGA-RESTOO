@@ -351,6 +351,7 @@ async function trStuEcran() {
       ${ico('fa-expand', 'Plein écran de travail', "document.body.classList.toggle('trstu-immersif');setTimeout(trStuDimensionner,50)")}
       <button type="button" class="trstu-ico" title="Informations, étiquettes et commerce du thème" onclick="trStuInformations()"><i class="fa-solid fa-circle-info"></i> Thème</button>
       <button type="button" class="trstu-ico" title="Versions et publication" onclick="trStuVersions()"><i class="fa-solid fa-code-branch"></i> Versions</button>
+      <button type="button" class="trstu-ico" style="background:#c9962f;color:#fff;border-color:transparent" title="Publier dans la boutique (phrase de confirmation)" onclick="trLabPublierDirect(trLab.studio.themeId)"><i class="fa-solid fa-rocket"></i> Publier</button>
       <span class="etat" id="trStuEtat" aria-live="polite">${s.modifie ? 'Modifications non enregistrées.' : 'Brouillon à jour.'}</span>
       <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trStuEnregistrer(false)"><i class="fa-solid fa-floppy-disk"></i> Enregistrer</button>
     </div>
@@ -1248,10 +1249,8 @@ async function trStuVersions() {
   const b = (action, texte, actif) => `<button type="button" class="tr-admin-btn tr-admin-btn-light" ${actif ? '' : 'disabled'} onclick="trLabFermerModale();trLabTransition('${f.id}','${action}').then(()=>trStuVersions())">${texte}</button>`;
   trLabModale(`<h3 style="margin:0 0 8px">Versions et publication</h3>
     <ol class="trlab-cycle">${TR_LAB_CYCLE.map(([k, l], j) => `<li class="${j < i ? 'fait' : j === i ? 'actuel' : ''}">${trStuE(l)}</li>`).join('')}</ol>
-    ${trLab.studio.modifie ? '<p style="color:#a16207;font-size:12px">Des modifications ne sont pas enregistrées : enregistrez avant d’envoyer en test.</p>' : ''}
-    <div class="trlab-barre">${b('envoyer_test', '1 · Envoyer le brouillon en test', !!f.version_brouillon && f.statut !== 'suspendu')}${b('demander_validation', '2 · Demander la validation', !!f.version_test && !['attente', 'valide', 'publie', 'suspendu'].includes(f.statut))}
-      ${b('valider', '3 · Valider', !!f.version_test && ['test', 'attente'].includes(f.statut))}${b('publier', '4 · Publier (interne)', !!f.version_test && ['valide', 'publie'].includes(f.statut))}${['test', 'attente', 'valide'].includes(f.statut) ? b('renvoyer_brouillon', 'Renvoyer en création', true) : ''}</div>
-    <p class="tr-admin-muted" style="font-size:11.5px">Publier en interne ne montre le thème à aucun restaurant. Disponibilité, retrait, archivage : Paramètres avancés → Publication.</p>
+    <div class="trlab-barre">${trLabEtatPublication(f)} ${trLabPublierBouton(f, 'trLabFermerModale();')}</div>
+    <p class="tr-admin-muted" style="font-size:11.5px">« Publier » enregistre vos modifications puis rend le thème disponible tout de suite dans la boutique, après une phrase de confirmation.</p>
     <div class="trlab-panneau" id="trLabPanneau" style="max-height:46vh">${trLabPanneauVersions(f)}</div>
     <div class="trlab-barre" style="justify-content:flex-end;margin-top:10px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Fermer</button></div>`);
   document.querySelector('#trLabModale > div').classList.add('trstu-modale-large');

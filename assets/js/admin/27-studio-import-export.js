@@ -379,5 +379,6 @@ function trIexCanon(x) { return JSON.stringify(x, (k, v) => v && typeof v === 'o
 function trIexResultatHtml(r) {
   return `<section class="trv3-hp" style="margin-top:14px"><h4><span>Import terminé : ${trLabE(r.nom)}</span>${trLabChip(r.identique ? 'Apparence inchangée' : 'À vérifier', r.identique ? 'good' : 'warn')}</h4>
     <p class="expl">${r.pages} page(s) · ${r.images} image(s) envoyée(s) dans le stockage des thèmes · ${r.biblio} élément(s) de bibliothèque ajouté(s). ${r.identique ? 'La définition enregistrée par le serveur est identique à celle du paquet (seules les adresses d’images envoyées ont été remplacées).' : 'La définition relue diffère de celle du paquet.'}</p>
-    <div class="regl"><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trIex.resultat=null;trLabOuvrirStudio('${r.theme}','editeur')">Ouvrir dans le Mode visuel</button><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabV3Apercu('${r.theme}')">Aperçu complet</button></div></section>`;
+    <div class="regl"><button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trIex.resultat=null;trLabOuvrirStudio('${r.theme}','editeur')">Ouvrir dans le Mode visuel</button><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabV3Apercu('${r.theme}')">Aperçu complet</button>
+      <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabPublierDirect('${r.theme}')"><i class="fa-solid fa-rocket"></i> Publier dans la boutique</button></div></section>`;
 }
