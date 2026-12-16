@@ -276,19 +276,65 @@ async function trThemeCharger(restaurantId) {
   return data || null;
 }
 
+/* Lot 2 — aucun affichage de l'apparence classique avant le thème actif.
+   1. La lecture du thème part dès que l'identifiant du restaurant est connu (en parallèle des données).
+   2. L'écran de chargement existant (#restoSplash) reste affiché jusqu'à ce que le thème soit appliqué.
+   3. Repli : sans réponse après TR_THEME_ATTENTE_MAX_MS, le site s'affiche (jamais d'écran blanc permanent) ;
+      en cas d'erreur, apparence classique immédiatement. */
+const TR_THEME_ATTENTE_MAX_MS = 4000;
+function trThemePrecharger(restaurantId) {
+  try {
+    if (!restaurantId || typeof supabaseClient === 'undefined') return;
+    if (trThemeEtat.restaurantId === restaurantId && trThemeEtat.promesse) return;
+    trThemeEtat.restaurantId = restaurantId; trThemeEtat.theme = null; trThemeEtat.pret = false; trThemeEtat.erreur = null; trThemeEtat.signale = false;
+    trThemeEtat.promesse = trThemeCharger(restaurantId)
+      .then(t => { if (trThemeEtat.restaurantId === restaurantId) { trThemeEtat.theme = t; trThemeEtat.pret = true; } return t; })
+      .catch(err => { if (trThemeEtat.restaurantId === restaurantId) { trThemeEtat.erreur = err; trThemeEtat.pret = true; } return null; });
+  } catch (e) { /* jamais bloquant pour la vitrine */ }
+}
+
 /* Appelé à la fin de renderStorefrontHero() : idempotent, une seule lecture serveur par restaurant. */
 function trThemeVitrineAppliquer() {
   try {
     if (typeof RESTAURANT === 'undefined' || !RESTAURANT || !RESTAURANT.id || typeof supabaseClient === 'undefined') return;
     if (trThemeEtat.apercuDirect) { trThemeAppliquerDom(trThemeEtat.theme); return; }
-    if (trThemeEtat.restaurantId !== RESTAURANT.id) {
-      trThemeEtat.restaurantId = RESTAURANT.id; trThemeEtat.theme = null;
-      trThemeEtat.promesse = trThemeCharger(RESTAURANT.id).then(t => { trThemeEtat.theme = t; trThemeAppliquerDom(t); trThemeSignalerApercu(t, null); return t; })
-        .catch(err => { trThemeAppliquerDom(null); trThemeSignalerApercu(null, err); return null; });
-      return;
+    if (trThemeEtat.restaurantId !== RESTAURANT.id || !trThemeEtat.promesse) trThemePrecharger(RESTAURANT.id);
+    if (trThemeEtat.pret) { trThemeAppliquerDom(trThemeEtat.theme); trThemeSignalerUneFois(); return; }
+    if (!trThemeEtat.attenteDom) {
+      trThemeEtat.attenteDom = true;
+      const id = trThemeEtat.restaurantId;
+      trThemeEtat.promesse.then(() => {
+        trThemeEtat.attenteDom = false;
+        if (trThemeEtat.restaurantId !== id || typeof RESTAURANT === 'undefined' || !RESTAURANT || RESTAURANT.id !== id) return;
+        trThemeAppliquerDom(trThemeEtat.theme); trThemeSignalerUneFois();
+      });
     }
-    trThemeAppliquerDom(trThemeEtat.theme);
   } catch (e) { /* jamais bloquant pour la vitrine */ }
+}
+function trThemeSignalerUneFois() {
+  if (trThemeEtat.signale) return; trThemeEtat.signale = true;
+  try { trThemeSignalerApercu(trThemeEtat.theme, trThemeEtat.erreur || null); } catch (e) {}
+}
+// Lecture anticipée : dès que la vitrine connaît le restaurant (avant tout rendu).
+if (typeof loadRestaurantPublicFast === 'function') {
+  const trThemeChargementPublicOrigine = loadRestaurantPublicFast;
+  loadRestaurantPublicFast = function (restaurantId) { trThemePrecharger(restaurantId); return trThemeChargementPublicOrigine.apply(this, arguments); };
+}
+// L'écran de chargement ne disparaît qu'une fois le thème actif appliqué (ou après le délai de repli).
+if (typeof hideRestoSplash === 'function') {
+  const trThemeMasquerChargementOrigine = hideRestoSplash;
+  hideRestoSplash = function () {
+    const self = this, args = arguments, p = trThemeEtat.promesse;
+    if (!p || trThemeEtat.pret) return trThemeMasquerChargementOrigine.apply(self, args);
+    let fait = false;
+    const fin = () => {
+      if (fait) return; fait = true;
+      try { if (trThemeEtat.pret && typeof RESTAURANT !== 'undefined' && RESTAURANT && RESTAURANT.id === trThemeEtat.restaurantId) trThemeVitrineAppliquer(); } catch (e) {}
+      trThemeMasquerChargementOrigine.apply(self, args);
+    };
+    p.then(() => requestAnimationFrame(() => requestAnimationFrame(fin)));   // laisser le thème se peindre sous l'écran de chargement
+    setTimeout(fin, TR_THEME_ATTENTE_MAX_MS);
+  };
 }
 
 /* Prévisualisation intégrée (Laboratoire / gestionnaire) : bandeau d'information et dialogue avec
