@@ -77,7 +77,7 @@
      si une nouvelle icône fa-… est ajoutée. -->
 <link rel="stylesheet" href="/assets/css/icones.css?v=4f643b8e99">
 <link rel="stylesheet" href="/assets/css/commun-entete.css?v=06c3dadf6a">
-<script src="/assets/js/chargeur.js?v=a4e95039c6"></script>
+<script src="/assets/js/chargeur.js?v=b1b297fa55"></script>
 
 </head>
 <body>
@@ -708,6 +708,8 @@
   function chemin(){
     var h=hote(),p;
     try{p=new URLSearchParams(location.search);}catch(e){return null;}
+    // Prévisualisations et miniatures de thèmes : ce ne sont pas des visites du restaurant.
+    if(p.has('tr_apercu_theme'))return null;
     // Démonstration : elle n'existe que sur les prévisualisations Vercel de ce projet (voir chargeur.js).
     // Seules les pages de démo actives y sont comptées (environnement « preview » chez Vercel).
     if(/^treganga-restoo-[a-z0-9-]+-jawliner-senegal\.vercel\.app$/.test(h)&&h!=='treganga-restoo-jawliner-senegal.vercel.app'&&h.indexOf('treganga-restoo-git-main-')!==0){

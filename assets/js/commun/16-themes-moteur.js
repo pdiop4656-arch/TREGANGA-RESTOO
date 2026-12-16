@@ -342,6 +342,11 @@ if (typeof hideRestoSplash === 'function') {
 function trThemeSignalerApercu(theme, err) {
   if (!trThemeParametresApercu() || !window.__TR_APERCU_THEME) return;
   let b = document.getElementById('trThemeBandeauApercu');
+  if (!b && trThemeModeMiniature()) {
+    // Miniature de la boutique : pas de bandeau, seulement le signal « prêt » à la page parente.
+    try { if (window.parent && window.parent !== window) window.parent.postMessage({type: 'tr-theme-apercu-pret', ok: !err, message: err ? String(err.message || err) : '', version: theme && theme.version_id}, location.origin); } catch (e) {}
+    return;
+  }
   if (!b) {
     b = document.createElement('div'); b.id = 'trThemeBandeauApercu'; b.setAttribute('role', 'status');
     b.style.cssText = 'position:sticky;bottom:0;left:0;right:0;z-index:5000;background:#1f2937;color:#fff;font:600 12px/1.4 system-ui,sans-serif;padding:8px 12px;text-align:center';
@@ -526,10 +531,15 @@ function trThemeGrilleBoutique(themes, vitrineBrute, appareil, opts) {
   const ordre = (Array.isArray(c.ordre) && c.ordre.length ? c.ordre : TR_THEME_VITRINE_DEFAUT.carte.ordre).filter(x => ['image', 'etiquettes', 'nom', 'description', 'prix', 'boutons'].includes(x));
   const carte = (t, i) => {
     const parts = {
-      image: `<div style="position:relative;${hImg ? `height:${hImg}px` : `aspect-ratio:${ratio}`};overflow:hidden;background:#eee">${trThemeUrlSure(t.image_couverture) ? `<img src="${trThemeEsc(t.image_couverture)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover">` : trThemeVignette(t.definition_apercu, {rayon: '0', ratio: hImg ? 'auto' : ratio})}
-        ${t.mis_en_avant ? '<span style="position:absolute;top:8px;left:8px;background:#c9962f;color:#fff;font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px">En avant</span>' : ''}${t.nouveaute ? '<span style="position:absolute;top:8px;right:8px;background:#1f2330;color:#fff;font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px">Nouveau</span>' : ''}</div>`,
+      image: (() => {
+        const couv = trThemeUrlSure(t.image_couverture), mini = !couv && o.miniature ? o.miniature(t) : '';
+        const pastilles = o.pastilles ? `<span style="position:absolute;top:8px;left:8px;right:8px;display:flex;flex-wrap:wrap;gap:4px;z-index:2;pointer-events:none">${o.pastilles(t)}</span>`
+          : `${t.mis_en_avant ? '<span style="position:absolute;top:8px;left:8px;background:#c9962f;color:#fff;font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px">En avant</span>' : ''}${t.nouveaute ? '<span style="position:absolute;top:8px;right:8px;background:#1f2330;color:#fff;font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px">Nouveau</span>' : ''}`;
+        return `<div ${mini ? `data-tr-miniature="${trThemeEsc(mini)}"` : ''} style="position:relative;${hImg ? `height:${hImg}px` : `aspect-ratio:${ratio}`};overflow:hidden;background:#eee">${couv ? `<img src="${trThemeEsc(t.image_couverture)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover">` : trThemeVignette(t.definition_apercu, {rayon: '0', ratio: hImg ? 'auto' : ratio})}
+        ${pastilles}</div>`;
+      })(),
       etiquettes: c.afficher.etiquettes === false || !(t.etiquettes || []).length ? '' : `<div>${(t.etiquettes || []).filter(e => e.active !== false && e.affichee !== false).slice(0, 3).map(e => `<span style="display:inline-block;border-radius:999px;padding:1px 8px;font-size:10.5px;font-weight:700;margin:0 3px 3px 0;background:${trThemeCouleurSure(e.couleur, '#3868aa')};color:#fff">${trThemeEsc(e.nom)}</span>`).join('')}</div>`,
-      nom: `<strong style="display:block;font-size:14.5px">${trThemeEsc(t.nom)}</strong>`,
+      nom: `<strong style="display:block;font-size:14.5px">${trThemeEsc(t.nom)}</strong>${o.infos ? o.infos(t) : ''}`,
       description: c.afficher.description === false || !t.description ? '' : `<p style="margin:4px 0 0;font-size:12px;color:#666;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${trThemeEsc(t.description)}</p>`,
       prix: c.afficher.prix === false ? '' : `<div style="margin-top:6px;font-weight:800;font-size:13px">${trThemeEsc(o.prix ? o.prix(t) : '')}</div>`,
       boutons: (b.visible === false && b2.visible === false) ? '' : `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:${b.position === 'haut' ? '0' : '10px'};justify-content:${align === 'center' ? 'center' : 'flex-start'}">
@@ -537,7 +547,7 @@ function trThemeGrilleBoutique(themes, vitrineBrute, appareil, opts) {
         ${b2.visible === false ? '' : `<button type="button" ${o.attrBouton ? o.attrBouton(t, 'secondaire') : ''} style="cursor:pointer;background:${b2.style === 'plein' ? '#1f2330' : 'transparent'};color:${b2.style === 'plein' ? '#fff' : '#1f2330'};border:1px solid #1f2330;border-radius:${bray};padding:${bpad};font:inherit;font-weight:700;font-size:12.5px">${trThemeEsc(b2.texte || 'Prévisualiser')}</button>`}</div>`};
     const corps = ordre.filter(x => x !== 'image' && !(x === 'boutons' && b.position === 'haut')).map(x => parts[x]).join('');
     const avecImage = ordre.includes('image');
-    return `<article class="tr-theme-carte" data-index="${i}" ${i >= initial && vp.actif ? 'hidden' : ''} style="background:#fff;border-radius:${rayon}px;overflow:hidden;box-shadow:${ombre};border:1px solid rgba(0,0,0,.07);display:flex;flex-direction:column;text-align:${align}">
+    return `<article class="tr-theme-carte" data-index="${i}" ${i >= initial && vp.actif ? 'hidden' : ''} style="background:#fff;color:#1f2330;border-radius:${rayon}px;overflow:hidden;box-shadow:${ombre};border:1px solid rgba(0,0,0,.07);display:flex;flex-direction:column;text-align:${align}">
       ${avecImage && ordre.indexOf('image') === 0 ? parts.image : ''}<div style="padding:12px 14px;flex:1;display:flex;flex-direction:column">${b.position === 'haut' ? parts.boutons : ''}${corps}</div>${avecImage && ordre.indexOf('image') > 0 ? parts.image : ''}</article>`;
   };
   const id = 'trg' + Math.random().toString(36).slice(2, 8);
@@ -545,6 +555,72 @@ function trThemeGrilleBoutique(themes, vitrineBrute, appareil, opts) {
   return `<div id="${id}"><style>#${id} .tr-grille{display:grid;gap:${gap}px;grid-template-columns:repeat(${n(dev)},minmax(0,1fr))}${o.responsive ? `@media (max-width:1024px){#${id} .tr-grille{grid-template-columns:repeat(${n('t')},minmax(0,1fr))}}@media (max-width:640px){#${id} .tr-grille{grid-template-columns:repeat(${n('m')},minmax(0,1fr))}}` : ''}</style>
     <div class="tr-grille">${themes.map(carte).join('') || `<p style="color:#888;font-size:13px">${trThemeEsc(o.vide || 'Aucun thème.')}</p>`}</div>${plus}</div>`;
 }
+/* ---------- MINIATURES RÉELLES (lot 3) ----------
+   Une carte sans image commerciale montre le vrai site produit par le thème (données de démonstration,
+   commandes bloquées), rendu à 1280 px de large puis réduit à la taille de la carte. Aucun service externe,
+   aucune capture stockée : la miniature n'est chargée que lorsque la carte est à l'écran, quelques-unes à la
+   fois, et déchargée quand elle s'en éloigne. En cas d'échec ou de lenteur, la vignette dessinée reste. */
+const TR_THEME_MINI_LARGEUR = 1280;
+const trThemeMini = {obs: null, actives: new Set(), file: [], enCours: 0};
+function trThemeMiniLimites() { const tel = window.innerWidth <= 640; return {vivantes: tel ? 3 : 6, simultanees: tel ? 1 : 2, delai: 15000}; }
+function trThemeMiniatures(racine) {
+  try {
+    if (!racine || typeof IntersectionObserver === 'undefined') return;
+    if (trThemeMini.obs) trThemeMini.obs.disconnect();
+    trThemeMini.actives.forEach(b => { if (!b.isConnected) trThemeMiniDecharger(b); });
+    trThemeMini.file = trThemeMini.file.filter(b => b.isConnected);
+    trThemeMini.obs = new IntersectionObserver(entrees => entrees.forEach(e => {
+      const b = e.target;
+      if (e.isIntersecting) { if (!b.__trMini && !trThemeMini.file.includes(b)) { trThemeMini.file.push(b); trThemeMiniSuivante(); } }
+      else { trThemeMini.file = trThemeMini.file.filter(x => x !== b); if (b.__trMini && trThemeMini.actives.size > trThemeMiniLimites().vivantes) trThemeMiniDecharger(b); }
+    }), {rootMargin: '250px 0px'});
+    racine.querySelectorAll('[data-tr-miniature]').forEach(b => trThemeMini.obs.observe(b));
+  } catch (e) { /* la vignette dessinée reste affichée */ }
+}
+function trThemeMiniSuivante() {
+  const lim = trThemeMiniLimites();
+  while (trThemeMini.enCours < lim.simultanees && trThemeMini.file.length) {
+    const b = trThemeMini.file.shift(); if (!b.isConnected || b.__trMini) continue;
+    // Au-delà du nombre de miniatures vivantes : on libère la plus ancienne hors écran.
+    if (trThemeMini.actives.size >= lim.vivantes) {
+      const vieille = [...trThemeMini.actives].find(x => { const r = x.getBoundingClientRect(); return r.bottom < -250 || r.top > window.innerHeight + 250 || !x.isConnected; });
+      if (vieille) trThemeMiniDecharger(vieille); else { trThemeMini.file.unshift(b); return; }
+    }
+    trThemeMiniCharger(b, lim.delai);
+  }
+}
+function trThemeMiniCharger(b, delai) {
+  const url = b.getAttribute('data-tr-miniature'); if (!/^\/\?resto=/.test(url || '')) return;
+  const f = document.createElement('iframe');
+  f.className = 'tr-theme-mini-cadre'; f.title = ''; f.tabIndex = -1; f.setAttribute('aria-hidden', 'true'); f.setAttribute('scrolling', 'no');
+  const ech = () => { const s = (b.clientWidth || 300) / TR_THEME_MINI_LARGEUR; f.style.transform = `scale(${s})`; f.style.height = Math.ceil((b.clientHeight || 225) / s) + 'px'; };
+  f.style.cssText = `position:absolute;top:0;left:0;width:${TR_THEME_MINI_LARGEUR}px;border:0;transform-origin:0 0;pointer-events:none;opacity:0;transition:opacity .35s;background:#fff`;
+  b.__trMini = {f, fini: false}; trThemeMini.actives.add(b); trThemeMini.enCours++;
+  const terminer = ok => {
+    const m = b.__trMini; if (!m || m.fini) return; m.fini = true; clearTimeout(m.minuteur); window.removeEventListener('message', m.ecoute);
+    trThemeMini.enCours = Math.max(0, trThemeMini.enCours - 1);
+    if (ok) { setTimeout(() => { if (b.__trMini === m) { f.style.opacity = '1'; b.setAttribute('data-tr-miniature-etat', 'pret'); } }, 700); }
+    else { trThemeMiniDecharger(b); b.setAttribute('data-tr-miniature-etat', 'echec'); b.removeAttribute('data-tr-miniature'); }
+    trThemeMiniSuivante();
+  };
+  b.__trMini.ecoute = ev => { if (ev.source === f.contentWindow && ev.origin === location.origin && ev.data && ev.data.type === 'tr-theme-apercu-pret') terminer(!!ev.data.ok); };
+  window.addEventListener('message', b.__trMini.ecoute);
+  b.__trMini.minuteur = setTimeout(() => terminer(false), delai);
+  if (typeof ResizeObserver !== 'undefined') { b.__trMini.ro = new ResizeObserver(ech); b.__trMini.ro.observe(b); }
+  ech(); f.src = url; b.appendChild(f);
+}
+function trThemeMiniDecharger(b) {
+  const m = b.__trMini; if (!m) return;
+  if (!m.fini) { m.fini = true; clearTimeout(m.minuteur); window.removeEventListener('message', m.ecoute); trThemeMini.enCours = Math.max(0, trThemeMini.enCours - 1); }
+  try { m.ro && m.ro.disconnect(); } catch (e) {}
+  try { m.f.src = 'about:blank'; m.f.remove(); } catch (e) {}
+  b.__trMini = null; trThemeMini.actives.delete(b); b.removeAttribute('data-tr-miniature-etat');
+}
+function trThemeModeMiniature() { try { return new URLSearchParams(location.search).get('tr_miniature') === '1' && !!trThemeParametresApercu(); } catch (e) { return false; } }
+if (trThemeModeMiniature()) {
+  try { const s = document.createElement('style'); s.textContent = 'html,body{overflow:hidden!important;scrollbar-width:none}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}#trThemeBandeauApercu{display:none!important}'; (document.head || document.documentElement).appendChild(s); } catch (e) {}
+}
+
 function trThemeVoirPlus(id, n) {
   const racine = document.getElementById(id); if (!racine) return;
   const caches = [...racine.querySelectorAll('.tr-theme-carte[hidden]')];
