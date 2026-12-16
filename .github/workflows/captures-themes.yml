@@ -1,0 +1,41 @@
+# Images réelles des thèmes (boutique et administration), générées à l'avance.
+# Aucun secret : la fonction Edge tr-theme-captures vérifie le jeton OIDC signé par GitHub
+# (ce dépôt, branche main, ce fichier uniquement). Dépôt public : exécutions gratuites.
+name: Captures des thèmes
+on:
+  schedule: [{ cron: "*/30 * * * *" }]
+  workflow_dispatch:
+    inputs:
+      tous: { description: "Tout régénérer", type: boolean, default: false }
+  push:
+    branches: [main]
+    paths:
+      - assets/js/commun/16-themes-moteur.js
+      - assets/js/commun/17-themes-rendu.js
+      - assets/js/commun/09-vitrine.js
+      - assets/css/commun-corps-*.css
+      - tools/captures/**
+      - .github/workflows/captures-themes.yml
+permissions: { contents: read, id-token: write }
+concurrency: { group: captures-themes, cancel-in-progress: false }
+jobs:
+  captures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - id: verif
+        name: Versions à capturer
+        env: { TOUS: "${{ inputs.tous }}" }
+        run: node tools/captures/generer.js --verifier
+      - name: Installer le navigateur et l'encodeur WebP
+        if: steps.verif.outputs.nombre != '0'
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 sharp@0.33.5
+          npx playwright install --with-deps chromium
+      - name: Générer et envoyer les images
+        if: steps.verif.outputs.nombre != '0'
+        env: { TOUS: "${{ inputs.tous }}" }
+        run: node tools/captures/generer.js

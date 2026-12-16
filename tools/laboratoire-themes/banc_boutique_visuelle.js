@@ -17,14 +17,24 @@ const JEU = [
   ['ker-cafe', { type_acces: 'gratuit', collections: ['Cafés'], position: 7 }, 'Disponible pour vous'],
   ['baobab-nuit', { type_acces: 'gratuit', position: 8 }, 'Disponible pour vous']
 ];
-const NOMS = {};
+const NOMS = {}, MESURES = [];
+const CAPTURES = process.env.BANC_CAPTURES || '';   // dossier d'images générées par tools/captures/generer.js --local
+const STOCK = 'https://nkbvzfdnhsyyjrwwtjfc.supabase.co/storage/v1/object/public/theme-medias/captures/banc/';
 function preparer() {
+  execFileSync('psql', ['-h', '/tmp/pgtl', '-p', '5499', '-U', 'postgres', '-d', 'tl_ui', '-qAt', '-f', require('path').join(__dirname, '../../supabase/migrations-appliquees/2026-12-16/20261216_captures_themes.sql')], { encoding: 'utf8' });
+  psql(`update public.tr_theme_versions set captures = null`);
   psql(`update public.tr_theme_reglages set laboratoire_actif=true, exposition_restaurants=true, module_actif=true, boutique_active=true, achats_autorises=true, utilisation_active=true, previsualisations_autorisees=true, consultations_autorisees=true where id=1`);
   for (const [slug, reglages] of JEU) {
     const id = psql(`select id from public.tr_themes where slug='${slug}'`); NOMS[slug] = psql(`select nom from public.tr_themes where slug='${slug}'`);
     for (const a of ['demander_validation', 'valider', 'publier', 'rendre_disponible']) sql(ADMIN, 'tr_admin_theme_action', { p_theme: id, p_action: a });
     const r = sql(ADMIN, 'tr_admin_theme_commerce', { p_theme: id, p_reglages: Object.assign({ visible_boutique: true, achat_autorise: true, utilisation_autorisee: true }, reglages) });
     if (!r.ok) throw new Error(`${slug} : ${r.message}`);
+  }
+  if (CAPTURES) for (const [slug] of JEU) {
+    const vid = psql(`select version_publiee_id from public.tr_themes where slug='${slug}'`);
+    const f = n => `${STOCK}${vid}-${n}.webp`;
+    if (fs.existsSync(path.join(CAPTURES, `${vid}-d800.webp`)))
+      psql(`update public.tr_theme_versions set captures = '${JSON.stringify({ fichiers: { d480: f('d480'), d800: f('d800'), d1280: f('d1280'), m360: f('m360'), m720: f('m720') }, empreinte: '', moteur: 'banc', le: new Date().toISOString() })}'::jsonb where id = ${vid}`);
   }
   psql(`delete from public.tr_theme_affectations where restaurant_id='${RESTO}'`);
   psql(`insert into public.tr_theme_affectations (restaurant_id, theme_id, version_id, acces) select '${RESTO}', id, version_publiee_id, 'gratuit' from public.tr_themes where slug='audace'`);
@@ -36,13 +46,23 @@ const APPAREILS = [['telephone', { width: 390, height: 844 }], ['tablette', { wi
   for (const [nom, vp] of APPAREILS) {
     const { ctx, page } = await contexte(browser, 'gestionnaire', nom === 'telephone');
     await page.setViewportSize(vp);
+    if (CAPTURES) await ctx.route('**/storage/v1/object/public/theme-medias/captures/banc/**', r => { const n = r.request().url().split('/').pop(); const f = path.join(CAPTURES, n);
+      return fs.existsSync(f) ? r.fulfill({ status: 200, contentType: 'image/webp', headers: { 'cache-control': 'public, max-age=31536000' }, body: fs.readFileSync(f) }) : r.fulfill({ status: 404, body: '' }); });
     await page.goto(`https://${HOTE}/?demo=gestionnaire`, { waitUntil: 'load' });
     await etape(page, `[${nom}] boutique : ouverture, cartes affichées`, async () => {
       await attendre(page, () => typeof setDashSection === 'function' && typeof RESTAURANT !== 'undefined' && RESTAURANT && RESTAURANT.id);
       await page.waitForTimeout(1500);
+      const t0 = Date.now();
       await page.evaluate(() => setDashSection('themes'));
       await attendre(page, () => document.querySelectorAll('#trThListe .tr-theme-carte').length > 0, null, 20000);
-      return page.evaluate(() => document.querySelectorAll('#trThListe .tr-theme-carte').length);
+      const tCartes = Date.now() - t0;
+      // Première vraie image visible : capture pré-générée chargée, ou à défaut miniature réelle prête.
+      await attendre(page, () => [...document.querySelectorAll('img[data-tr-capture]')].some(i => i.complete && i.naturalWidth > 0) || !!document.querySelector('[data-tr-miniature-etat="pret"]'), null, 45000);
+      const tImage = Date.now() - t0;
+      const r = await page.evaluate(() => ({ cartes: document.querySelectorAll('#trThListe .tr-theme-carte').length, captures: document.querySelectorAll('#trThListe img[data-tr-capture]').length,
+        prioritaires: [...document.querySelectorAll('#trThListe img[data-tr-capture][fetchpriority="high"]')].length }));
+      MESURES.push({ appareil: nom, mode: CAPTURES ? 'captures' : 'miniatures', cartes_ms: tCartes, premiere_image_ms: tImage, ...r });
+      return `${r.cartes} cartes en ${tCartes} ms, première vraie image en ${tImage} ms (${r.captures} images pré-générées, ${r.prioritaires} prioritaires)`;
     }, `boutique_${nom}_haut`);
     await etape(page, `[${nom}] filtres en pastilles, aucune grande rubrique`, async () => {
       const r = await page.evaluate(() => ({ rubriques: document.querySelectorAll('.trth-rubrique').length,
@@ -70,7 +90,7 @@ const APPAREILS = [['telephone', { width: 390, height: 844 }], ['tablette', { wi
       if (erreurs.length) throw new Error(erreurs.join(' ; '));
       return `${cartes.length} cartes vérifiées`;
     });
-    await etape(page, `[${nom}] miniatures réelles : vrai site du thème, sans bandeau, nombre limité`, async () => {
+    if (!CAPTURES) await etape(page, `[${nom}] miniatures réelles : vrai site du thème, sans bandeau, nombre limité`, async () => {
       await attendre(page, () => document.querySelectorAll('[data-tr-miniature-etat="pret"]').length >= 1, null, 40000);
       await page.waitForTimeout(1500);
       const r = await page.evaluate(() => {
@@ -92,6 +112,53 @@ const APPAREILS = [['telephone', { width: 390, height: 844 }], ['tablette', { wi
       if (n1 !== '5 thèmes' || n2 !== '8 thèmes') throw new Error(`${n1} / ${n2}`);
       return `${n1} → ${n2}`;
     });
+    await etape(page, `[${nom}] deux actions par carte, thème actif en tête, aucun clic ambigu`, async () => {
+      const r = await page.evaluate(() => [...document.querySelectorAll('#trThListe .tr-theme-carte')].map(c => ({ nom: (c.querySelector('strong') || {}).textContent,
+        boutons: [...c.querySelectorAll('button')].map(b => b.textContent.trim()), marque: c.classList.contains('tr-theme-carte-marquee') })));
+      const premier = r[0], erreurs = [];
+      if (!premier || premier.nom !== NOMS.audace || !premier.marque || premier.boutons.join('|') !== 'Voir le thème|Personnaliser') erreurs.push('actif : ' + JSON.stringify(premier));
+      r.slice(1).forEach(c => { if (c.boutons.length !== 2 || c.boutons[0] !== 'Voir le thème' || !/^Ajouter/.test(c.boutons[1])) erreurs.push(JSON.stringify(c)); });
+      await page.click('#trThListe .tr-theme-carte:nth-child(2) img, #trThListe .tr-theme-carte:nth-child(2) .tr-theme-vignette', { force: true }).catch(() => {});
+      await page.click('#trThListe .tr-theme-carte:nth-child(2) p', { force: true }).catch(() => {});
+      await page.waitForTimeout(400);
+      const vue = await page.evaluate(() => trThemesG.vue);
+      if (vue !== 'catalogue') erreurs.push('clic hors bouton : vue ' + vue);
+      if (erreurs.length) throw new Error(erreurs.join(' ; '));
+      return `${r.length} cartes : « Voir le thème » + « Ajouter » ; ${premier.nom} en tête avec « Personnaliser »`;
+    });
+    await etape(page, `[${nom}] « Voir le thème » : présentation complète en grand, retour au catalogue`, async () => {
+      await page.evaluate(n => { const c = [...document.querySelectorAll('#trThListe .tr-theme-carte')].find(x => (x.querySelector('strong') || {}).textContent === n); c.querySelector('.trth-voir').click(); }, NOMS.prestige);
+      await attendre(page, () => { const f = document.getElementById('trThIframe'); return f && f.classList.contains('pret'); }, null, 30000);
+      await page.waitForTimeout(600);
+      const r = await page.evaluate(() => { const f = document.getElementById('trThIframe'), sc = document.getElementById('trThPresScene'), d = f.contentDocument;
+        return { largeur_rendu: parseInt(f.style.width, 10), scene: Math.round(sc.getBoundingClientRect().width), hauteur: Math.round(sc.getBoundingClientRect().height),
+          visible: Math.round(f.getBoundingClientRect().width), theme: !!d.querySelector('#view-storefront.tr-theme-actif'), pied: !!d.querySelector('footer'), boutons: [...document.querySelectorAll('.trth-pres-barre button')].map(b => b.textContent.trim()) }; });
+      const attendu = nom === 'telephone' ? 390 : nom === 'tablette' ? 820 : 1280;
+      if (!r.theme || r.largeur_rendu !== attendu || r.visible > r.scene + 2 || r.hauteur < 440 || !r.boutons.some(b => /Retour au catalogue/.test(b)) || !r.boutons.some(b => /^Ajouter/.test(b))) throw new Error(JSON.stringify(r));
+      await page.screenshot({ path: path.join(OUT, `presentation_${nom}.png`) });
+      await page.click('.trth-pres-barre button:first-child'); await page.waitForTimeout(500);
+      const vue = await page.evaluate(() => trThemesG.vue);
+      if (vue !== 'catalogue') throw new Error('retour : ' + vue);
+      return `site rendu à ${r.largeur_rendu} px, affiché sur ${r.visible} px × ${r.hauteur} px, retour au catalogue OK`;
+    });
+    await etape(page, `[${nom}] « Ajouter » selon les droits : formule, achat, activation`, async () => {
+      const clic = n => page.evaluate(n => { const c = [...document.querySelectorAll('#trThListe .tr-theme-carte')].find(x => (x.querySelector('strong') || {}).textContent === n); c.querySelector('.trth-ajouter').click(); }, n);
+      const toasts = []; await page.exposeFunction('__trToast', m => toasts.push(m)).catch(() => {});
+      await page.evaluate(() => { const o = window.toast; window.toast = function (m) { try { window.__trToast(String(m)); } catch (e) {} return o && o.apply(this, arguments); }; });
+      await clic(NOMS.gazette); await page.waitForTimeout(300);
+      const dialogues = []; page.on('dialog', dl => { dialogues.push(dl.message()); dl.accept(); });
+      await clic(NOMS.prestige); await page.waitForTimeout(1500);
+      await clic(NOMS.epure); await page.waitForTimeout(2500);
+      const actif = await page.evaluate(() => (trThemesG.donnees.actuel || {}).nom);
+      const attente = psql(`select count(*) from public.tr_theme_achats a join public.tr_themes t on t.id=a.theme_id where t.slug='prestige' and a.restaurant_id='${RESTO}' and a.statut='en_attente'`);
+      if (!toasts.some(m => /Starter/.test(m)) || !dialogues.some(m => /achat/i.test(m)) || !dialogues.some(m => /Appliquer le thème/.test(m)) || actif !== NOMS.epure || attente !== '1') throw new Error(JSON.stringify({ toasts, dialogues, actif, attente }));
+      page.removeAllListeners('dialog');
+      // remise en place pour l'appareil suivant
+      psql(`set session_replication_role = replica; delete from public.tr_theme_achats where restaurant_id='${RESTO}'`);   // base locale jetable uniquement
+      psql(`update public.tr_theme_affectations set theme_id=(select id from public.tr_themes where slug='audace'), version_id=(select version_publiee_id from public.tr_themes where slug='audace') where restaurant_id='${RESTO}'`);
+      await page.evaluate(() => { trThemesG.vue = 'catalogue'; return trThCharger(); }); await page.waitForTimeout(1200);
+      return `formule → message « Starter » ; payant → demande d'achat en attente ; gratuit → « ${actif} » activé après confirmation`;
+    });
     await etape(page, `[${nom}] recherche et défilement jusqu'en bas, sans débordement`, async () => {
       await page.fill('.trth-filtres input[type=search]', 'presti'); await page.waitForTimeout(400);
       const n = await page.evaluate(() => document.querySelector('.trth-compte').textContent);
@@ -106,6 +173,7 @@ const APPAREILS = [['telephone', { width: 390, height: 844 }], ['tablette', { wi
   await browser.close();
   psql(`delete from public.tr_theme_affectations where restaurant_id='${RESTO}'`);
   for (const e of journal.etapes) console.log(`${e.ok ? 'OK    ' : 'ECHEC '}${e.nom} — ${e.detail}${e.erreurs.length ? ' | ' + e.erreurs.join(' | ') : ''}`);
-  fs.writeFileSync(path.join(OUT, 'boutique_visuelle.json'), JSON.stringify(journal, null, 1));
+  fs.writeFileSync(path.join(OUT, `boutique_visuelle${CAPTURES ? '_captures' : ''}.json`), JSON.stringify({ journal, MESURES }, null, 1));
+  console.log('Mesures : ' + JSON.stringify(MESURES));
   console.log(`${journal.etapes.filter(e => e.ok).length}/${journal.etapes.length} étapes réussies`);
 })().catch(e => { console.error(e); process.exit(1); });

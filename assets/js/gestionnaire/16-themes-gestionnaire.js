@@ -7,7 +7,7 @@
 'use strict';
 
 const trThemesG = {module: null, requete: null, vue: 'catalogue', donnees: null, fiche: null, filtre: {q: '', categorie: '', acces: '', badge: '', etiquette: ''},
-  apercu: {theme: null, appareil: 'telephone', source: 'restaurant', largeur: 390}, chargement: 0, demandeUrl: false};
+  apercu: {theme: null, appareil: 'ordinateur', source: 'demo', largeur: 390, choisi: false}, chargement: 0, demandeUrl: false};
 const TR_THEMES_RAISONS = {
   achat_requis: 'Ce thème est payant : demandez son achat pour pouvoir l’utiliser.',
   formule_requise: 'Ce thème est réservé à une formule supérieure à la vôtre.',
@@ -49,6 +49,8 @@ function trThemesModuleVisible() {
         if (typeof renderDashNav === 'function' && document.getElementById('dashNav')) renderDashNav();
         trThemesMajBoutonMobile();
         if (!trThemesG.module) return;
+        // Images de la boutique lues dès l'ouverture du module : elles sont prêtes quand la rubrique s'affiche.
+        try { if (typeof trThemeImagesCharger === 'function') trThemeImagesCharger(); } catch (e) {}
         if (trThemesG.demandeUrl && typeof setDashSection === 'function' && document.getElementById('dashContent')) { trThemesG.demandeUrl = false; setDashSection('themes'); }
       });
   }
@@ -134,6 +136,14 @@ function trThStyles() {
   .trth-infos{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-top:4px;font-size:12px;color:var(--ink-soft)}
   .tr-theme-carte .trth-infos{color:#5b6170;justify-content:inherit}.tr-theme-carte .trth-etat{background:#eef0f3;color:#4a4f5c}.tr-theme-carte .trth-etat.ok{background:#e3f4ec;color:#17784f}.tr-theme-carte .trth-etat.warn{background:#fdf0e1;color:#a35a00}
   .trth-pastille{display:inline-block;font-size:10.5px;font-weight:800;padding:3px 8px;border-radius:999px;color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2)}
+  .trth-pres-barre{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--surface);border:1px solid var(--cream-line);border-radius:14px;padding:8px;margin-bottom:10px}
+  .trth-pres-titre{display:flex;flex-direction:column;gap:2px;flex:1 1 180px;min-width:0}.trth-pres-titre strong{font-size:15px}.trth-pres-titre>span{font-size:12px;color:var(--ink-soft)}
+  .trth-pres-appareils{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .trth-pres-scene{position:relative;overflow:hidden;background:rgba(127,127,127,.14);border-radius:16px;display:flex;justify-content:center}
+  .trth-pres-scene iframe{border:0;background:#fff;transform-origin:top center;position:absolute;top:0;left:50%;margin-left:0;translate:-50% 0;opacity:0;transition:opacity .3s}
+  .trth-pres-scene iframe.pret{opacity:1}
+  .trth-pres-fond{position:absolute;top:0;left:50%;translate:-50% 0;max-width:100%;height:auto;display:block}
+  @media (max-width:640px){.trth-pres-barre{top:0}.trth-pres-appareils .trth-btn{padding:6px 9px}}
   .trth-tableau{width:100%;border-collapse:collapse;font-size:13px}.trth-tableau th,.trth-tableau td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--cream-line)}
   @media (max-width:820px){.trth-fiche{grid-template-columns:1fr}.trth-tableau thead{display:none}.trth-tableau tr{display:block;padding:8px 0;border-bottom:1px solid var(--cream-line)}.trth-tableau td{display:flex;justify-content:space-between;gap:10px;border:0;padding:4px 0}.trth-tableau td::before{content:attr(data-l);font-weight:700;color:var(--ink-soft)}}
   `;
@@ -150,10 +160,10 @@ async function trThCharger(garderVue) {
   const root = document.getElementById('trThemesRoot'); if (!root) return;
   const n = ++trThemesG.chargement;
   try {
-    const data = await trThRpc('tr_theme_catalogue', {p_restaurant: RESTAURANT.id});
+    const [data] = await Promise.all([trThRpc('tr_theme_catalogue', {p_restaurant: RESTAURANT.id}), typeof trThemeImagesCharger === 'function' ? trThemeImagesCharger() : null]);
     if (n !== trThemesG.chargement) return;
     trThemesG.donnees = data;
-    if (!garderVue && trThemesG.vue === 'fiche') trThemesG.vue = 'catalogue';
+    if (!garderVue && (trThemesG.vue === 'fiche' || trThemesG.vue === 'presentation')) trThemesG.vue = 'catalogue';
     trThRendre();
   } catch (e) {
     if (n !== trThemesG.chargement) return;
@@ -166,14 +176,16 @@ function trThRendre() {
   const root = document.getElementById('trThemesRoot'); if (!root || !trThemesG.donnees) return;
   const d = trThemesG.donnees, nbAttente = (d.achats || []).filter(a => a.statut === 'en_attente').length;
   const onglets = [['catalogue', 'Boutique de thèmes'], ['actuel', 'Mon thème'], ['achats', `Mes achats${nbAttente ? ` (${nbAttente} en attente)` : ''}`]];
-  const corps = trThemesG.vue === 'fiche' ? trThFiche() : trThemesG.vue === 'actuel' ? trThActuel() : trThemesG.vue === 'achats' ? trThAchats() : trThCatalogue();
+  if (trThemesG.vue === 'fiche') trThemesG.vue = 'presentation';
+  const corps = trThemesG.vue === 'presentation' ? trThPresentation() : trThemesG.vue === 'actuel' ? trThActuel() : trThemesG.vue === 'achats' ? trThAchats() : trThCatalogue();
   try { if (d.nom_rubrique) { trThemesG.nom = d.nom_rubrique; const it = typeof NAV_ITEMS !== 'undefined' && NAV_ITEMS.find(([k]) => k === 'themes'); if (it && it[2] !== d.nom_rubrique) { it[2] = d.nom_rubrique; if (typeof renderDashNav === 'function' && document.getElementById('dashNav')) renderDashNav(); } } } catch (e) {}
   root.innerHTML = `<div class="trth-intro"><div><h2>${trThE(trThemesNom())}</h2>
       <p>Changez l’apparence de votre site public sans toucher à vos produits, vos prix, vos commandes ni vos clients. Votre formule actuelle : <strong>${trThE(TR_THEMES_FORMULES[d.formule_effective] || d.formule_effective || '—')}</strong>.</p></div>
       ${d.actuel ? `<span class="trth-etat ok">Thème appliqué : ${trThE(d.actuel.nom)} · v${trThE(d.actuel.version_numero)}</span>` : `<span class="trth-etat">Apparence classique</span>`}</div>
-    <nav class="trth-tabs" aria-label="Thèmes">${onglets.map(([k, l]) => `<button type="button" class="trth-tab" aria-current="${trThemesG.vue === k || (k === 'catalogue' && trThemesG.vue === 'fiche') ? 'page' : 'false'}" onclick="trThAller('${k}')">${trThE(l)}</button>`).join('')}</nav>
+    <nav class="trth-tabs" aria-label="Thèmes">${onglets.map(([k, l]) => `<button type="button" class="trth-tab" aria-current="${trThemesG.vue === k || (k === 'catalogue' && trThemesG.vue === 'presentation') ? 'page' : 'false'}" onclick="trThAller('${k}')">${trThE(l)}</button>`).join('')}</nav>
     ${corps}`;
   try { trThemeMiniatures(root); } catch (e) {}
+  if (trThemesG.vue === 'presentation') requestAnimationFrame(trThPresAjuster);
 }
 
 /* ---------- catalogue ---------- */
@@ -256,13 +268,14 @@ function trThCatalogue() {
     ${TR_THEMES_ACCES_FILTRES.filter(([, , test]) => nb(test)).map(([k, l, test]) => puce('acces', k, l, nb(test))).join('')}
     ${trThBadgesFiltres(tous, vit).map(([k, l, test]) => puce('badge', k, l, nb(test))).join('')}</div>
   ${cats.length > 1 ? `<div class="trth-puces" role="group" aria-label="Filtrer par catégorie">${cats.map(c => puce('categorie', c, c, nb(t => t.categorie === c))).join('')}</div>` : ''}`;
-  const liste = trThFiltrer(tous);
+  const liste = trThActifEnTete(trThFiltrer(tous));
   return filtres + `<div id="trThListe">${trThCompte(liste.length)}${trThListeHtml(liste)}</div>`;
 }
+function trThActifEnTete(l) { const a = (trThemesG.donnees || {}).actuel; return a ? l.filter(t => t.id === a.theme_id).concat(l.filter(t => t.id !== a.theme_id)) : l; }
 function trThCompte(n) { return `<p class="trth-compte" aria-live="polite">${n} thème${n > 1 ? 's' : ''}</p>`; }
 function trThRafraichirListe() {
   const el = document.getElementById('trThListe'); if (!el) return;
-  const liste = trThFiltrer((trThemesG.donnees || {}).themes || []);
+  const liste = trThActifEnTete(trThFiltrer((trThemesG.donnees || {}).themes || []));
   el.innerHTML = trThCompte(liste.length) + trThListeHtml(liste);
   try { trThemeMiniatures(el); } catch (e) {}
 }
@@ -284,8 +297,10 @@ function trThListeHtml(liste) {
         return `<div class="trth-infos">${t.categorie ? `<span>${trThE(t.categorie)}</span>` : ''}${pour}<span class="trth-etat ${cls}">${trThE(l)}</span></div>`; },
       pastilles: t => [trThDrap(t, 'mis_en_avant') && ['À la une', '#c9962f'], trThDrap(t, 'nouveaute') && ['Nouveau', '#1f2330'], trThDrap(t, 'populaire') && ['Populaire', '#3868aa'],
         (t.commerce || {}).en_promo && ['Promotion', '#c0392b']].filter(Boolean).map(([l, c]) => `<span class="trth-pastille" style="background:${c}">${l}</span>`).join(''),
+      capture: t => typeof trThemeCaptureDe === 'function' ? trThemeCaptureDe(t.id) : null,
       miniature: t => apercuOk && RESTAURANT && RESTAURANT.id ? `/?resto=apercu-demo&tr_apercu_theme=${encodeURIComponent(t.id)}&tr_apercu_pour=${encodeURIComponent(RESTAURANT.id)}&tr_miniature=1` : '',
-      attrBouton: (t, role) => `onclick="trThOuvrir('${t.id}', ${role === 'secondaire' || (vit.bouton.action === 'apercu' && apercuOk) ? 'true' : 'false'})"`});
+      marque: t => d.actuel && d.actuel.theme_id === t.id ? '#19835c' : '',
+      boutonsHtml: (t, st) => trThBoutonsCarte(t, st)});
   }
   return `<div class="trth-grille">${liste.map(t => `<article class="trth-carte">
     <div class="trth-couv" onclick="trThOuvrir('${t.id}')" role="button" tabindex="0" aria-label="Voir ${trThE(t.nom)}" onkeydown="if(event.key==='Enter')trThOuvrir('${t.id}')">${trThCouverture(t)}</div>
@@ -293,6 +308,37 @@ function trThListeHtml(liste) {
       <h3>${trThE(t.nom)}</h3><p>${trThE(t.categorie || '')}</p><p>${trThE((t.description || '').slice(0, 140))}${(t.description || '').length > 140 ? '…' : ''}</p>
       <div class="trth-ligne" style="justify-content:space-between">${trThPrixHtml(t)}${trThDroitHtml(t)}</div>
       <div class="trth-actions"><button class="trth-btn" onclick="trThOuvrir('${t.id}', true)">Prévisualiser</button>${trThBoutonsAction(t)}</div></div></article>`).join('')}</div>`;
+}
+/* Lot 4 — deux actions seulement : « Voir le thème » (présentation complète) et « Ajouter » (selon les droits réels). */
+function trThAjoutEtat(t) {
+  const d = trThemesG.donnees || {}, dr = t.droit || {}, c = t.commerce || {};
+  if (d.actuel && d.actuel.theme_id === t.id) return {libelle: trThTexte('bouton_personnaliser', 'Personnaliser'), action: 'personnaliser'};
+  if (dr.ok) return d.utilisation_active ? {libelle: trThTexte('bouton_ajouter', 'Ajouter'), action: 'activer'} : {libelle: trThTexte('bouton_ajouter', 'Ajouter'), action: 'ferme', inactif: true};
+  if (t.achat_en_attente) return {libelle: 'Achat en attente', action: 'attente', inactif: true};
+  if (t.peut_acheter) return {libelle: `${trThTexte('bouton_ajouter', 'Ajouter')} · ${trThPrix(c.prix_effectif)}`, action: 'acheter'};
+  return {libelle: trThTexte('bouton_ajouter', 'Ajouter'), action: 'refus'};
+}
+function trThBoutonsCarte(t, st) {
+  const a = trThAjoutEtat(t), d = trThemesG.donnees || {};
+  const base = `cursor:pointer;border-radius:${st.rayon};padding:${st.pad};font:inherit;font-weight:700;font-size:12.5px;flex:1 1 auto;min-height:40px`;
+  const voir = `<button type="button" class="trth-voir" onclick="trThOuvrir('${t.id}')" style="${base};background:transparent;color:#1f2330;border:1px solid #1f2330">${trThE(trThTexte('bouton_voir', 'Voir le thème'))}</button>`;
+  const ajout = `<button type="button" class="trth-ajouter" data-action="${a.action}" ${a.inactif ? 'disabled' : ''} onclick="trThAjouter('${t.id}')" style="${base};border:0;background:${a.action === 'personnaliser' ? '#19835c' : st.couleur};color:${st.texte};${a.inactif ? 'opacity:.55;cursor:not-allowed' : ''}">${trThE(a.libelle)}</button>`;
+  return (d.previsualisations_autorisees === false && d.consultations_autorisees === false ? '' : voir) + ajout;
+}
+async function trThAjouter(id) {
+  const t = ((trThemesG.donnees || {}).themes || []).find(x => x.id === id) || trThemesG.fiche; if (!t) return;
+  const a = trThAjoutEtat(t), c = t.commerce || {}, dr = t.droit || {};
+  if (a.action === 'personnaliser') return trThAller('actuel');
+  if (a.action === 'activer') return trThUtiliser(id);
+  if (a.action === 'acheter') return trThAcheter(id);
+  if (a.action === 'attente') return toast('Votre demande d’achat attend la confirmation du paiement par TerangaResto.');
+  if (a.action === 'ferme') return toast('L’utilisation des thèmes est momentanément fermée par TerangaResto.');
+  // Refus : le serveur a déjà vérifié les droits réels ; on explique la règle avec le vrai nom de la formule.
+  const formules = trThFormules((c.formules_incluses || []).length ? c.formules_incluses : c.formules_autorisees);
+  const msg = dr.raison === 'formule_requise' || dr.raison === 'formule_non_autorisee'
+    ? `Ce thème est réservé à la formule ${formules || 'supérieure'}. Votre formule actuelle : ${TR_THEMES_FORMULES[(trThemesG.donnees || {}).formule_effective] || '—'}.`
+    : TR_THEMES_RAISONS[dr.raison] || 'Ce thème n’est pas disponible pour votre restaurant.';
+  toast(msg);
 }
 function trThBoutonsAction(t) {
   const d = trThemesG.donnees, dr = t.droit || {}, actuel = d.actuel && d.actuel.theme_id === t.id;
@@ -302,57 +348,72 @@ function trThBoutonsAction(t) {
   return h;
 }
 
-/* ---------- fiche détaillée + prévisualisation ---------- */
-async function trThOuvrir(id, versApercu) {
-  trThemesG.vue = 'fiche'; trThemesG.fiche = null; trThemesG.apercu.theme = id;
+/* ---------- Lot 4 — présentation complète d'un thème (page, pas une fenêtre) ----------
+   Le vrai site de démonstration du thème en grand format (ordinateur rendu à 1280 px puis ajusté à la place
+   disponible, tablette 820 px, téléphone 390 px), parcourable de l'en-tête au pied de page. L'image
+   pré-générée s'affiche immédiatement pendant le chargement du site réel. Retour au catalogue en un clic. */
+function trThTexte(cle, defaut) { const t = (trThemesG.donnees || {}).textes; const v = t && t[cle]; return typeof v === 'string' && v.trim() ? v.trim() : defaut; }
+async function trThOuvrir(id) {
+  const c = ((trThemesG.donnees || {}).themes || []).find(t => t.id === id) || {};
+  trThemesG.vue = 'presentation'; trThemesG.fiche = Object.assign({}, c);
+  trThemesG.apercu.theme = id;
+  if (!trThemesG.apercu.choisi) trThemesG.apercu.appareil = window.innerWidth <= 640 ? 'telephone' : window.innerWidth <= 1024 ? 'tablette' : 'ordinateur';
   trThRendre();
+  try { document.getElementById('trThemesRoot').scrollIntoView({block: 'start'}); } catch (e) {}
+  if (trThemesG.donnees.consultations_autorisees === false) return;
   try {
-    const c = (trThemesG.donnees.themes || []).find(t => t.id === id) || {};
-    const f = trThemesG.donnees.consultations_autorisees === false ? c : await trThRpc('tr_theme_consulter', {p_restaurant: RESTAURANT.id, p_theme: id});
-    trThemesG.fiche = Object.assign({}, c, f, {droit: f.droit});
-    trThRendre();
-    if (versApercu) setTimeout(() => document.getElementById('trThApercu')?.scrollIntoView({behavior: 'smooth', block: 'start'}), 50);
-  } catch (e) { toast(e.message); trThemesG.vue = 'catalogue'; trThRendre(); }
+    const f = await trThRpc('tr_theme_consulter', {p_restaurant: RESTAURANT.id, p_theme: id});
+    if (trThemesG.vue !== 'presentation' || trThemesG.apercu.theme !== id) return;
+    trThemesG.fiche = Object.assign({}, c, f, {droit: f.droit || c.droit});
+    const el = document.getElementById('trThPresInfos'); if (el) el.outerHTML = trThPresInfos(trThemesG.fiche);
+  } catch (e) { /* la présentation reste affichée avec les informations du catalogue */ }
 }
-function trThApercuUrl() {
-  const a = trThemesG.apercu, slug = a.source === 'demo' ? 'apercu-demo' : (RESTAURANT.slug || '');
+function trThPresentation() {
+  const t = trThemesG.fiche || {}, a = trThemesG.apercu, d = trThemesG.donnees, ap = trThAjoutEtat(t), [etat, cls] = trThEtatCourt(t);
+  const apercuOk = d.previsualisations_autorisees !== false, cap = typeof trThemeCaptureDe === 'function' ? trThemeCaptureDe(t.id) : null;
+  const fond = cap ? `<img class="trth-pres-fond" src="${trThE(cap.fichiers[a.appareil === 'telephone' && cap.fichiers.m720 ? 'm720' : 'd1280'] || cap.fichiers.d800)}" alt="">` : '';
+  return `<section class="trth-pres" aria-label="Présentation du thème ${trThE(t.nom)}">
+    <div class="trth-pres-barre">
+      <button type="button" class="trth-btn" onclick="trThAller('catalogue')">← ${trThE(trThTexte('bouton_retour_catalogue', 'Retour au catalogue'))}</button>
+      <div class="trth-pres-titre"><strong>${trThE(t.nom || '')}</strong><span>${trThE(trThAccesCourt(t))} · <span class="trth-etat ${cls}">${trThE(etat)}</span></span></div>
+      ${apercuOk ? `<div class="trth-pres-appareils" role="group" aria-label="Appareil">${[['ordinateur', 'Ordinateur'], ['tablette', 'Tablette'], ['telephone', 'Téléphone']].map(([k, l]) => `<button type="button" class="trth-btn ${a.appareil === k ? 'principal' : ''}" aria-pressed="${a.appareil === k}" onclick="trThemesG.apercu.appareil='${k}';trThemesG.apercu.choisi=true;trThPresMaj()">${l}</button>`).join('')}
+        <select class="trth-select" aria-label="Données affichées" onchange="trThemesG.apercu.source=this.value;trThPresMaj()"><option value="demo" ${a.source !== 'restaurant' ? 'selected' : ''}>Site de démonstration</option><option value="restaurant" ${a.source === 'restaurant' ? 'selected' : ''}>Avec mes produits</option></select></div>` : ''}
+      <button type="button" class="trth-btn accent" ${ap.inactif ? 'disabled' : ''} onclick="trThAjouter('${t.id}')">${trThE(ap.libelle)}</button>
+    </div>
+    <div class="trth-pres-scene" id="trThPresScene">${apercuOk
+      ? `${fond}<iframe id="trThIframe" title="Site de démonstration du thème ${trThE(t.nom)}" src="${trThE(trThPresUrl())}" onload="trThPresAjuster()"></iframe>`
+      : (cap ? `<img src="${trThE(cap.fichiers.d1280 || cap.fichiers.d800)}" alt="" style="width:100%;display:block;border-radius:12px">` : '<div class="trth-vide">La prévisualisation est momentanément fermée par TerangaResto.</div>')}</div>
+    ${trThPresInfos(t)}
+  </section>`;
+}
+function trThPresInfos(t) {
+  const c = t.commerce || {};
+  return `<div class="trth-encart" id="trThPresInfos" style="margin-top:14px"><div class="trth-ligne">${trThEtiquettes(t.etiquettes)}</div>
+    <p style="font-size:13.5px;margin:8px 0">${trThE(t.description || '')}</p>
+    ${(t.caracteristiques || []).length ? `<ul style="font-size:13px;margin:0 0 8px;padding-left:18px">${t.caracteristiques.map(x => `<li>${trThE(x)}</li>`).join('')}</ul>` : ''}
+    <p style="font-size:12.5px;color:var(--ink-soft);margin:0">${trThE(t.categorie || '')}${(t.version_publiee || {}).numero ? ` · version ${trThE(t.version_publiee.numero)}` : ''}${(c.formules_autorisees || []).length ? ` · proposé pour : ${trThE(trThFormules(c.formules_autorisees))}` : ''}${c.type_acces === 'abonnement' ? ` · inclus avec : ${trThE(trThFormules(c.formules_incluses))}` : ''}</p>
+    <p style="font-size:12px;color:var(--ink-soft);margin:6px 0 0">La présentation ne modifie rien et ne donne aucun droit d’utilisation ; les commandes y sont désactivées.</p></div>`;
+}
+function trThPresUrl() {
+  const a = trThemesG.apercu, slug = a.source === 'restaurant' ? (RESTAURANT.slug || '') : 'apercu-demo';
   return `/?resto=${encodeURIComponent(slug)}&tr_apercu_theme=${encodeURIComponent(a.theme)}&tr_apercu_pour=${encodeURIComponent(RESTAURANT.id)}`;
 }
-function trThApercuHtml() {
-  const a = trThemesG.apercu, largeurs = {telephone: 390, tablette: 820, ordinateur: 1280};
-  const w = a.appareil === 'perso' ? a.largeur : largeurs[a.appareil];
-  return `<section class="trth-encart" id="trThApercu"><h3>Prévisualisation</h3>
-    <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 10px">Votre vrai site affiché avec ce thème. La prévisualisation ne modifie rien et ne donne aucun droit d’utilisation ; les commandes y sont désactivées.</p>
-    <div class="trth-apercu-barre">${[['telephone', 'Téléphone'], ['tablette', 'Tablette'], ['ordinateur', 'Ordinateur'], ['perso', 'Largeur libre']].map(([k, l]) => `<button class="trth-btn ${a.appareil === k ? 'principal' : ''}" onclick="trThemesG.apercu.appareil='${k}';trThMajApercu()">${l}</button>`).join('')}
-      ${a.appareil === 'perso' ? `<input type="number" min="320" max="1920" step="10" value="${a.largeur}" aria-label="Largeur en pixels" class="trth-select" style="width:100px" onchange="trThemesG.apercu.largeur=Math.max(320,Math.min(1920,Number(this.value)||390));trThMajApercu()"> px` : ''}
-      <select aria-label="Données affichées" class="trth-select" onchange="trThemesG.apercu.source=this.value;trThMajApercu()"><option value="restaurant" ${a.source === 'restaurant' ? 'selected' : ''}>Mes produits réels</option><option value="demo" ${a.source === 'demo' ? 'selected' : ''}>Données de démonstration</option></select>
-      <select aria-label="Aller à" class="trth-select" onchange="trThAllerPage(this.value)">${[['accueil', 'Accueil'], ['navigation', 'Navigation'], ['categories', 'Catégories'], ['menu', 'Menu'], ['produit', 'Fiche produit'], ['variantes', 'Variantes'], ['panier', 'Panier'], ['commande', 'Commande'], ['infos', 'Informations'], ['pied', 'Pied de page']].map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
-      <a class="trth-btn" href="${trThE(trThApercuUrl())}" target="_blank" rel="noopener">Ouvrir en plein écran</a></div>
-    <div class="trth-cadre"><iframe id="trThIframe" title="Prévisualisation du thème" src="${trThE(trThApercuUrl())}" style="width:${w}px"></iframe></div></section>`;
+function trThPresMaj() { if (trThemesG.vue !== 'presentation') return; trThRendre(); }
+// Largeur réelle de l'appareil, réduite proportionnellement si la place manque (aucune mise en page déformée).
+function trThPresAjuster() {
+  const sc = document.getElementById('trThPresScene'), f = document.getElementById('trThIframe'); if (!sc || !f) return;
+  const w = {ordinateur: 1280, tablette: 820, telephone: 390}[trThemesG.apercu.appareil] || 1280;
+  const dispo = Math.max(280, sc.clientWidth - 2), k = Math.min(1, dispo / w);
+  const visible = Math.max(460, window.innerHeight - 150), h = Math.round(visible / k);
+  f.style.width = w + 'px'; f.style.height = h + 'px'; f.style.transform = k < 1 ? `scale(${k})` : '';
+  sc.style.height = visible + 'px';
+  const fond = sc.querySelector('.trth-pres-fond'); if (fond) { fond.style.width = Math.round(w * k) + 'px'; }
 }
-function trThMajApercu() { const el = document.getElementById('trThApercu'); if (el) el.outerHTML = trThApercuHtml(); }
-function trThAllerPage(page) { try { document.getElementById('trThIframe').contentWindow.postMessage({type: 'tr-theme-aller', page}, location.origin); } catch (e) {} }
-function trThFiche() {
-  const t = trThemesG.fiche;
-  if (!t) return '<div class="trth-encart trth-vide">Chargement de la fiche…</div>';
-  const autres = (trThemesG.donnees.themes || []).filter(x => x.id !== t.id).slice(0, 4);
-  const c = t.commerce || {};
-  return `<button class="trth-btn" onclick="trThAller('catalogue')" style="margin-bottom:12px">← Retour à la boutique</button>
-    ${t.presentation && Object.keys(t.presentation).length && typeof trThemeCarteApercu === 'function' ? `<div style="margin-bottom:14px">${trThemeCarteApercu(t, window.innerWidth <= 640 ? 'telephone' : 'ordinateur', {description: false})}</div>` : ''}
-    <div class="trth-fiche"><div>${trThCouverture(t)}</div>
-    <div class="trth-encart" style="margin:0"><div class="trth-ligne">${trThEtiquettes(t.etiquettes)}</div><h3 style="font-size:20px;margin:8px 0 4px">${trThE(t.nom)}</h3>
-      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 8px">${trThE(t.categorie || '')} · version ${trThE((t.version_publiee || {}).numero || '—')}</p>
-      <p style="font-size:13.5px;margin:0 0 10px">${trThE(t.description)}</p>
-      ${(t.caracteristiques || []).length ? `<ul style="font-size:13px;margin:0 0 12px;padding-left:18px">${t.caracteristiques.map(x => `<li>${trThE(x)}</li>`).join('')}</ul>` : ''}
-      <div class="trth-ligne" style="justify-content:space-between;margin-bottom:10px">${trThPrixHtml(t)}${trThDroitHtml(t)}</div>
-      ${c.type_acces !== 'gratuit' && (c.formules_incluses || []).length ? `<p style="font-size:12.5px;margin:0 0 6px">Inclus avec : ${c.formules_incluses.map(f => TR_THEMES_FORMULES[f] || f).join(', ')}.</p>` : ''}
-      ${(c.formules_autorisees || []).length ? `<p style="font-size:12.5px;margin:0 0 6px">Proposé pour : ${c.formules_autorisees.map(f => TR_THEMES_FORMULES[f] || f).join(', ')}.</p>` : ''}
-      ${!(t.droit || {}).ok && !(trThemesG.donnees.actuel && trThemesG.donnees.actuel.theme_id === t.id) ? `<p style="font-size:12.5px;margin:0 0 10px;color:#8a5a00">${trThE(TR_THEMES_RAISONS[(t.droit || {}).raison] || '')}</p>` : ''}
-      <div class="trth-actions">${trThemesG.donnees.previsualisations_autorisees === false ? '' : `<button class="trth-btn" onclick="document.getElementById('trThApercu').scrollIntoView({behavior:'smooth'})">Prévisualiser</button>`}${trThBoutonsAction(t)}</div></div></div>
-    ${trThemesG.donnees.previsualisations_autorisees === false ? '' : `<div style="margin-top:14px">${trThApercuHtml()}</div>`}
-    ${autres.length ? `<h3 style="font-size:15px;margin:18px 0 10px">Autres thèmes</h3>${trThListeHtml(autres)}` : ''}`;
-}
-
+window.addEventListener('resize', () => { if (trThemesG.vue === 'presentation') trThPresAjuster(); });
+window.addEventListener('message', ev => {
+  if (ev.origin !== location.origin || !ev.data || ev.data.type !== 'tr-theme-apercu-pret') return;
+  const f = document.getElementById('trThIframe'); if (f && ev.source === f.contentWindow) { f.classList.add('pret'); const fond = document.querySelector('.trth-pres-fond'); if (fond) setTimeout(() => fond.remove(), 400); }
+});
 /* ---------- actions (chacune vérifiée par le serveur) ---------- */
 async function trThAcheter(id) {
   const t = (trThemesG.donnees.themes || []).find(x => x.id === id); if (!t) return;

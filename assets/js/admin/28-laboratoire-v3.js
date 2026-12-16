@@ -134,7 +134,7 @@ async function trLabV3MiniaturesThemes() {
 /* ---------- Studio : accueil (choix ou création d'un thème) ---------- */
 async function trLabV3AccueilStudio() {
   trV3Styles();
-  const l = await trLabRpc('tr_admin_theme_liste', {p_filtre: 'tous', p_tri: 'maj', p_taille: 100});
+  const [l] = await Promise.all([trLabRpc('tr_admin_theme_liste', {p_filtre: 'tous', p_tri: 'maj', p_taille: 100}), trThemeImagesCharger(true)]);
   trV3.themes = l.lignes || [];
   const mode = trLab.sous.studio === 'code' ? 'code' : 'editeur';
   return `<div class="trv3-entete"><div><h2>${mode === 'code' ? 'Mode code avancé' : 'Mode visuel'}</h2><p>Choisissez le thème à ouvrir, ou créez-en un : page vide, projet de code vide, copie d’un thème de démonstration ou d’un thème existant. Le nombre de thèmes n’est pas limité.</p></div>
@@ -156,8 +156,25 @@ function trV3CarteTheme(t, contexte) {
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabV3Renommer('${t.id}')">Renommer / classer</button>
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabV3Cycle('${t.id}')">Publier…</button>`;
   return `<article class="trv3-theme">${trV3ApercuTheme(t)}<div class="infos"><strong>${trV3E(t.nom)}</strong><div>${trLabStatut(t.statut)} ${trLabEtiquettesHtml(t.etiquettes)}</div>
+    ${trV3EtatImages(t)}
     ${t.description ? `<p>${trV3E(t.description)}</p>` : ''}<span class="meta">${trV3E(t.categorie || 'Sans catégorie')} · ${v ? 'v' + v.numero : 'aucune version'} · modifié ${trLabD(t.maj_le)}${t.restaurants ? ` · ${t.restaurants} restaurant(s)` : ''}</span>
     <div class="actions">${acts}</div></div></article>`;
+}
+
+/* Images de la boutique (captures réelles pré-générées) : état visible et régénération à la demande. */
+function trV3EtatImages(t) {
+  const e = (trThemeImagesEtat.data || {})[t.id]; if (!e) return '';
+  const c = e.publiee || e.test, d = x => { try { return new Date(x).toLocaleString('fr-FR', {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'}); } catch (_) { return ''; } };
+  const enAttente = e.demande && (!c || new Date(e.demande) > new Date(c.le));
+  const etat = e.publiee_manquante ? trLabChip('Image boutique manquante : thème incomplet', 'bad')
+    : !c ? (e.test_manquante ? trLabChip('Image en attente de génération', 'warn') : '')
+    : trLabChip(`Images prêtes · ${d(c.le)}`, 'good');
+  return `<div class="trv3-images" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0">${etat}${enAttente ? trLabChip('Régénération demandée (30 min au plus)', 'blue') : ''}
+    <button type="button" class="tr-admin-btn tr-admin-btn-light" style="padding:4px 10px;font-size:12px" onclick="event.stopPropagation();trLabV3RegenererImages('${t.id}')"><i class="fa-solid fa-camera"></i> Régénérer les images</button></div>`;
+}
+async function trLabV3RegenererImages(id) {
+  try { await trLabAction('tr_admin_theme_captures_demander', {p_theme: id}, 'Régénération demandée : les nouvelles images seront prêtes à la prochaine génération automatique (30 minutes au plus).');
+    await trThemeImagesCharger(true); trLabRecharger(); } catch (e) { /* message déjà affiché */ }
 }
 
 /* ---------- Aperçu complet d'un thème (site réel, moteur public, commandes désactivées) ---------- */
@@ -401,8 +418,8 @@ function trLabOuvrirBiblioV2(id) {
 function trLabOuvrirBiblio(filtre, tri) { Object.assign(trLab.biblio, {filtre: TR_LAB_BIBLIO[filtre] ? filtre : 'tous', page: 1, tri: tri || trLab.biblio.tri}); trLabPage('bibliotheque', 'themes'); }
 
 async function trLabV3BiblioThemes() {
-  const b = trLab.biblio;
-  const [ref, tab, l] = await Promise.all([trLabReferences(), trLabRpc('tr_admin_theme_tableau'),
+  const b = trLab.biblio; void trThemeImagesCharger(true);
+  const [ref, tab, l] = await Promise.all([trLabReferences(), trLabRpc('tr_admin_theme_tableau'), 
     trLabRpc('tr_admin_theme_liste', {p_filtre: b.filtre, p_recherche: b.q || null, p_tri: b.tri, p_page: b.page, p_taille: 24, p_categorie: b.categorie || null, p_etiquette: b.etiquette || null})]);
   const k = tab.compteurs || {}, info = TR_LAB_BIBLIO[b.filtre], pages = Math.max(1, Math.ceil((l.total || 0) / 24));
   trV3.themes = l.lignes || [];
