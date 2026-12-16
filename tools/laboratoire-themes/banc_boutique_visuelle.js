@@ -117,7 +117,7 @@ const APPAREILS = [['telephone', { width: 390, height: 844 }], ['tablette', { wi
         boutons: [...c.querySelectorAll('button')].map(b => b.textContent.trim()), marque: c.classList.contains('tr-theme-carte-marquee') })));
       const premier = r[0], erreurs = [];
       if (!premier || premier.nom !== NOMS.audace || !premier.marque || premier.boutons.join('|') !== 'Voir le thème|Personnaliser') erreurs.push('actif : ' + JSON.stringify(premier));
-      r.slice(1).forEach(c => { if (c.boutons.length !== 2 || c.boutons[0] !== 'Voir le thème' || !/^Ajouter/.test(c.boutons[1])) erreurs.push(JSON.stringify(c)); });
+      r.slice(1).forEach(c => { if (c.boutons.length !== 2 || c.boutons[0] !== 'Voir le thème' || !/^(Ajouter|Acheter|Activer)/.test(c.boutons[1])) erreurs.push(JSON.stringify(c)); });
       await page.click('#trThListe .tr-theme-carte:nth-child(2) img, #trThListe .tr-theme-carte:nth-child(2) .tr-theme-vignette', { force: true }).catch(() => {});
       await page.click('#trThListe .tr-theme-carte:nth-child(2) p', { force: true }).catch(() => {});
       await page.waitForTimeout(400);
@@ -134,7 +134,7 @@ const APPAREILS = [['telephone', { width: 390, height: 844 }], ['tablette', { wi
         return { largeur_rendu: parseInt(f.style.width, 10), scene: Math.round(sc.getBoundingClientRect().width), hauteur: Math.round(sc.getBoundingClientRect().height),
           visible: Math.round(f.getBoundingClientRect().width), theme: !!d.querySelector('#view-storefront.tr-theme-actif'), pied: !!d.querySelector('footer'), boutons: [...document.querySelectorAll('.trth-pres-barre button')].map(b => b.textContent.trim()) }; });
       const attendu = nom === 'telephone' ? 390 : nom === 'tablette' ? 820 : 1280;
-      if (!r.theme || r.largeur_rendu !== attendu || r.visible > r.scene + 2 || r.hauteur < 440 || !r.boutons.some(b => /Retour au catalogue/.test(b)) || !r.boutons.some(b => /^Ajouter/.test(b))) throw new Error(JSON.stringify(r));
+      if (!r.theme || r.largeur_rendu !== attendu || r.visible > r.scene + 2 || r.hauteur < 440 || !r.boutons.some(b => /Retour au catalogue/.test(b)) || !r.boutons.some(b => /^(Ajouter|Acheter|Activer)/.test(b))) throw new Error(JSON.stringify(r));
       await page.screenshot({ path: path.join(OUT, `presentation_${nom}.png`) });
       await page.click('.trth-pres-barre button:first-child'); await page.waitForTimeout(500);
       const vue = await page.evaluate(() => trThemesG.vue);

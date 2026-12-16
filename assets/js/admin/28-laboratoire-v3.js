@@ -140,7 +140,7 @@ async function trLabV3AccueilStudio() {
   return `<div class="trv3-entete"><div><h2>${mode === 'code' ? 'Mode code avancé' : 'Mode visuel'}</h2><p>Choisissez le thème à ouvrir, ou créez-en un : page vide, projet de code vide, copie d’un thème de démonstration ou d’un thème existant. Le nombre de thèmes n’est pas limité.</p></div>
       <div class="trlab-barre" style="margin:0"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabPage('studio','importexport')"><i class="fa-solid fa-file-import"></i> Importer un thème</button>
       <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabNouveauTheme('${mode === 'code' ? 'code' : 'vide'}')"><i class="fa-solid fa-plus"></i> Nouveau thème</button></div></div>
-    ${trV3.themes.length ? `<div class="trv3-themes">${trV3.themes.map(t => trV3CarteTheme(t, 'studio')).join('')}</div>` : '<div class="tr-admin-empty">Aucun thème pour l’instant : créez le premier ou installez les thèmes de démonstration (Paramètres avancés → Contenu fourni).</div>'}`;
+    ${trV3.themes.length ? `${trV3BarreSelectionHtml()}<div class="trv3-themes">${trV3.themes.map(t => trV3CarteTheme(t, 'studio')).join('')}</div>` : '<div class="tr-admin-empty">Aucun thème pour l’instant : créez le premier ou installez les thèmes de démonstration (Paramètres avancés → Contenu fourni).</div>'}`;
 }
 function trV3CarteTheme(t, contexte) {
   const v = t.version_brouillon || t.version_test || t.version_publiee;
@@ -149,17 +149,109 @@ function trV3CarteTheme(t, contexte) {
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabOuvrirStudio('${t.id}','code')"><i class="fa-solid fa-code"></i> Code</button>
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabV3Apercu('${t.id}')"><i class="fa-solid fa-eye"></i> Aperçu</button>
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trIexExporterModale('${t.id}')"><i class="fa-solid fa-file-export"></i> Exporter</button>
-       ${trLabPublierBouton(t)}`
+       ${trLabPublierBouton(t)}
+       <button type="button" class="tr-admin-btn tr-admin-btn-light" style="color:#b42318" title="Supprimer définitivement" onclick="trLabSupprimerThemes(['${t.id}'])"><i class="fa-solid fa-trash"></i> Supprimer</button>`
     : `<button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trLabOuvrirStudio('${t.id}','editeur')">Ouvrir</button>
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabV3Apercu('${t.id}')">Aperçu</button>
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabOuvrirStudio('${t.id}','editeur')">Modifier</button>
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabDupliquer('${t.id}')">Dupliquer</button>
        <button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabV3Renommer('${t.id}')">Renommer / classer</button>
        ${trLabPublierBouton(t)}`;
-  return `<article class="trv3-theme">${trV3ApercuTheme(t)}<div class="infos"><strong>${trV3E(t.nom)}</strong><div>${trLabEtatPublication(t)} ${trLabEtiquettesHtml(t.etiquettes)}</div>
+  const coche = contexte === 'studio' ? `<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#475467;margin-bottom:4px"><input type="checkbox" data-coche-theme="${t.id}" ${trV3.selection.has(t.id) ? 'checked' : ''} onchange="trV3Coche('${t.id}', this.checked)"> Sélectionner</label>` : '';
+  return `<article class="trv3-theme">${trV3ApercuTheme(t)}<div class="infos">${coche}<strong>${trV3E(t.nom)}</strong><div>${trLabEtatPublication(t)} ${trLabEtiquettesHtml(t.etiquettes)}</div>
     ${trV3EtatImages(t)}
     ${t.description ? `<p>${trV3E(t.description)}</p>` : ''}<span class="meta">${trV3E(t.categorie || 'Sans catégorie')} · ${v ? 'v' + v.numero : 'aucune version'} · modifié ${trLabD(t.maj_le)}${t.restaurants ? ` · ${t.restaurants} restaurant(s)` : ''}</span>
     <div class="actions">${acts}</div></div></article>`;
+}
+
+/* IMG-08 — Libellés des boutons et cartes de thèmes (valeurs centralisées en base : tr_theme_reglages.theme_labels). */
+const TR_LAB_LIBELLES = [['label_voir_theme', 'Voir le thème', 'Bouton des cartes : ouvre la présentation complète'], ['label_voir_site', 'Voir le site', 'Lien vers le site public du restaurant'],
+  ['label_apercu', 'Aperçu', 'Ouvrir la présentation depuis « Mon thème »'], ['label_personnaliser', 'Personnaliser', 'Carte du thème déjà actif'],
+  ['label_ajouter', 'Ajouter', 'Thème gratuit'], ['label_acheter', 'Acheter', 'Thème payant (suivi du prix en FCFA)'],
+  ['label_activer', 'Activer', 'Thème déjà acquis ou inclus dans la formule'], ['label_desactiver', 'Désactiver', 'Revenir à l’apparence classique']];
+function trV3PanneauLibelles(r, actif) {
+  const l = r.theme_labels || {}, n = Object.keys(l).length;
+  return trV3Panneau('Libellés des boutons et cartes de thèmes', 'Textes affichés aux gestionnaires sur les cartes, la présentation et « Mon thème ». Champ vide = texte par défaut.',
+    trLabChip(n ? `${n} personnalisé(s)` : 'Par défaut', n ? 'blue' : ''),
+    `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;width:100%">${TR_LAB_LIBELLES.map(([k, d, aide]) => `<label style="font-size:11.5px;font-weight:700;display:flex;flex-direction:column;gap:3px" title="${trV3E(aide)}">${trV3E(d)}
+      <input class="tr-admin-input" data-libelle="${k}" maxlength="40" placeholder="${trV3E(d)}" value="${trV3E(l[k] || '')}" oninput="trV3LibellesApercu()" style="font-weight:400"></label>`).join('')}</div>
+    <div id="trV3LibApercu" style="width:100%;margin-top:8px">${trV3LibellesApercuHtml(l)}</div>
+    <div class="trlab-barre" style="margin:8px 0 0;width:100%"><button type="button" class="tr-admin-btn tr-admin-btn-gold" ${actif ? '' : 'disabled'} onclick="trV3LibellesEnregistrer(false)">Enregistrer</button>
+      <button type="button" class="tr-admin-btn tr-admin-btn-light" ${actif ? '' : 'disabled'} onclick="trV3LibellesEnregistrer(true)">Restaurer les textes par défaut</button></div>`,
+    'Propagé aux gestionnaires à leur prochaine ouverture de la rubrique ; les noms de produits ne sont jamais modifiés.');
+}
+function trV3LibellesLus() { const v = {}; document.querySelectorAll('[data-libelle]').forEach(i => { if (i.value.trim()) v[i.dataset.libelle] = i.value.trim(); }); return v; }
+function trV3LibellesApercuHtml(l) {
+  const t = k => trV3E((l[k] || '').trim() || TR_LAB_LIBELLES.find(x => x[0] === k)[1]);
+  const b = (txt, plein) => `<span style="display:inline-block;padding:7px 12px;border-radius:10px;font-size:12px;font-weight:700;${plein ? 'background:#c9962f;color:#fff' : 'border:1px solid #1f2330;color:#1f2330'}">${txt}</span>`;
+  return `<div style="font-size:11px;color:#667085;margin-bottom:4px">Aperçu côté gestionnaire :</div><div style="display:flex;flex-wrap:wrap;gap:6px">${b(t('label_voir_theme'))} ${b(t('label_ajouter'), 1)} ${b(t('label_acheter') + ' · 5 000 FCFA', 1)} ${b(t('label_activer'), 1)} ${b(t('label_personnaliser'), 1)} ${b(t('label_voir_site'))} ${b(t('label_apercu'))} ${b(t('label_desactiver'))}</div>`;
+}
+function trV3LibellesApercu() { const el = document.getElementById('trV3LibApercu'); if (el) el.innerHTML = trV3LibellesApercuHtml(trV3LibellesLus()); }
+async function trV3LibellesEnregistrer(defaut) {
+  if (defaut && !confirm('Remettre les 8 libellés à leur texte par défaut ?')) return;
+  try { await trLabAction('tr_admin_theme_libelles', {p_libelles: defaut ? {} : trV3LibellesLus()}, defaut ? 'Libellés remis par défaut.' : 'Libellés enregistrés : ils s’affichent chez les gestionnaires.'); trLabRecharger(); } catch (e) { /* message déjà affiché */ }
+}
+
+/* Suppression définitive des thèmes (sélection individuelle ou multiple, analyse serveur, phrase de confirmation). */
+trV3.selection = trV3.selection || new Set();
+function trV3Coche(id, oui) { if (oui) trV3.selection.add(id); else trV3.selection.delete(id); trV3MajBarreSelection(); }
+function trV3ToutCocher(oui) { (trV3.themes || []).forEach(t => oui ? trV3.selection.add(t.id) : trV3.selection.delete(t.id)); document.querySelectorAll('[data-coche-theme]').forEach(c => { c.checked = oui; }); trV3MajBarreSelection(); }
+function trV3MajBarreSelection() {
+  const b = document.getElementById('trV3BarreSel'); if (!b) return; const n = trV3.selection.size;
+  b.querySelector('.nb').textContent = n ? `${n} thème${n > 1 ? 's' : ''} sélectionné${n > 1 ? 's' : ''}` : 'Aucun thème sélectionné';
+  const btn = b.querySelector('.sup'); btn.disabled = !n; btn.innerHTML = `<i class="fa-solid fa-trash"></i> Supprimer définitivement${n > 1 ? ` la sélection (${n} thèmes)` : n ? ' la sélection' : ''}`;
+}
+function trV3BarreSelectionHtml() {
+  return `<div class="trlab-barre" id="trV3BarreSel" style="align-items:center;background:#f8fafc;border:1px solid #e5e7eb;border-radius:12px;padding:8px 10px">
+    <label style="display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600"><input type="checkbox" onchange="trV3ToutCocher(this.checked)"> Tout sélectionner</label>
+    <span class="nb" style="font-size:12.5px;color:#475467">Aucun thème sélectionné</span>
+    <button type="button" class="tr-admin-btn tr-admin-btn-light sup" disabled style="color:#b42318;border-color:#fda29b" onclick="trLabSupprimerThemes([...trV3.selection])"><i class="fa-solid fa-trash"></i> Supprimer définitivement</button>
+    <button type="button" class="tr-admin-btn tr-admin-btn-light" style="margin-left:auto" onclick="trLabThemesSupprimes()"><i class="fa-solid fa-trash-arrow-up"></i> Thèmes supprimés</button></div>`;
+}
+async function trLabSupprimerThemes(ids) {
+  if (!ids.length) return;
+  let a; try { a = await trLabRpc('tr_admin_theme_suppression_analyse', {p_themes: ids}); } catch (e) { trAdminSetNotice(e.message, true); return; }
+  const phrase = ids.length === 1 ? 'supprimer définitivement' : `supprimer définitivement ${ids.length} thèmes`, proteges = a.filter(t => t.protege);
+  const prix = t => t.type_acces === 'payant' ? `${Number(t.prix_fcfa || 0).toLocaleString('fr-FR')} FCFA` : t.type_acces === 'abonnement' ? 'Inclus dans une formule' : 'Gratuit';
+  trLabModale(`<h3 style="margin:0 0 6px;color:#b42318">Suppression définitive ${ids.length > 1 ? `de ${ids.length} thèmes` : ''}</h3>
+    <p style="font-size:13px;margin:0 0 10px">Action <strong>irréversible pour les restaurants</strong> : le thème disparaît du Laboratoire et de la boutique. Une copie complète est gardée par sécurité (restauration possible depuis « Thèmes supprimés »).</p>
+    <div style="max-height:40vh;overflow:auto;display:flex;flex-direction:column;gap:8px">${a.map(t => `<div style="border:1px solid #e5e7eb;border-radius:10px;padding:8px 10px;font-size:12.5px">
+      <strong>${trV3E(t.nom)}</strong> ${t.protege ? trLabChip('Thème historique protégé', 'bad') : ''}<br><span style="color:#667085">Identifiant ${trV3E(t.id)} · état ${trV3E(TR_LAB_STATUTS[t.statut] ? TR_LAB_STATUTS[t.statut][0] : t.statut)} · ${prix(t)} · ${t.versions} version(s)</span>
+      ${t.restaurants.length ? `<div style="margin-top:4px;color:#b54708"><strong>${t.restaurants.length} restaurant(s) l’utilisent</strong> : ${t.restaurants.map(r => trV3E(r.nom)).join(', ')}.<br>Remplacement prévu : ${trV3E(t.remplacement)}, dans la même opération.</div>` : '<div style="margin-top:4px;color:#067647">Aucun restaurant ne l’utilise.</div>'}
+      ${t.achats_confirmes ? `<div style="margin-top:4px">${t.achats_confirmes} achat(s) confirmé(s) : conservé(s) pour la comptabilité.</div>` : ''}${t.achats_en_attente ? `<div style="margin-top:4px">${t.achats_en_attente} demande(s) d’achat non payée(s) : annulée(s).</div>` : ''}</div>`).join('')}</div>
+    ${proteges.length ? `<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-top:10px;color:#b42318"><input type="checkbox" id="trLabSupProteges" onchange="trLabSupVerif('${phrase}')"> Je supprime aussi ${proteges.length > 1 ? 'les thèmes historiques protégés' : 'le thème historique protégé'} : ${proteges.map(t => trV3E(t.nom)).join(', ')}.</label>` : ''}
+    <label for="trLabSupPhrase" style="font-size:13px;font-weight:700;display:block;margin:12px 0 6px">Pour confirmer, écrivez : <em>${phrase}</em></label>
+    <input class="tr-admin-input" id="trLabSupPhrase" autocomplete="off" style="width:100%" oninput="trLabSupVerif('${phrase}')">
+    <div class="trlab-barre" style="justify-content:flex-end;margin-top:14px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Annuler</button>
+      <button type="button" class="tr-admin-btn tr-admin-btn-dark" id="trLabSupOk" disabled style="background:#b42318;border-color:#b42318" onclick="trLabSupprimerConfirmer(${JSON.stringify(ids).replace(/"/g, '&quot;')}, ${proteges.length ? 'true' : 'false'})"><i class="fa-solid fa-trash"></i> Supprimer définitivement</button></div>`);
+  trLabSupVerif(phrase);
+}
+function trLabSupNorm(x) { return String(x || '').trim().replace(/\s+/g, ' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+function trLabSupVerif(phrase) {
+  const ok = trLabSupNorm((document.getElementById('trLabSupPhrase') || {}).value) === trLabSupNorm(phrase), p = document.getElementById('trLabSupProteges');
+  const b = document.getElementById('trLabSupOk'); if (b) b.disabled = !ok || (p && !p.checked);
+}
+async function trLabSupprimerConfirmer(ids, aProteges) {
+  const b = document.getElementById('trLabSupOk'); if (b) b.disabled = true;
+  const inclure = aProteges && !!(document.getElementById('trLabSupProteges') || {}).checked;
+  try {
+    const r = await trLabAction('tr_admin_theme_supprimer', {p_themes: ids, p_confirmation: document.getElementById('trLabSupPhrase').value, p_inclure_proteges: inclure}, null);
+    trLabFermerModale(); trV3.selection.clear(); trLab.cache = {};
+    const reaff = (r.supprimes || []).flatMap(x => x.restaurants_reaffectes || []);
+    trAdminSetNotice(`${(r.supprimes || []).length} thème(s) supprimé(s) définitivement.${reaff.length ? ` ${reaff.length} restaurant(s) repassé(s) à l’apparence classique : ${reaff.map(x => x.nom).join(', ')}.` : ''}`, false);
+    trLabRecharger();
+  } catch (e) { if (b) b.disabled = false; }
+}
+async function trLabThemesSupprimes() {
+  let l; try { l = await trLabRpc('tr_admin_themes_supprimes'); } catch (e) { trAdminSetNotice(e.message, true); return; }
+  trLabModale(`<h3 style="margin:0 0 8px">Thèmes supprimés</h3><p style="font-size:12.5px;color:#667085;margin:0 0 10px">Copies de sécurité. La restauration remet le thème, ses versions et sa fiche commerciale ; elle ne réapplique pas le thème aux restaurants.</p>
+    ${l.length ? `<div style="display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow:auto">${l.map(x => `<div style="display:flex;gap:8px;align-items:center;border:1px solid #e5e7eb;border-radius:10px;padding:8px 10px;font-size:12.5px">
+      <div style="flex:1"><strong>${trV3E(x.nom)}</strong><br><span style="color:#667085">supprimé le ${trLabD(x.supprime_le)}${(x.restaurants_reaffectes || []).length ? ` · ${(x.restaurants_reaffectes || []).length} restaurant(s) passé(s) à l’apparence classique` : ''}</span></div>
+      ${x.restaure_le ? trLabChip('Restauré', 'good') : `<button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabRestaurerSuppression(${x.id})">Restaurer</button>`}</div>`).join('')}</div>` : '<div class="tr-admin-empty">Aucun thème supprimé.</div>'}
+    <div class="trlab-barre" style="justify-content:flex-end;margin-top:12px"><button type="button" class="tr-admin-btn tr-admin-btn-light" onclick="trLabFermerModale()">Fermer</button></div>`);
+}
+async function trLabRestaurerSuppression(id) {
+  try { await trLabAction('tr_admin_theme_restaurer_suppression', {p_suppression: id}, 'Thème restauré (en brouillon ou publié comme avant sa suppression ; non réappliqué aux restaurants).'); trLabFermerModale(); trLab.cache = {}; trLabRecharger(); } catch (e) {}
 }
 
 /* Images de la boutique (captures réelles pré-générées) : état visible et régénération à la demande. */
@@ -325,7 +417,8 @@ async function trLabOptions() {
         expo ? `<button type="button" class="tr-admin-btn tr-admin-btn-dark" ${actif ? '' : 'disabled'} onclick="trLabExposition(false)">Refermer</button>` : `<button type="button" class="tr-admin-btn tr-admin-btn-light" ${actif ? '' : 'disabled'} onclick="trLabExposition(true)">Ouvrir aux restaurants…</button>`,
         expo ? 'Refermer est immédiat et ne supprime rien.' : 'L’ouverture exige la phrase « OUVRIR AUX RESTAURANTS » et est journalisée.')}
       ${trV3Panneau('Visibilité gestionnaire', 'Afficher la rubrique dans l’espace des gestionnaires (juste avant « Paramètres »).', etat(r.module_actif && expo, 'Visible', 'Invisible'), trV3Bascule(r.module_actif, "trLabReglage({module_actif:this.checked},'module_actif')", !actif || !expo, 'Rubrique gestionnaire'), 'Masquée : l’adresse de la rubrique est refusée par le serveur.' + ferme, !expo)}
-      ${trV3Panneau('Nom affiché', 'Nom de la rubrique côté gestionnaires : menu, titre, fil d’Ariane et messages.', trLabChip(r.nom_rubrique || 'Thèmes et personnalisation', ''), `<input class="tr-admin-input" id="trLabNomRub" maxlength="40" value="${trV3E(r.nom_rubrique || 'Thèmes et personnalisation')}" style="flex:1;min-width:150px"><button type="button" class="tr-admin-btn tr-admin-btn-light" ${actif ? '' : 'disabled'} onclick="trLabNomRubrique()">Enregistrer</button>`, 'Propagé partout dès l’enregistrement (2 à 40 caractères).')}</div>
+      ${trV3Panneau('Nom affiché', 'Nom de la rubrique côté gestionnaires : menu, titre, fil d’Ariane et messages.', trLabChip(r.nom_rubrique || 'Thèmes et personnalisation', ''), `<input class="tr-admin-input" id="trLabNomRub" maxlength="40" value="${trV3E(r.nom_rubrique || 'Thèmes et personnalisation')}" style="flex:1;min-width:150px"><button type="button" class="tr-admin-btn tr-admin-btn-light" ${actif ? '' : 'disabled'} onclick="trLabNomRubrique()">Enregistrer</button>`, 'Propagé partout dès l’enregistrement (2 à 40 caractères).')}
+      ${trV3PanneauLibelles(r, actif)}</div>
     <div class="trv3-groupe-titre">Boutique et usages</div><div class="trv3-h">
       ${inter('boutique_active', 'Boutique', 'Les gestionnaires voient le catalogue des thèmes mis à disposition.', 'Désactivée : la boutique est refusée par le serveur, rien n’est supprimé.')}
       ${inter('consultations_autorisees', 'Consultation', 'Ouvrir la fiche détaillée d’un thème.', 'Désactivée : les fiches sont refusées.')}

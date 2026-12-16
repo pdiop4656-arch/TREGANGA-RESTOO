@@ -160,7 +160,8 @@ async function trThCharger(garderVue) {
   const root = document.getElementById('trThemesRoot'); if (!root) return;
   const n = ++trThemesG.chargement;
   try {
-    const [data] = await Promise.all([trThRpc('tr_theme_catalogue', {p_restaurant: RESTAURANT.id}), typeof trThemeImagesCharger === 'function' ? trThemeImagesCharger() : null]);
+    const [data, libelles] = await Promise.all([trThRpc('tr_theme_catalogue', {p_restaurant: RESTAURANT.id}), trThRpc('tr_theme_libelles').catch(() => ({})), typeof trThemeImagesCharger === 'function' ? trThemeImagesCharger() : null]);
+    trThemesG.libelles = libelles || {};
     if (n !== trThemesG.chargement) return;
     trThemesG.donnees = data;
     if (!garderVue && (trThemesG.vue === 'fiche' || trThemesG.vue === 'presentation')) trThemesG.vue = 'catalogue';
@@ -312,16 +313,19 @@ function trThListeHtml(liste) {
 /* Lot 4 — deux actions seulement : « Voir le thème » (présentation complète) et « Ajouter » (selon les droits réels). */
 function trThAjoutEtat(t) {
   const d = trThemesG.donnees || {}, dr = t.droit || {}, c = t.commerce || {};
-  if (d.actuel && d.actuel.theme_id === t.id) return {libelle: trThTexte('bouton_personnaliser', 'Personnaliser'), action: 'personnaliser'};
-  if (dr.ok) return d.utilisation_active ? {libelle: trThTexte('bouton_ajouter', 'Ajouter'), action: 'activer'} : {libelle: trThTexte('bouton_ajouter', 'Ajouter'), action: 'ferme', inactif: true};
-  if (t.achat_en_attente) return {libelle: 'Achat en attente', action: 'attente', inactif: true};
-  if (t.peut_acheter) return {libelle: `${trThTexte('bouton_ajouter', 'Ajouter')} · ${trThPrix(c.prix_effectif)}`, action: 'acheter'};
-  return {libelle: trThTexte('bouton_ajouter', 'Ajouter'), action: 'refus'};
+  if (d.actuel && d.actuel.theme_id === t.id) return {libelle: trThTexte('label_personnaliser', 'Personnaliser'), action: 'personnaliser'};
+  // Gratuit → « Ajouter » ; déjà acquis ou inclus dans la formule → « Activer » ; payant → « Acheter · prix ».
+  const lib = dr.ok ? (dr.acces === 'gratuit' || c.type_acces === 'gratuit' ? trThTexte('label_ajouter', 'Ajouter') : trThTexte('label_activer', 'Activer'))
+    : c.type_acces === 'payant' ? trThTexte('label_acheter', 'Acheter') : trThTexte('label_ajouter', 'Ajouter');
+  if (dr.ok) return d.utilisation_active ? {libelle: lib, action: 'activer'} : {libelle: lib, action: 'ferme', inactif: true};
+  if (t.achat_en_attente) return {libelle: 'Paiement en attente', action: 'attente', inactif: true};
+  if (t.peut_acheter) return {libelle: `${lib} · ${trThPrix(c.prix_effectif)}`, action: 'acheter'};
+  return {libelle: lib, action: 'refus'};
 }
 function trThBoutonsCarte(t, st) {
   const a = trThAjoutEtat(t), d = trThemesG.donnees || {};
   const base = `cursor:pointer;border-radius:${st.rayon};padding:${st.pad};font:inherit;font-weight:700;font-size:12.5px;flex:1 1 auto;min-height:40px`;
-  const voir = `<button type="button" class="trth-voir" onclick="trThOuvrir('${t.id}')" style="${base};background:transparent;color:#1f2330;border:1px solid #1f2330">${trThE(trThTexte('bouton_voir', 'Voir le thème'))}</button>`;
+  const voir = `<button type="button" class="trth-voir" onclick="trThOuvrir('${t.id}')" style="${base};background:transparent;color:#1f2330;border:1px solid #1f2330">${trThE(trThTexte('label_voir_theme', 'Voir le thème'))}</button>`;
   const ajout = `<button type="button" class="trth-ajouter" data-action="${a.action}" ${a.inactif ? 'disabled' : ''} onclick="trThAjouter('${t.id}')" style="${base};border:0;background:${a.action === 'personnaliser' ? '#19835c' : st.couleur};color:${st.texte};${a.inactif ? 'opacity:.55;cursor:not-allowed' : ''}">${trThE(a.libelle)}</button>`;
   return (d.previsualisations_autorisees === false && d.consultations_autorisees === false ? '' : voir) + ajout;
 }
@@ -352,7 +356,8 @@ function trThBoutonsAction(t) {
    Le vrai site de démonstration du thème en grand format (ordinateur rendu à 1280 px puis ajusté à la place
    disponible, tablette 820 px, téléphone 390 px), parcourable de l'en-tête au pied de page. L'image
    pré-générée s'affiche immédiatement pendant le chargement du site réel. Retour au catalogue en un clic. */
-function trThTexte(cle, defaut) { const t = (trThemesG.donnees || {}).textes; const v = t && t[cle]; return typeof v === 'string' && v.trim() ? v.trim() : defaut; }
+// Libellés centralisés (Laboratoire → Paramètres avancés → « Libellés des boutons et cartes de thèmes »), valeur par défaut sinon.
+function trThTexte(cle, defaut) { const t = trThemesG.libelles || {}; const v = t[cle]; return typeof v === 'string' && v.trim() ? v.trim() : defaut; }
 async function trThOuvrir(id) {
   const c = ((trThemesG.donnees || {}).themes || []).find(t => t.id === id) || {};
   trThemesG.vue = 'presentation'; trThemesG.fiche = Object.assign({}, c);
@@ -453,7 +458,7 @@ function trThActuel() {
       <p style="font-size:12.5px;color:var(--ink-soft);margin:4px 0 0">Version ${trThE(a.version_numero)} · appliqué le ${trThDate(a.applique_le)} · ${trThE(TR_THEMES_ACCES[a.acces] || a.acces)}</p></div>
       ${ok ? '<span class="trth-etat ok">Actif sur votre site</span>' : `<span class="trth-etat ko">Non affiché : ${trThE(TR_THEMES_RAISONS[(a.droit || {}).raison] || 'accès à vérifier')}</span>`}</div>
       ${a.mise_a_jour_disponible ? '<p style="font-size:12.5px;margin:10px 0 0">Une version plus récente de ce thème existe. Votre site garde sa version actuelle ; TerangaResto vous proposera la mise à jour.</p>' : ''}
-      <div class="trth-actions" style="margin-top:12px"><button class="trth-btn" onclick="trThOuvrir('${a.theme_id}', true)">Voir la fiche</button><button class="trth-btn" onclick="trThClassique()">Revenir à l’apparence classique</button></div></div>
+      <div class="trth-actions" style="margin-top:12px"><a class="trth-btn" href="${trThE('/?resto=' + encodeURIComponent(RESTAURANT.slug || ''))}" target="_blank" rel="noopener">${trThE(trThTexte('label_voir_site', 'Voir le site'))}</a><button class="trth-btn" onclick="trThOuvrir('${a.theme_id}', true)">${trThE(trThTexte('label_apercu', 'Aperçu'))}</button><button class="trth-btn" onclick="trThClassique()">${trThE(trThTexte('label_desactiver', 'Désactiver'))}</button></div></div>
     <div class="trth-encart"><h3>Personnaliser</h3>
       ${!d.personnalisation_active ? '<p style="font-size:13px">La personnalisation est momentanément désactivée par TerangaResto.</p>' : !champs.length ? '<p style="font-size:13px">Aucun réglage personnalisable n’est proposé pour le moment.</p>' : `
       <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 10px">Seuls les réglages autorisés par TerangaResto sont proposés ; ils s’appliquent par-dessus le thème.</p>
