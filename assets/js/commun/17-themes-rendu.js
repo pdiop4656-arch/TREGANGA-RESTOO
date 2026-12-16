@@ -519,19 +519,41 @@
   const donneesPubliques = () => ({restaurant: {nom: nomResto(), type: R().type || '', ville: R().city || '', telephone: R().phone || '', adresse: R().address || ''},
     produits: produitsVisibles().slice(0, 200).map(p => ({id: p.id, nom: p.name, description: p.desc || '', prix: p.price, categorie: p.cat, disponible: p.available !== false, photo: urlImg(p.photo || '') || ''})),
     categories: categories().map(c => ({cle: c.cle, libelle: c.libelle}))});
+  /* Hauteur d'un bloc de code isolé : bas réel du contenu (et non documentElement.scrollHeight, qui ne descend
+     jamais sous la hauteur actuelle du cadre et laissait un espace blanc après le pied de page). Les éléments fixes
+     (tiroirs, notifications) et le contenu masqué par un conteneur à débordement caché sont ignorés. */
+  const TR_CODE_MESURE = `(function(){var id=__ID__,att=0,der=-1;
+function bas(){var b=document.body;if(!b)return 0;var exclus=[],m=0,t=b.getElementsByTagName('*');
+for(var i=0;i<t.length;i++){var e=t[i],x=false;for(var j=0;j<exclus.length;j++){if(exclus[j].contains(e)){x=true;break}}if(x)continue;
+var cs=getComputedStyle(e);if(cs.display==='none')continue;if(cs.position==='fixed'){exclus.push(e);continue}
+var r=e.getBoundingClientRect();if(r.width||r.height){var v=r.bottom+window.scrollY+(e.parentNode===b?(parseFloat(cs.marginBottom)||0):0);if(v>m)m=v}
+if(cs.overflowY!=='visible'||cs.overflowX!=='visible')exclus.push(e)}
+var bs=getComputedStyle(b);return Math.ceil(m+(parseFloat(bs.paddingBottom)||0)+(parseFloat(bs.borderBottomWidth)||0)+(parseFloat(bs.marginBottom)||0))}
+function h(){if(att)return;att=requestAnimationFrame(function(){att=0;var v=bas();if(v!==der){der=v;parent.postMessage({trbCode:id,h:v},'*')}})}
+addEventListener('message',function(e){if(e.source===parent&&e.data&&typeof e.data.trbVh==='number'&&isFinite(e.data.trbVh)){document.documentElement.style.setProperty('--tr-vh',Math.max(1,Math.min(50,e.data.trbVh))+'px');h()}});
+addEventListener('load',h);addEventListener('resize',h);
+var ro=new ResizeObserver(h);ro.observe(document.documentElement);ro.observe(document.body);
+new MutationObserver(h).observe(document.body,{childList:true,subtree:true,attributes:true,characterData:true});
+document.addEventListener('load',h,true);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(h);
+h();setTimeout(h,300);setTimeout(h,1500);setTimeout(h,4000)})();`;
+  function trbCssVhCadre(css) {
+    return String(css || '').replace(/(^|[^\w.#-])(-?\d*\.?\d+)(?:d|s|l)?vh\b/gi, (m, avant, n) => `${avant}calc(${n} * var(--tr-vh, 1vh))`);
+  }
   function rendreCode(n, ctx) {
     const p = n.props || {};
     const html = remplacerVariables(p.html || '');
     if (String(p.js || '').trim() || p.rendu === 'isole') {
       // JavaScript : uniquement dans un cadre isolé (pas de même origine, aucun accès réseau, aucun accès à la page).
       const donnees = JSON.stringify(donneesPubliques()).replace(/</g, '\\u003c');
-      const css = String(p.css || '').replace(/<\/style/gi, '');
+      // Unités vh : dans un cadre, 100vh = hauteur du cadre lui-même (qui suit le contenu) -> croissance sans fin.
+      // Elles sont rapportées à la hauteur de la fenêtre de la page, transmise par la page (--tr-vh).
+      const css = trbCssVhCadre(String(p.css || '').replace(/<\/style/gi, ''));
       const js = String(p.js || '').replace(/<\/script/gi, '<\\/script');
       const tete = Array.isArray(p.liens) ? p.liens.filter(u => /^https:\/\/[^\s"'<>]{3,500}$/.test(u)).slice(0, 10).map(u => `<link rel="stylesheet" href="${E(u)}">`).join('') : '';
       const corps = p.rendu === 'isole' ? String(html).replace(/<\s*base\b[^>]*>/gi, '').replace(/<\s*meta\b[^>]*http-equiv[^>]*>/gi, '') : assainir(html).html;
       // Pont contrôlé : le code isolé peut demander d'ajouter un produit (identifiant vérifié par la page) ou d'ouvrir le panier.
       const pont = `window.TR={ajouterAuPanier:function(id){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'ajouter',id:String(id)},'*')},ouvrirProduit:function(id){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'produit',id:String(id)},'*')},ouvrirPanier:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'panier'},'*')},commander:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'commander'},'*')},allerAuMenu:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'menu'},'*')},defiler:function(y){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'defiler',y:Number(y)||0},'*')}};`;
-      const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; media-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com"><meta name="viewport" content="width=device-width,initial-scale=1">${tete}<style>html,body{margin:0}${p.rendu === 'isole' ? '' : 'body{font-family:system-ui,sans-serif}'}${css}</style></head><body>${corps}<script>window.TR_DONNEES=${donnees};${pont}<\/script><script>${js}<\/script><script>(function(){function h(){parent.postMessage({trbCode:${JSON.stringify(n.id)},h:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight)},'*')}addEventListener('load',h);new ResizeObserver(h).observe(document.body);setTimeout(h,300);setTimeout(h,1500)})();<\/script></body></html>`;
+      const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; media-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com"><meta name="viewport" content="width=device-width,initial-scale=1">${tete}<style>html,body{margin:0}${p.rendu === 'isole' ? '' : 'body{font-family:system-ui,sans-serif}'}${css}</style></head><body>${corps}<script>window.TR_DONNEES=${donnees};${pont}<\/script><script>${js}<\/script><script>${TR_CODE_MESURE.replace('__ID__', JSON.stringify(n.id))}<\/script></body></html>`;
       return `<iframe class="trb-code-cadre" data-trb-code="${E(n.id)}" sandbox="allow-scripts" title="${E(p.nom || 'Bloc de code')}" style="height:${nombre(p.hauteur, 40, 3000, 300)}px" srcdoc="${E(doc)}"></iframe>`;
     }
     const a = assainir(html, {prefixeId: 'c' + String(n.id).slice(0, 8) + '-'});
@@ -917,10 +939,16 @@
     (racine || document).querySelectorAll('[data-trb-natif] > *').forEach(el => { if (el.__trbOrigine && el.__trbOrigine.parentNode) el.__trbOrigine.parentNode.insertBefore(el, el.__trbOrigine); });
   }
 
+  // Hauteur de fenêtre de la page transmise aux blocs isolés (unités vh converties en var(--tr-vh)).
+  function trbEnvoyerVh(f) { try { f.contentWindow.postMessage({trbVh: window.innerHeight / 100}, '*'); } catch (e) {} }
+  window.addEventListener('resize', () => { document.querySelectorAll('iframe.trb-code-cadre').forEach(trbEnvoyerVh); });
   window.addEventListener('message', ev => {
     const d = ev.data; if (!d || typeof d !== 'object') return;
     const cadres = [...document.querySelectorAll('iframe.trb-code-cadre')]; const f = cadres.find(x => x.contentWindow === ev.source); if (!f) return;
-    if (typeof d.trbCode === 'string' && d.trbCode === f.dataset.trbCode) f.style.height = Math.min(20000, Math.max(40, Number(d.h) || 0)) + 'px';
+    if (typeof d.trbCode === 'string' && d.trbCode === f.dataset.trbCode) {
+      if (!f.__trbVh) { f.__trbVh = true; trbEnvoyerVh(f); }
+      f.style.height = Math.min(20000, Math.max(40, Number(d.h) || 0)) + 'px';
+    }
     if (typeof d.trbPont === 'string' && d.trbPont === f.dataset.trbCode) {
       const page = document.getElementById('trbPage'); if (page && page.classList.contains('trb-mode-edition')) return;
       const p = (typeof PRODUCTS !== 'undefined' ? PRODUCTS : []).find(x => x && x.active && String(x.id) === String(d.id));
