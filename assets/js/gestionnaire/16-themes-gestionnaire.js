@@ -318,7 +318,8 @@ function trThAjoutEtat(t) {
   const lib = dr.ok ? (dr.acces === 'gratuit' || c.type_acces === 'gratuit' ? trThTexte('label_ajouter', 'Ajouter') : trThTexte('label_activer', 'Activer'))
     : c.type_acces === 'payant' ? trThTexte('label_acheter', 'Acheter') : trThTexte('label_ajouter', 'Ajouter');
   if (dr.ok) return d.utilisation_active ? {libelle: lib, action: 'activer'} : {libelle: lib, action: 'ferme', inactif: true};
-  if (t.achat_en_attente) return {libelle: 'Paiement en attente', action: 'attente', inactif: true};
+  // Achat en attente : le paiement en ligne peut être (re)lancé ; le serveur réutilise la même demande.
+  if (t.achat_en_attente) return {libelle: `Finaliser le paiement · ${trThPrix(c.prix_effectif)}`, action: 'acheter'};
   if (t.peut_acheter) return {libelle: `${lib} · ${trThPrix(c.prix_effectif)}`, action: 'acheter'};
   return {libelle: lib, action: 'refus'};
 }
@@ -420,11 +421,56 @@ window.addEventListener('message', ev => {
   const f = document.getElementById('trThIframe'); if (f && ev.source === f.contentWindow) { f.classList.add('pret'); const fond = document.querySelector('.trth-pres-fond'); if (fond) setTimeout(() => fond.remove(), 400); }
 });
 /* ---------- actions (chacune vérifiée par le serveur) ---------- */
+/* Paiement PayTech des thèmes (indépendant des abonnements). Le navigateur ne fixe jamais le montant :
+   paytech-theme-checkout lit le prix en base, et seul l'avis de paiement authentifié de PayTech accorde le thème. */
+function trThPaiementDemarrer(corps) { return supabaseClient.functions.invoke('paytech-theme-checkout', {body: corps}); }
 async function trThAcheter(id) {
   const t = (trThemesG.donnees.themes || []).find(x => x.id === id); if (!t) return;
-  if (!confirm(`Demander l’achat du thème « ${t.nom} » pour ${trThPrix((t.commerce || {}).prix_effectif)} ?\n\nVotre demande est enregistrée « en attente de paiement ». Le thème ne devient utilisable qu’après confirmation du paiement par TerangaResto.`)) return;
-  try { await trThRpc('tr_theme_acheter', {p_restaurant: RESTAURANT.id, p_theme: id}); toast('Demande d’achat enregistrée — en attente de confirmation du paiement.'); await trThCharger(true); if (trThemesG.vue === 'fiche') trThOuvrir(id); }
-  catch (e) { toast(e.message); }
+  if (trThemesG.paiementEnCours) return toast('Paiement en cours de préparation…');
+  if (!confirm(`Acheter le thème « ${t.nom} » pour ${trThPrix((t.commerce || {}).prix_effectif)} ?\n\nVous allez être dirigé vers PayTech (Wave, Orange Money, carte…). Le thème devient utilisable dès que PayTech confirme votre paiement.`)) return;
+  trThemesG.paiementEnCours = true;
+  document.querySelectorAll('.trth-ajouter[data-action="acheter"]').forEach(b => { b.disabled = true; b.style.opacity = '.55'; });
+  try {
+    const {data, error} = await trThPaiementDemarrer({restaurant_id: RESTAURANT.id, theme_id: id});
+    let r = data;
+    if (error) { try { r = await error.context.json(); } catch (e) { r = {error: 'Paiement momentanément indisponible.'}; } }
+    if (r && r.etat === 'redirection' && /^https:\/\//.test(r.redirect_url || '')) {
+      try { sessionStorage.setItem('tr_paiement_theme', JSON.stringify({theme: id, restaurant: RESTAURANT.id, le: Date.now()})); } catch (e) {}
+      location.href = r.redirect_url; return;
+    }
+    if (r && r.etat === 'deja_achete') { toast('Ce thème est déjà acheté : vous pouvez l’activer.'); await trThCharger(true); return; }
+    toast((r && r.error) || 'Paiement impossible pour le moment.');
+  } catch (e) { toast('Connexion impossible avec le service de paiement. Réessayez.'); }
+  finally { trThemesG.paiementEnCours = false; document.querySelectorAll('.trth-ajouter[data-action="acheter"]').forEach(b => { b.disabled = false; b.style.opacity = ''; }); }
+}
+/* Retour depuis PayTech : la page de retour n'est JAMAIS une preuve de paiement. On interroge le serveur
+   (alimenté par l'avis PayTech) pendant 90 s au plus, puis on propose d'activer le thème une fois confirmé. */
+async function trThRetourPaiement() {
+  let q; try { q = new URLSearchParams(location.search); } catch (e) { return; }
+  if (q.get('tr_paiement_theme') !== 'retour') return;
+  const theme = q.get('theme'), resto = q.get('restaurant'), issue = q.get('issue');
+  try { const u = new URL(location.href); ['tr_paiement_theme', 'theme', 'restaurant', 'issue', 'token'].forEach(k => u.searchParams.delete(k)); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {}
+  if (!/^[0-9a-f-]{36}$/i.test(theme || '') || typeof RESTAURANT === 'undefined' || !RESTAURANT || RESTAURANT.id !== resto) return;
+  try { if (typeof setDashSection === 'function') setDashSection('themes'); } catch (e) {}
+  if (issue === 'annule') { toast('Paiement annulé : aucun montant n’a été débité et le thème n’a pas été activé.'); }
+  else toast('Vérification de votre paiement auprès de PayTech…');
+  for (let i = 0; i < 30; i++) {
+    let e; try { e = await trThRpc('tr_theme_paiement_etat', {p_restaurant: resto, p_theme: theme}); } catch (x) { return; }
+    if (e.etat === 'confirme') {
+      await trThCharger(true);
+      const t = ((trThemesG.donnees || {}).themes || []).find(x => x.id === theme);
+      toast('Paiement confirmé : le thème vous appartient.');
+      if (t && confirm(`Paiement confirmé pour « ${t.nom} ».\n\nL’appliquer maintenant à votre site public ?`)) {
+        try { await trThRpc('tr_theme_utiliser', {p_restaurant: resto, p_theme: theme}); toast('Thème appliqué à votre site.'); trThemesG.vue = 'actuel'; await trThCharger(true); } catch (x) { toast(x.message); }
+      }
+      return;
+    }
+    if (e.etat === 'echoue') { toast('Le paiement n’a pas abouti. Aucun thème n’a été activé ; vous pouvez réessayer.'); await trThCharger(true); return; }
+    if (issue === 'annule' || e.etat === 'aucun') return;
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  toast('Paiement toujours en attente de confirmation par PayTech. Le thème s’activera dès sa réception ; revenez dans quelques minutes.');
+  await trThCharger(true);
 }
 async function trThUtiliser(id) {
   const t = (trThemesG.donnees.themes || []).find(x => x.id === id) || trThemesG.fiche; if (!t) return;
@@ -486,3 +532,13 @@ function trThAchats() {
     ${l.map(a => { const s = TR_THEMES_ACHATS[a.statut] || [a.statut, '']; return `<tr><td data-l="Thème">${trThE(a.theme)}</td><td data-l="Montant">${trThPrix(a.prix_fcfa)}</td><td data-l="Statut"><span class="trth-etat ${s[1]}">${s[0]}</span></td><td data-l="Demandé le">${trThDate(a.cree_le)}</td><td data-l="Confirmé le">${trThDate(a.confirme_le)}</td></tr>`; }).join('')}
     </tbody></table></div>`;
 }
+
+/* Lancement du contrôle de retour PayTech une fois le tableau de bord chargé (session et restaurant connus). */
+(function () {
+  if (!/[?&]tr_paiement_theme=retour/.test(location.search)) return;
+  let n = 0; const h = setInterval(() => {
+    n++;
+    if (typeof RESTAURANT !== 'undefined' && RESTAURANT && RESTAURANT.id && typeof viewerIsStaff !== 'undefined' && viewerIsStaff) { clearInterval(h); void trThRetourPaiement(); }
+    else if (n > 120) clearInterval(h);
+  }, 500);
+})();

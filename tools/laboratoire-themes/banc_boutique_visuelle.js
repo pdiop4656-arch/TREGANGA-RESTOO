@@ -146,18 +146,20 @@ const APPAREILS = [['telephone', { width: 390, height: 844 }], ['tablette', { wi
       const toasts = []; await page.exposeFunction('__trToast', m => toasts.push(m)).catch(() => {});
       await page.evaluate(() => { const o = window.toast; window.toast = function (m) { try { window.__trToast(String(m)); } catch (e) {} return o && o.apply(this, arguments); }; });
       await clic(NOMS.gazette); await page.waitForTimeout(300);
+      // Paiement PayTech : la vraie préparation en base est appelée ; la page PayTech n'est pas ouverte (réponse « incertain »).
+      await page.evaluate(() => { window.trThPaiementDemarrer = async c => { const { error } = await supabaseClient.rpc('tr_theme_paiement_preparer', { p_restaurant: c.restaurant_id, p_theme: c.theme_id }); return { data: error ? { error: error.message } : { etat: 'incertain', error: 'PayTech simulé (banc)' }, error: null }; }; });
       const dialogues = []; page.on('dialog', dl => { dialogues.push(dl.message()); dl.accept(); });
       await clic(NOMS.prestige); await page.waitForTimeout(1500);
       await clic(NOMS.epure); await page.waitForTimeout(2500);
       const actif = await page.evaluate(() => (trThemesG.donnees.actuel || {}).nom);
       const attente = psql(`select count(*) from public.tr_theme_achats a join public.tr_themes t on t.id=a.theme_id where t.slug='prestige' and a.restaurant_id='${RESTO}' and a.statut='en_attente'`);
-      if (!toasts.some(m => /Starter/.test(m)) || !dialogues.some(m => /achat/i.test(m)) || !dialogues.some(m => /Appliquer le thème/.test(m)) || actif !== NOMS.epure || attente !== '1') throw new Error(JSON.stringify({ toasts, dialogues, actif, attente }));
+      if (!toasts.some(m => /Starter/.test(m)) || !dialogues.some(m => /Acheter le thème/.test(m)) || !dialogues.some(m => /Appliquer le thème/.test(m)) || actif !== NOMS.epure || attente !== '1') throw new Error(JSON.stringify({ toasts, dialogues, actif, attente }));
       page.removeAllListeners('dialog');
       // remise en place pour l'appareil suivant
-      psql(`set session_replication_role = replica; delete from public.tr_theme_achats where restaurant_id='${RESTO}'`);   // base locale jetable uniquement
+      psql(`set session_replication_role = replica; delete from public.tr_theme_paiements where restaurant_id='${RESTO}'; delete from public.tr_theme_achats where restaurant_id='${RESTO}'`);   // base locale jetable uniquement
       psql(`update public.tr_theme_affectations set theme_id=(select id from public.tr_themes where slug='audace'), version_id=(select version_publiee_id from public.tr_themes where slug='audace') where restaurant_id='${RESTO}'`);
       await page.evaluate(() => { trThemesG.vue = 'catalogue'; return trThCharger(); }); await page.waitForTimeout(1200);
-      return `formule → message « Starter » ; payant → demande d'achat en attente ; gratuit → « ${actif} » activé après confirmation`;
+      return `formule → message « Starter » ; payant → paiement PayTech préparé (achat en attente, aucun droit) ; gratuit → « ${actif} » activé après confirmation`;
     });
     await etape(page, `[${nom}] recherche et défilement jusqu'en bas, sans débordement`, async () => {
       await page.fill('.trth-filtres input[type=search]', 'presti'); await page.waitForTimeout(400);
