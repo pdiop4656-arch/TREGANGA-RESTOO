@@ -972,6 +972,8 @@ const TR_ADMIN_SECTIONS = [
   {id:'reports', label:'Rapports et statistiques', icon:'chart', title:'Rapports et statistiques', subtitle:'Synthèse structurée des indicateurs réellement disponibles.'},
   {id:'settings', label:'Sécurité et paramètres', icon:'shield-cog', title:'Sécurité et paramètres', subtitle:'Contrôles d’accès, connexion Gmail, journal administratif et personnalisation des modèles.'},
   {id:'theme-lab', label:'Laboratoire de thèmes', icon:'palette', title:'Laboratoire de thèmes', subtitle:'Création, tests, publication, boutique et suivi des thèmes des sites restaurants. Chaque action est vérifiée et journalisée par la base de données.'},
+  {id:'sections', label:'Sections', icon:'layers', title:'Sections', subtitle:'Sections de code ou visuelles ajoutées aux sites restaurants : brouillon, publication, ciblage, emplacement et historique. Rien n’apparaît sur un site avant publication.'},
+  {id:'control-center', label:'Centre de contrôle', icon:'dashboard', title:'Centre de contrôle', subtitle:'Indicateurs réels de la plateforme par période : restaurants, commandes, abonnements, paiements, présence et système. Une donnée non mesurée est signalée comme telle.'},
   {id:'advanced', label:'Paramètres avancés', icon:'sliders', title:'Paramètres avancés', subtitle:'Centre de contrôle de la plateforme : canaux, fonctionnalités, modèles d’e-mail, restaurants, assistance, journal et diagnostics. Chaque action est vérifiée et appliquée par la base de données.'},
   {id:'system-health', label:'Santé du système', icon:'heart-pulse', title:'Santé du système', subtitle:'Contrôles techniques ponctuels, sources mesurées et incidents; les services non vérifiés restent explicitement inconnus.'}
 ];

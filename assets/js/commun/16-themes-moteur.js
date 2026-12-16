@@ -297,6 +297,8 @@ function trThemePrecharger(restaurantId) {
 function trThemeVitrineAppliquer() {
   try {
     if (typeof RESTAURANT === 'undefined' || !RESTAURANT || !RESTAURANT.id || typeof supabaseClient === 'undefined') return;
+    // Sections publiées pour ce restaurant (jamais dans les aperçus et miniatures de thèmes).
+    if (window.TRS && !trThemeParametresApercu()) void TRS.appliquer(RESTAURANT.id);
     if (trThemeEtat.apercuDirect) { trThemeAppliquerDom(trThemeEtat.theme); return; }
     if (trThemeEtat.restaurantId !== RESTAURANT.id || !trThemeEtat.promesse) trThemePrecharger(RESTAURANT.id);
     if (trThemeEtat.pret) { trThemeAppliquerDom(trThemeEtat.theme); trThemeSignalerUneFois(); return; }

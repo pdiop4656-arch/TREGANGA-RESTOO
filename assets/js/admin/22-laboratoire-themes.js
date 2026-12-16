@@ -235,15 +235,10 @@ async function trLabVue() {
   const d = await trLabRpc('tr_admin_theme_tableau'); const k = d.compteurs || {}, r = d.reglages || {};
   const carte = (filtre, titre, aide) => `<button type="button" class="trlab-carte" onclick="trLabOuvrirBiblio('${filtre}')"><strong>${Number(k[filtre] || 0)}</strong><span>${trLabE(titre)}</span><small>${trLabE(aide)}</small></button>`;
   const autre = (val, titre, aide, cible) => `<button type="button" class="trlab-carte" onclick="${cible}"><strong>${trLabE(val)}</strong><span>${trLabE(titre)}</span><small>${trLabE(aide)}</small></button>`;
-  const pop = (d.par_theme || []).filter(t => t.restaurants || t.selections || t.previsualisations || t.achats)
-    .sort((a, b) => (b.restaurants + b.selections) - (a.restaurants + a.selections) || b.previsualisations - a.previsualisations).slice(0, 8);
   return `${trLabBandeauPhase(r)}
     ${trAdminPanel('Thèmes', `<div class="trlab-cartes">
-      ${carte('tous', 'Thèmes au total', 'Tous états confondus')}${carte('publics', 'Publics', 'Visibles des gestionnaires')}${carte('test', 'En test', 'Administration uniquement')}
-      ${carte('commences', 'Commencés', 'Brouillons')}${carte('attente', 'En attente', 'À valider')}${carte('publies', 'Publiés', 'Version officielle')}
-      ${carte('masques', 'Publiés masqués', 'Non visibles des nouveaux')}${carte('vente', 'En vente', 'Payants achetables')}${carte('gratuits', 'Gratuits', 'Accès gratuit')}
-      ${carte('payants', 'Payants', 'Achat unique')}${carte('promotions', 'En promotion', 'Prix réduit actif')}${carte('premium', 'Réservés Premium', 'Formule Premium')}
-      ${carte('archives', 'Archivés / suspendus', 'Retirés')}${carte('utilises', 'Utilisés', 'Par au moins un restaurant')}${carte('non_utilises', 'Non utilisés', 'Aucun restaurant')}</div>`, 'Chaque carte ouvre la liste réelle correspondante.')}
+      ${carte('publies', 'Publiés', 'Version officielle')}${carte('vente', 'En vente', 'Payants achetables')}${carte('payants', 'Payants', 'Achat unique')}
+      ${carte('commences', 'Brouillons / commencés', 'En cours de création')}${carte('test', 'En test', 'Administration uniquement')}${carte('utilises', 'Utilisés', 'Par au moins un restaurant')}</div>`, 'Chaque carte ouvre la liste réelle correspondante.')}
     ${trAdminPanel('Utilisation et ventes', `<div class="trlab-cartes">
       ${autre(d.restaurants_avec_theme, 'Restaurants avec un thème', 'Affectations enregistrées', "trLabPage('restaurants')")}
       ${autre(d.achats_confirmes, 'Achats confirmés', 'Paiement confirmé', "trLab.achats.statut='confirme';trLabPage('tarifs')")}
@@ -251,10 +246,7 @@ async function trLabVue() {
       ${autre(trLabPrix(d.revenus_fcfa), 'Revenus confirmés', 'Somme des achats confirmés', "trLab.achats.statut='confirme';trLabPage('tarifs')")}
       ${autre(d.previsualisations, 'Prévisualisations', 'Administration et gestionnaires', "trLabOuvrirBiblio('tous','populaires')")}
       ${autre(d.consultations, 'Consultations de fiches', 'Gestionnaires', "trLabOuvrirBiblio('tous','populaires')")}
-      ${autre(d.selections, 'Sélections', 'Thèmes appliqués par les restaurants', "trLabOuvrirBiblio('populaires','populaires')")}</div>`, 'Valeurs lues dans les tables ; aucune donnée n’est estimée.')}
-    ${trAdminPanel('Thèmes les plus utilisés', pop.length ? `<div class="tr-admin-table-wrap"><table class="trlab-table"><thead><tr><th>Thème</th><th>Statut</th><th>Restaurants</th><th>Sélections</th><th>Prévisualisations</th><th>Achats</th></tr></thead><tbody>
-      ${pop.map(t => `<tr><td data-l="Thème"><button type="button" class="tr-admin-inline-link" onclick="trLabOuvrirStudio('${t.id}')">${trLabE(t.nom)}</button></td><td data-l="Statut">${trLabEtatPublication(t)}</td><td data-l="Restaurants">${t.restaurants}</td><td data-l="Sélections">${t.selections}</td><td data-l="Prévisualisations">${t.previsualisations}</td><td data-l="Achats">${t.achats}</td></tr>`).join('')}</tbody></table></div>`
-      : '<div class="tr-admin-empty">Aucune utilisation enregistrée pour l’instant : ce classement se remplira avec les prévisualisations, sélections et achats réels.</div>')}`;
+      ${autre(d.selections, 'Sélections', 'Thèmes appliqués par les restaurants', "trLabOuvrirBiblio('populaires','populaires')")}</div>`, 'Valeurs lues dans les tables ; aucune donnée n’est estimée.')}`;
 }
 function trLabBandeauPhase(r) {
   r = r || {};

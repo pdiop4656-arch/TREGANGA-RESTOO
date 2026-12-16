@@ -316,7 +316,21 @@ function trStuStyles() {
   .trside-apercu{border:1px solid #e5e7eb;border-radius:12px;background:repeating-conic-gradient(#f4f5f7 0 25%,#fff 0 50%) 0 0/18px 18px;overflow:hidden;padding:8px;position:relative}
   #trIdeCadreBoite{transform-origin:0 0;background:#fff;box-shadow:0 4px 18px rgba(0,0,0,.08)}
   #trIdeCadreBoite iframe{width:100%;height:100%;border:0;display:block;background:#fff}
-  @media (max-width:1050px){.trstu{grid-template-columns:1fr}.trstu-col{max-height:none;position:static}}`;
+  @media (max-width:1050px){.trstu{grid-template-columns:1fr}.trstu-col{max-height:none;position:static}}
+  /* IMG-05/06 — ergonomie type Elementor : barre sombre, un seul grand panneau gauche repliable, grand canevas */
+  #trStuEditeur .trstu{grid-template-columns:360px minmax(0,1fr);gap:12px}
+  #trStuEditeur.trstu-replie .trstu{grid-template-columns:minmax(0,1fr)}#trStuEditeur.trstu-replie .trstu-gauche{display:none}
+  #trStuEditeur .trstu-barre{background:#111520;border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+  #trStuEditeur .trstu-barre .trstu-ico{color:#e6e9f0}
+  .trstu-gauche{background:#fff;max-height:calc(100vh - 150px)}
+  .trstu-gauche #trStuEditionVue{display:none}.trstu-gauche.trstu-edition #trStuEditionVue{display:block}.trstu-gauche.trstu-edition #trStuGaucheVue{display:none}
+  .trstu-onglets-principaux button{flex-direction:row!important;justify-content:center;gap:7px!important;font-size:12.5px!important;padding:12px 4px!important}
+  .trstu-sous-onglets{display:flex;flex-wrap:wrap;gap:5px;padding:8px 10px;border-bottom:1px solid #eee;background:#fafafa;position:sticky;top:42px;z-index:2}
+  .trstu-sous-onglets button{border:1px solid #e3e3e3;background:#fff;border-radius:999px;padding:5px 10px;font:inherit;font-size:11.5px;font-weight:700;color:#555;cursor:pointer}.trstu-sous-onglets button.actif{background:#1f2330;color:#fff;border-color:#1f2330}
+  .trstu-retour{position:sticky;top:0;z-index:3;background:#111520;padding:8px 10px}.trstu-retour button{border:0;background:transparent;color:#fff;font:inherit;font-weight:700;font-size:12.5px;cursor:pointer}
+  #trStuEditeur .trstu-widgets{grid-template-columns:1fr 1fr;gap:8px}
+  #trStuEditeur .trstu-canevas{min-height:calc(100vh - 170px)}
+  @media (max-width:1050px){#trStuEditeur .trstu{grid-template-columns:1fr}.trstu-gauche{max-height:none}}`;
   document.head.appendChild(s);
 }
 
@@ -337,6 +351,7 @@ async function trStuEcran() {
   const ico = (ic, titre, action, extra) => `<button type="button" class="trstu-ico" title="${titre}" aria-label="${titre}" onclick="${action}" ${extra || ''}><i class="fa-solid ${ic}"></i></button>`;
   return `<div id="trStuEditeur">
     <div class="trstu-barre" role="toolbar" aria-label="Outils du Studio">
+      <button type="button" class="trstu-ico" title="Afficher / masquer le panneau" aria-label="Afficher ou masquer le panneau" onclick="trStuBasculerPanneau()"><i class="fa-solid fa-table-columns"></i></button><span class="sep"></span>
       <label class="trstu-page-choix" title="Page modifiée"><i class="fa-solid fa-file-lines"></i><select aria-label="Page" onchange="trStuAllerPage(this.value)">${trStuPages().map(p => `<option value="${trStuE(p.chemin || '')}" ${p === pg ? 'selected' : ''}>${trStuE(p.nom || 'Page')}${p.chemin ? ' (#/' + trStuE(p.chemin) + ')' : ' (accueil)'}</option>`).join('')}</select></label>
       ${ico('fa-plus', 'Nouvelle page', 'trStuNouvellePage()')}
       <span class="sep"></span>
@@ -356,9 +371,13 @@ async function trStuEcran() {
       <button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trStuEnregistrer(false)"><i class="fa-solid fa-floppy-disk"></i> Enregistrer</button>
     </div>
     <div class="trstu">
-      <aside class="trstu-col" aria-label="Ajouter, composants, calques, pages et styles"><div class="trstu-onglets" role="tablist">${[['ajouter', 'Ajouter', 'fa-plus'], ['composants', 'Bibliothèque', 'fa-book-open'], ['calques', 'Calques', 'fa-layer-group'], ['pages', 'Pages', 'fa-file-lines'], ['global', 'Styles', 'fa-palette'], ['ia', 'IA', 'fa-wand-magic-sparkles']].map(([k, l, ic]) => `<button type="button" role="tab" data-onglet="${k}" class="${trStu.panneau === k ? 'actif' : ''}" aria-selected="${trStu.panneau === k}" onclick="trStuPanneau('${k}')" title="${l}"><i class="fa-solid ${ic}"></i><span>${l}</span></button>`).join('')}</div><div class="trstu-corps" id="trStuGauche"></div></aside>
+      <aside class="trstu-col trstu-gauche ${trStu.sel && trStu.vueEdition !== false ? 'trstu-edition' : ''}" id="trStuPanneauG" aria-label="Éléments, composition, bibliothèque et réglages">
+        <div id="trStuGaucheVue"><div class="trstu-onglets trstu-onglets-principaux" role="tablist">${[['ajouter', 'Éléments', 'fa-shapes'], ['composition', 'Composition', 'fa-sitemap'], ['composants', 'Bibliothèque', 'fa-book-open']].map(([k, l, ic]) => `<button type="button" role="tab" data-onglet="${k}" class="${trStuOngletPrincipal() === k ? 'actif' : ''}" aria-selected="${trStuOngletPrincipal() === k}" onclick="trStuPanneau('${k === 'composition' ? (TR_STU_COMPOSITION.includes(trStu.panneau) ? trStu.panneau : 'calques') : k}')"><i class="fa-solid ${ic}"></i><span>${l}</span></button>`).join('')}</div>
+        <div class="trstu-sous-onglets" ${trStuOngletPrincipal() === 'composition' ? '' : 'hidden'}>${[['calques', 'Arborescence'], ['pages', 'Pages'], ['global', 'Styles globaux'], ['ia', 'IA']].map(([k, l]) => `<button type="button" data-sous="${k}" class="${trStu.panneau === k ? 'actif' : ''}" onclick="trStuPanneau('${k}')">${l}</button>`).join('')}</div>
+        <div class="trstu-corps" id="trStuGauche"></div></div>
+        <div id="trStuEditionVue"><div class="trstu-retour"><button type="button" onclick="trStuQuitterEdition()"><i class="fa-solid fa-arrow-left"></i> Éléments</button></div><div id="trStuDroite"></div></div></aside>
       <section class="trstu-canevas" id="trStuZone" aria-label="Zone de création"></section>
-      <aside class="trstu-col" aria-label="Réglages de l’élément sélectionné"><div id="trStuDroite"></div></aside>
+
     </div></div>`;
 }
 function trStuAllerPage(ch) { trStu.page = ch || ''; trStu.sel = null; trStuMajGauche(); trStuMajReglages(); trStuEnvoyer(true); }
@@ -385,7 +404,18 @@ function trStuMajBarre() {
   const a = document.getElementById('trStuAnnuler'), r = document.getElementById('trStuRetablir');
   if (a) a.disabled = !trStu.hist.length; if (r) r.disabled = !trStu.futur.length;
 }
-function trStuPanneau(k) { trStu.panneau = k; document.querySelectorAll('#trStuEditeur .trstu-onglets')[0].querySelectorAll('button').forEach(b => { const on = b.dataset.onglet === k; b.classList.toggle('actif', on); b.setAttribute('aria-selected', on); }); trStuMajGauche(); }
+const TR_STU_COMPOSITION = ['calques', 'pages', 'global', 'ia'];
+function trStuOngletPrincipal() { return TR_STU_COMPOSITION.includes(trStu.panneau) ? 'composition' : trStu.panneau === 'composants' ? 'composants' : 'ajouter'; }
+function trStuPanneau(k) {
+  trStu.panneau = k; const p = trStuOngletPrincipal();
+  document.querySelectorAll('#trStuEditeur .trstu-onglets-principaux button').forEach(b => { const on = b.dataset.onglet === p; b.classList.toggle('actif', on); b.setAttribute('aria-selected', on); });
+  const so = document.querySelector('#trStuEditeur .trstu-sous-onglets'); if (so) { so.hidden = p !== 'composition'; so.querySelectorAll('button').forEach(b => b.classList.toggle('actif', b.dataset.sous === k)); }
+  trStu.vueEdition = false; const g = document.getElementById('trStuPanneauG'); if (g) g.classList.remove('trstu-edition'); // la sélection est conservée
+  trStuMajGauche();
+}
+// Elementor : la sélection d'un élément ouvre ses réglages dans le panneau de gauche ; « ← Éléments » y revient.
+function trStuQuitterEdition(sansRendu) { trStu.sel = null; trStu.selAffichee = null; trStu.vueEdition = true; const g = document.getElementById('trStuPanneauG'); if (g) g.classList.remove('trstu-edition'); if (!sansRendu) { trStuMajCalques(); trStuMajReglages(); } trStuPoster({type: 'trb-selectionner', id: null}); }
+function trStuBasculerPanneau() { const e = document.getElementById('trStuEditeur'); if (!e) return; e.classList.toggle('trstu-replie'); setTimeout(trStuDimensionner, 60); }
 function trStuMajGauche() {
   const el = document.getElementById('trStuGauche'); if (!el) return;
   el.innerHTML = ({ajouter: trStuPanneauAjouter, composants: trStuPanneauBiblio, calques: trStuPanneauCalques, pages: trStuPanneauPages, global: trStuPanneauGlobal, ia: trStuPanneauIa}[trStu.panneau] || trStuPanneauAjouter)();
@@ -762,6 +792,8 @@ async function trStuIaEnregistrer() {
 function trStuMajReglages() {
   const el = document.getElementById('trStuDroite'); if (!el) return;
   const r = trStu.sel && trStuTrouver(trStu.sel);
+  if (r && trStu.selAffichee !== trStu.sel) trStu.vueEdition = true; trStu.selAffichee = r ? trStu.sel : null;
+  { const g = document.getElementById('trStuPanneauG'); if (g) g.classList.toggle('trstu-edition', !!r && trStu.vueEdition !== false); }
   if (!r) { el.innerHTML = `<div class="trstu-vide"><i class="fa-solid fa-arrow-pointer" style="font-size:26px;margin-bottom:8px;display:block"></i>Sélectionnez un élément dans la page ou dans les calques pour modifier son contenu, son style et ses animations.<br><br><strong>${trStuSections().length}</strong> section(s) dans la page.</div>`; return; }
   const n = r.noeud, w = TRB.widgets[n.type] || {libelle: n.type, champs: []};
   const onglets = [['contenu', 'Contenu'], ['style', 'Style'], ['avance', 'Avancé'], ['animation', 'Animation']];

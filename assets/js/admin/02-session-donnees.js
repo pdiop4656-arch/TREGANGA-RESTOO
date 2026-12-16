@@ -390,6 +390,7 @@ function trAdminRenderDetail(data){
   const el=document.getElementById('trAdminContent');if(!el)return;const r=data.restaurant||{};
   const items=[['Identifiant',r.id],['Propriétaire',r.owner_email||'E-mail indisponible'],['Inscription',trAdminDate(r.created_at)],['Offre',trAdminPlanLabel(r.plan)],['Statut abonnement enregistré',r.subscription_status||'Inconnu'],['Cycle de facturation',r.billing_cycle||'—'],['Fin d’essai',trAdminDate(r.trial_ends_at)],['Fin de période',trAdminDate(r.current_period_end)],['Dernier renouvellement connu',trAdminDate(r.last_renewed_at)],['Domaine personnalisé',r.custom_domain||'Domaine par défaut'],['État du domaine',r.custom_domain_status==='default'?'Domaine par défaut':(r.custom_domain_status||'Inconnu')],['Canal de réception',({email:'E-mail',whatsapp:'WhatsApp'})[String(r.order_notification_channel||'').toLowerCase()]||'Inconnu'],['E-mail de réception',r.order_notification_email||'—'],['E-mail vérifié',r.order_notification_email_verified===true?'Oui':r.order_notification_email_verified===false?'Non':'Inconnu'],['Produits enregistrés',data.product_count??'—'],['Employés enregistrés',data.staff_count??'—'],['Paiements enregistrés',data.payment_count??'—'],['Destinataires WhatsApp actifs',Array.isArray(data.whatsapp_phones)&&data.whatsapp_phones.length?data.whatsapp_phones.join(' · '):'Aucun numéro actif']];
   el.innerHTML=`<div style="margin-bottom:12px"><button class="tr-admin-btn tr-admin-btn-light" onclick="trAdminOpenSection('restaurants')">← Retour aux restaurants</button></div>${trAdminPanel(String(r.name||'').trim()||'Restaurant sans nom',`<div class="tr-admin-detail-grid">${items.map(([label,value])=>`<div class="tr-admin-detail-item"><span>${trAdminEscape(label)}</span><strong>${trAdminEscape(value??'—')}</strong></div>`).join('')}</div>`,'Données et nombres issus des tables actuellement vérifiées. Aucune opération de modification n’est proposée ici.')}`;
+  if(typeof trFicheRaccourcis==='function')trFicheRaccourcis(r);
 }
 const TR_ADMIN_CAMPAIGN_DEFAULT_BODY = `Bonjour,\n\nNous vous informons que les notifications WhatsApp peuvent actuellement rencontrer un problème technique.\n\nNous travaillons à résoudre le problème et nous vous informerons lorsque la situation sera rétablie.\n\nMerci pour votre compréhension et votre confiance.`;
 const trAdminCampaignState = {
@@ -1042,6 +1043,8 @@ async function trAdminLoadSection(section){
     if(section==='system-health'){await trAdminLoadSystemHealth(token);return;}
     if(section==='advanced'){if(typeof trPaCharger==='function')await trPaCharger(token);else trAdminRenderUnsupported(section);return;}
     if(section==='frequentation'){if(typeof trFreqChargerSection==='function')await trFreqChargerSection(token);else trAdminRenderUnsupported(section);return;}
+    if(section==='sections'){if(typeof trSecCharger==='function')await trSecCharger(token);else trAdminRenderUnsupported(section);return;}
+    if(section==='control-center'){if(typeof trCcCharger==='function')await trCcCharger(token);else trAdminRenderUnsupported(section);return;}
     if(section==='theme-lab'){if(typeof trLabCharger==='function')await trLabCharger(token);else trAdminRenderUnsupported(section);return;}
     if(['notifications','reminders','campaigns','settings'].includes(section)){
       if(token!==trAdminLoadToken)return;
