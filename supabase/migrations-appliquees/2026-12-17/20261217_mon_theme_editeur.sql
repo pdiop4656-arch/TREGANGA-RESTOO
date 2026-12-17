@@ -167,3 +167,7 @@ revoke all on function public.tr_theme_perso_lire(uuid), public.tr_theme_perso_e
 grant execute on function public.tr_theme_perso_lire(uuid), public.tr_theme_perso_enregistrer(uuid, uuid, jsonb, timestamptz), public.tr_theme_perso_publier(uuid, uuid, timestamptz),
   public.tr_theme_perso_abandonner(uuid, uuid), public.tr_theme_perso_restaurer(uuid, uuid, bigint) to authenticated;
 grant execute on function public.tr_theme_perso_public(uuid) to anon, authenticated;
+
+-- Durcissement : les deux fonctions internes ne sont pas appelables directement.
+revoke all on function public.tr__theme_perso_valider(jsonb) from public, anon, authenticated;
+revoke all on function public.tr__theme_perso_version_figee() from public, anon, authenticated;
