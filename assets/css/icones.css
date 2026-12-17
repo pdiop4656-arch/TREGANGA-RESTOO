@@ -1,13 +1,13 @@
 /* Font Awesome Free 6.4.0 by @fontawesome - https://fontawesome.com  License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License)
-   Sous-ensemble TerangaResto généré par tools/icones/construire.py : 243 icônes (solid 232, regular 47, brands 11) */
+   Sous-ensemble TerangaResto généré par tools/icones/construire.py : 248 icônes (solid 235, regular 47, brands 13) */
 .fa,.fa-solid,.fas,.fa-regular,.far,.fa-brands,.fab{-moz-osx-font-smoothing:grayscale;-webkit-font-smoothing:antialiased;display:var(--fa-display,inline-block);font-style:normal;font-variant:normal;line-height:1;text-rendering:auto}
 .fa-solid,.fas,.fa{font-family:"Font Awesome 6 Free";font-weight:900}
 .fa-regular,.far{font-family:"Font Awesome 6 Free";font-weight:400}
 .fa-brands,.fab{font-family:"Font Awesome 6 Brands";font-weight:400}
 :root,:host{--fa-style-family-classic:"Font Awesome 6 Free";--fa-font-solid:normal 900 1em/1 "Font Awesome 6 Free";--fa-font-regular:normal 400 1em/1 "Font Awesome 6 Free";--fa-style-family-brands:"Font Awesome 6 Brands";--fa-font-brands:normal 400 1em/1 "Font Awesome 6 Brands"}
-@font-face{font-family:"Font Awesome 6 Free";font-style:normal;font-weight:900;font-display:block;src:url(/assets/fonts/fa-solid-900-sous-ensemble.woff2?v=aa12df2473) format("woff2")}
+@font-face{font-family:"Font Awesome 6 Free";font-style:normal;font-weight:900;font-display:block;src:url(/assets/fonts/fa-solid-900-sous-ensemble.woff2?v=af8ab7ed90) format("woff2")}
 @font-face{font-family:"Font Awesome 6 Free";font-style:normal;font-weight:400;font-display:block;src:url(/assets/fonts/fa-regular-400-sous-ensemble.woff2?v=cc277edb97) format("woff2")}
-@font-face{font-family:"Font Awesome 6 Brands";font-style:normal;font-weight:400;font-display:block;src:url(/assets/fonts/fa-brands-400-sous-ensemble.woff2?v=15b05b59dc) format("woff2")}
+@font-face{font-family:"Font Awesome 6 Brands";font-style:normal;font-weight:400;font-display:block;src:url(/assets/fonts/fa-brands-400-sous-ensemble.woff2?v=21bb1c1ae0) format("woff2")}
 .fa-address-card:before,.fa-regular.fa-address-card:before{content:"\f2bb"}
 .fa-align-left:before{content:"\f036"}
 .fa-angle-right:before{content:"\f105"}
@@ -147,6 +147,7 @@
 .fa-lemon:before,.fa-regular.fa-lemon:before{content:"\f094"}
 .fa-link:before{content:"\f0c1"}
 .fa-linkedin:before,.fa-brands.fa-linkedin:before{content:"\f08c"}
+.fa-linkedin-in:before,.fa-brands.fa-linkedin-in:before{content:"\f0e1"}
 .fa-list:before{content:"\f03a"}
 .fa-list-check:before{content:"\f0ae"}
 .fa-list-ul:before{content:"\f0ca"}
@@ -182,6 +183,7 @@
 .fa-person-biking:before{content:"\f84a"}
 .fa-phone:before{content:"\f095"}
 .fa-pinterest:before,.fa-brands.fa-pinterest:before{content:"\f0d2"}
+.fa-pinterest-p:before,.fa-brands.fa-pinterest-p:before{content:"\f231"}
 .fa-pizza-slice:before{content:"\f818"}
 .fa-plate-wheat:before{content:"\e55a"}
 .fa-play:before{content:"\f04b"}
@@ -204,6 +206,7 @@
 .fa-shrimp:before{content:"\e448"}
 .fa-signature:before{content:"\f5b7"}
 .fa-signs-post:before{content:"\f277"}
+.fa-sitemap:before{content:"\f0e8"}
 .fa-sliders:before{content:"\f1de"}
 .fa-smoking:before{content:"\f48d"}
 .fa-snapchat:before,.fa-brands.fa-snapchat:before{content:"\f2ab"}
@@ -227,6 +230,8 @@
 .fa-ticket:before{content:"\f145"}
 .fa-tiktok:before,.fa-brands.fa-tiktok:before{content:"\e07b"}
 .fa-toggle-on:before{content:"\f205"}
+.fa-trash:before{content:"\f1f8"}
+.fa-trash-arrow-up:before{content:"\f829"}
 .fa-trash-can:before,.fa-regular.fa-trash-can:before{content:"\f2ed"}
 .fa-trophy:before{content:"\f091"}
 .fa-truck:before{content:"\f0d1"}

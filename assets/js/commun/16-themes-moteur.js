@@ -192,6 +192,8 @@ function trThemeChargerRendu() {
   return trThemeRenduPromesse;
 }
 const trThemeEstConstruit = def => !!(def && ((def.page && Array.isArray(def.page.sections)) || (Array.isArray(def.pages) && def.pages.length)));
+// « Mon thème » (gestionnaire) : aperçu de SON site avec inspecteur de sélection ; le brouillon arrive par message.
+function trThemeEditeurPerso() { try { return new URLSearchParams(location.search).get('tr_editeur') === 'perso' && !!trThemeParametresApercu(); } catch (e) { return false; } }
 function trThemeEditeurDemande() { try { return new URLSearchParams(location.search).get('tr_editeur') === '1' && !!trThemeParametresApercu(); } catch (e) { return false; } }
 function trThemePageConstruite(sf, theme) {
   let page = document.getElementById('trbPage');
@@ -203,12 +205,21 @@ function trThemePageConstruite(sf, theme) {
     page = document.getElementById('trbPage');
     if (!page) { page = document.createElement('div'); page.id = 'trbPage'; sf.insertBefore(page, sf.firstChild); }
     sf.classList.add('trb-actif');
-    const ed = trThemeEditeurDemande();
+    const ed = trThemeEditeurDemande(), perso = trThemeEditeurPerso(), S = theme.surcharges && typeof theme.surcharges === 'object' ? theme.surcharges : null;
     page.classList.toggle('trb-mode-edition', ed);
-    TRB.rendre(theme.definition, page, {editeur: ed, page: ed && theme.page_editee != null ? theme.page_editee : null, surCode: ed ? (id, r) => { try { window.parent.postMessage({type: 'trb-code-retire', id, retirees: r}, location.origin); } catch (e) {} } : null});
+    TRB.rendre(S ? TRB.appliquerSurcharges(theme.definition, S) : theme.definition, page, {editeur: ed, page: (ed || perso) && theme.page_editee != null ? theme.page_editee : null,
+      reseaux: S && Array.isArray(S.reseaux) ? S.reseaux : null, logo: S ? S.logo : null, typo: S ? S.typo : null, retouches: S ? S.code : null, inspecteurCode: perso, surCode: ed ? (id, r) => { try { window.parent.postMessage({type: 'trb-code-retire', id, retirees: r}, location.origin); } catch (e) {} } : null});
     if (ed) trThemeChargerCanevas();
+    if (perso) trThemeChargerInspecteurPerso();
     try { if (ed) window.parent.postMessage({type: 'trb-rendu', ok: true}, location.origin); } catch (e) {}
   }).catch(err => { try { window.parent.postMessage({type: 'tr-theme-apercu-pret', ok: false, message: String(err.message || err)}, location.origin); } catch (e) {} });
+}
+let trThemeInspecteurCharge = false;
+function trThemeChargerInspecteurPerso() {
+  if (trThemeInspecteurCharge) { if (window.TRP_INSPECTEUR) TRP_INSPECTEUR.apresRendu(); return; }
+  trThemeInspecteurCharge = true;
+  const u = (window.__TR_RESSOURCES && window.__TR_RESSOURCES.differes && window.__TR_RESSOURCES.differes['20-mon-theme-inspecteur']) || '/assets/js/gestionnaire/20-mon-theme-inspecteur.js';
+  const sc = document.createElement('script'); sc.src = u; document.head.appendChild(sc);
 }
 let trThemeCanevasCharge = false;
 function trThemeChargerCanevas() {
@@ -230,7 +241,7 @@ function trThemeAppliquerDom(theme) {
     (trThemeEtat.ordreInitial || []).forEach(el => { if (el.parentNode === sf) sf.insertBefore(el, pied || null); });
     return true;
   }
-  const def = theme.definition || {}, perso = theme.personnalisation || {};
+  const def = theme.definition || {}, perso = Object.assign({}, theme.personnalisation || {}, (theme.surcharges && theme.surcharges.tokens) || {});
   const cssTheme = trThemeConfinerCss(theme.css || '');
   if (!style) { style = document.createElement('style'); style.id = 'trThemeStyle'; document.head.appendChild(style); }
   style.textContent = trThemeCss(def, perso) + '\n' + cssTheme;
@@ -271,8 +282,11 @@ async function trThemeCharger(restaurantId) {
     if (error) throw error;
     trThemeEtat.apercu = data; return data;
   }
-  const {data, error} = await supabaseClient.rpc('tr_theme_vitrine', {p_restaurant: restaurantId});
+  // Personnalisation PUBLIÉE de ce restaurant (lue en parallèle ; absente = thème tel quel).
+  const [{data, error}, perso] = await Promise.all([supabaseClient.rpc('tr_theme_vitrine', {p_restaurant: restaurantId}),
+    supabaseClient.rpc('tr_theme_perso_public', {p_restaurant: restaurantId}).then(r => r.data).catch(() => null)]);
   if (error) return null;               // fonction absente (migration non appliquée) : apparence classique
+  if (data && perso && perso.surcharges && perso.theme_id === data.theme_id) data.surcharges = perso.surcharges;
   return data || null;
 }
 

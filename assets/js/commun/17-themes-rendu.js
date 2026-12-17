@@ -183,6 +183,12 @@
   const ACTIONS_BOUTON = [['lien', 'Ouvrir un lien'], ['ancre', 'Aller à une section'], ['menu', 'Voir le menu'], ['panier', 'Ouvrir le panier'], ['commander', 'Commander (validation)'], ['appeler', 'Appeler le restaurant'], ['whatsapp', 'Écrire sur WhatsApp']];
   const SOURCES = [['tous', 'Tous les produits'], ['categorie', 'Une catégorie'], ['nouveautes', 'Nouveautés (ajoutés récemment)'], ['meilleures_ventes', 'Meilleures ventes (commandes réelles)'], ['disponibles', 'Produits disponibles']];
   const W = {};
+  // « Mon thème » : surcharges du restaurant affiché (réseaux sociaux propres au site, typographie par rôle).
+  let RESEAUX_SITE = null, LOGO_SITE = null;
+  const RESEAUX = {facebook: ['Facebook', 'fa-facebook-f'], instagram: ['Instagram', 'fa-instagram'], tiktok: ['TikTok', 'fa-tiktok'], x: ['X', '', '𝕏'],
+    youtube: ['YouTube', 'fa-youtube'], linkedin: ['LinkedIn', 'fa-linkedin-in'], snapchat: ['Snapchat', 'fa-snapchat'], pinterest: ['Pinterest', 'fa-pinterest-p'],
+    whatsapp: ['WhatsApp', 'fa-whatsapp'], telegram: ['Telegram', 'fa-telegram']};
+  const urlReseau = (k, v) => { v = String(v || '').trim(); if (k === 'whatsapp') { const d = v.replace(/\D/g, ''); return d.length >= 8 && d.length <= 15 ? `https://wa.me/${d}` : null; } return /^https:\/\/[^\s"'<>\\]{4,300}$/.test(v) ? v : null; };
   const def = (type, o) => { W[type] = Object.assign({type, groupe: 'Base', icone: 'fa-square', champs: [], enfants: false, defauts: () => ({})}, o); };
 
   // --- Structure
@@ -341,7 +347,10 @@
     defauts: () => ({taille: 22, style: 'rond'}),
     rendu: n => { const p = n.props || {}, s = R().social || {}, ic = {whatsapp: 'fa-whatsapp', instagram: 'fa-instagram', facebook: 'fa-facebook-f', tiktok: 'fa-tiktok'};
       const url = (k, v) => k === 'whatsapp' ? `https://wa.me/${String(v).replace(/\D/g, '')}` : (/^https:\/\//.test(v) ? v : `https://${k}.com/${String(v).replace(/^@/, '')}`);
-      const l = Object.keys(ic).filter(k => s[k] && s[k].enabled && s[k].value).map(k => `<a class="trb-reseau trb-reseau-${E(p.style || 'rond')}" href="${E(url(k, s[k].value))}" target="_blank" rel="noopener noreferrer" aria-label="${k}" style="font-size:${nombre(p.taille, 14, 60, 22)}px"><i class="fa-brands ${ic[k]}"></i></a>`);
+      const lien = (k, u) => `<a class="trb-reseau trb-reseau-${E(p.style || 'rond')}" href="${E(u)}" target="_blank" rel="noopener noreferrer" aria-label="${E((RESEAUX[k] || [k])[0])}" data-trb-reseau="${E(k)}" style="font-size:${nombre(p.taille, 14, 60, 22)}px">${RESEAUX[k] && RESEAUX[k][2] ? `<i class="trb-reseau-txt" aria-hidden="true" style="font-style:normal;font-weight:700;line-height:1">${RESEAUX[k][2]}</i>` : `<i class="fa-brands ${(RESEAUX[k] || [0, 'fa-link'])[1]}"></i>`}</a>`;
+      const l = Array.isArray(RESEAUX_SITE)
+        ? RESEAUX_SITE.slice(0, 20).filter(r => r && RESEAUX[r.reseau]).map(r => [r.reseau, urlReseau(r.reseau, r.url)]).filter(x => x[1]).map(x => lien(x[0], x[1]))
+        : Object.keys(ic).filter(k => s[k] && s[k].enabled && s[k].value).map(k => lien(k, url(k, s[k].value)));
       return `<div class="trb-reseaux">${l.join('') || '<span class="trb-muet">Aucun réseau social renseigné par le restaurant.</span>'}</div>`; }});
   def('livraison', {libelle: 'Retrait et livraison', groupe: 'Commande', icone: 'fa-truck', champs: [{cle: 'titre', libelle: 'Titre', type: 'texte'}, {cle: 'boutons', libelle: 'Afficher comme boutons de commande', type: 'bascule'}],
     defauts: () => ({titre: 'Comment commander'}),
@@ -503,8 +512,8 @@
     return `<button type="button" class="${cls}" data-tr-action="${E(a)}">${txt}</button>`;
   }
   function logoHtml(p) {
-    const r = R(), t = nombre(p.taille, 20, 200, 44);
-    const src = p.source === 'image' ? urlImg(p.src) : (r.logoDataUrl && (typeof safeImageSrc === 'function' ? safeImageSrc(r.logoDataUrl) : urlImg(r.logoDataUrl)));
+    const r = R(), t = nombre(LOGO_SITE && LOGO_SITE.taille ? LOGO_SITE.taille : p.taille, 20, 200, 44);
+    const src = p.source === 'image' ? urlImg(p.src) : LOGO_SITE && urlImg(LOGO_SITE.src) ? urlImg(LOGO_SITE.src) : (r.logoDataUrl && (typeof safeImageSrc === 'function' ? safeImageSrc(r.logoDataUrl) : urlImg(r.logoDataUrl)));
     return `<a class="trb-logo" href="#accueil">${src ? `<img src="${E(src)}" alt="${E(nomResto())}" style="height:${t}px">` : `<span class="trb-logo-ic" style="width:${t}px;height:${t}px"><i class="fa-solid fa-utensils"></i></span>`}${p.afficherNom !== false ? `<span class="trb-logo-nom">${E(nomResto())}</span>` : ''}</a>`;
   }
   function navHtml(p) {
@@ -539,6 +548,83 @@ h();setTimeout(h,300);setTimeout(h,1500);setTimeout(h,4000)})();`;
   function trbCssVhCadre(css) {
     return String(css || '').replace(/(^|[^\w.#-])(-?\d*\.?\d+)(?:d|s|l)?vh\b/gi, (m, avant, n) => `${avant}calc(${n} * var(--tr-vh, 1vh))`);
   }
+  /* ---------- « Mon thème » : retouches propres au restaurant DANS un bloc de code isolé ----------
+     Chaque élément est désigné par son chemin (balise:nth-of-type depuis <body>) ; la version du thème étant figée
+     pour le restaurant, ce chemin est stable. Valeurs revalidées ici : texte (textContent), image https, lien sûr,
+     styles via declarations() (mêmes contrôles que les éléments construits), masquage. */
+  function retouchesPropres(r) {
+    const out = {};
+    Object.keys(r || {}).slice(0, 400).forEach(ch => {
+      if (!/^[a-z0-9:>()\-_ ]{1,600}$/i.test(ch)) return; const x = r[ch] || {}, o = {};
+      if (typeof x.texte === 'string') o.texte = x.texte.slice(0, 2000);
+      if (x.src != null) { const u = urlImg(x.src); if (u && !/^data:/.test(u)) o.src = u; }
+      if (x.href != null) { const u = urlLien(x.href); if (u) o.href = u; }
+      if (x.masque) o.masque = 1;
+      const d = declarations(x.style); if (d) o.css = d;
+      if (Object.keys(o).length) out[ch] = o;
+    });
+    return out;
+  }
+  const TR_CODE_RETOUCHES = `(function(){var ID=__ID__,R=__R__,orig=new Map(),actifs={};
+function el(c){try{return document.querySelector(c)}catch(e){return null}}
+function sauver(e){if(!orig.has(e))orig.set(e,{t:e.children.length?null:e.textContent,s:e.getAttribute('src'),h:e.getAttribute('href'),c:e.getAttribute('style')})}
+function remettre(e){var o=orig.get(e);if(!o)return;if(o.t!=null)e.textContent=o.t;if(o.s!=null)e.setAttribute('src',o.s);if(o.h!=null)e.setAttribute('href',o.h);if(o.c==null)e.removeAttribute('style');else e.setAttribute('style',o.c)}
+function appliquer(){Object.keys(actifs).forEach(function(c){if(!R[c]){var e=el(c);if(e)remettre(e);delete actifs[c]}});
+Object.keys(R).forEach(function(c){var e=el(c),x=R[c];if(!e)return;sauver(e);remettre(e);actifs[c]=1;
+if(x.texte!=null&&!e.children.length)e.textContent=x.texte;if(x.src&&e.tagName==='IMG'){e.setAttribute('src',x.src);e.removeAttribute('srcset')}
+if(x.href&&e.tagName==='A')e.setAttribute('href',x.href);if(x.css)e.setAttribute('style',(orig.get(e).c||'')+';'+x.css.split(';').map(function(d){return d?d+' !important':''}).join(';'));if(x.masque)e.style.setProperty('display','none','important')})}
+window.__trRetoucher=function(r){R=r||{};appliquer()};
+addEventListener('message',function(e){if(e.source===parent&&e.data&&e.data.trbRetouches===ID){window.__trRetoucher(e.data.r)}});
+appliquer();addEventListener('load',appliquer);setTimeout(appliquer,400);setTimeout(appliquer,1600)})();`;
+  const TR_CODE_INSPECTEUR = `(function(){var ID=__ID__,actif=true,sel=null;
+var st=document.createElement('style');st.textContent='.trp-s{outline:1px dashed #2563eb!important;outline-offset:2px;cursor:pointer}.trp-x{outline:2px solid #2563eb!important;outline-offset:2px}';document.head.appendChild(st);
+function chemin(e){var p=[];while(e&&e.nodeType===1&&e!==document.body){var i=1,s=e;while((s=s.previousElementSibling))if(s.tagName===e.tagName)i++;p.unshift(e.tagName.toLowerCase()+':nth-of-type('+i+')');e=e.parentElement}return p.length?'body>'+p.join('>'):''}
+function info(e){var cs=getComputedStyle(e),t=e.tagName;return{chemin:chemin(e),balise:t.toLowerCase(),feuille:!e.children.length,texte:e.children.length?'':(e.textContent||'').trim().slice(0,2000),src:t==='IMG'?e.currentSrc||e.src:'',href:t==='A'?e.getAttribute('href')||'':'',
+reseau:t==='A'&&/facebook|instagram|tiktok|youtube|linkedin|snapchat|pinterest|wa\\.me|whatsapp|twitter|x\\.com|threads|t\\.me/i.test(e.getAttribute('href')||''),
+style:{couleur:cs.color,fond:cs.backgroundColor,taillePolice:cs.fontSize,graisse:cs.fontWeight,police:cs.fontFamily,alignement:cs.textAlign}}}
+var sv=null;function cible(t){while(t&&t.nodeType===1&&t!==document.body&&t!==document.documentElement){if(t.children.length===0||/^(IMG|A|BUTTON|H[1-6]|P|LI|SPAN|SVG|I)$/.test(t.tagName))return t;if(t.getBoundingClientRect().height<2){t=t.parentElement;continue}return t}return null}
+document.addEventListener('mouseover',function(e){if(!actif)return;var t=cible(e.target);if(sv&&sv!==t)sv.classList.remove('trp-s');sv=t;if(t)t.classList.add('trp-s')},true);
+document.addEventListener('mouseout',function(e){if(sv&&!sv.contains(e.relatedTarget)){sv.classList.remove('trp-s');sv=null}},true);
+document.addEventListener('click',function(e){if(!actif)return;var t=cible(e.target);if(!t)return;e.preventDefault();e.stopPropagation();choisir(t)},true);
+function choisir(t){if(sel)sel.classList.remove('trp-x');sel=t;if(t){t.classList.add('trp-x');parent.postMessage({trbInsp:ID,action:'selection',info:info(t)},'*')}}
+addEventListener('message',function(e){if(e.source!==parent||!e.data||e.data.trbInspCode!==ID)return;var d=e.data;if(d.actif!=null){actif=!!d.actif;if(!actif&&sv){sv.classList.remove('trp-s')}}
+if(d.selection!==undefined){if(sel)sel.classList.remove('trp-x');sel=null;if(d.selection){var x=document.querySelector(d.selection);if(x){sel=x;x.classList.add('trp-x');if(d.defiler)x.scrollIntoView({block:'center'})}}}
+if(d.parent&&sel&&sel.parentElement&&sel.parentElement!==document.body)choisir(sel.parentElement);
+if(d.arbre){var l=[],w=document.createTreeWalker(document.body,1);var n;while((n=w.nextNode())&&l.length<400){if(/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|BR)$/.test(n.tagName))continue;var r=n.getBoundingClientRect();if(r.width<4||r.height<4)continue;if(!/^(IMG|A|BUTTON|H[1-6]|P|LI|SECTION|HEADER|FOOTER|NAV)$/.test(n.tagName)&&n.children.length)continue;l.push({chemin:chemin(n),balise:n.tagName.toLowerCase(),texte:(n.getAttribute('alt')||n.textContent||'').trim().slice(0,60)})}parent.postMessage({trbInsp:ID,action:'arbre',liste:l},'*')}});
+parent.postMessage({trbInsp:ID,action:'pret'},'*')})();`;
+  function retouchesCode(id, ctx) {
+    const r = JSON.stringify(retouchesPropres(ctx.retouches && ctx.retouches[id])).replace(/</g, '\\u003c');
+    const typo = ctx.typoCode ? `<style>${ctx.typoCode.replace(/<\/style/gi, '')}</style>` : '';
+    return `${typo}<script>${TR_CODE_RETOUCHES.replace('__ID__', JSON.stringify(id)).replace('__R__', r)}<\/script>${ctx.inspecteurCode ? `<script>${TR_CODE_INSPECTEUR.replace('__ID__', JSON.stringify(id))}<\/script>` : ''}`;
+  }
+  /* Typographie par rôle (titres, sous-titres, paragraphes, boutons, navigation, prix), valeurs contrôlées par declarations(). */
+  const TYPO_ROLES = {titres: 'h1,h2', sous_titres: 'h3,h4,h5', paragraphes: 'p,li', descriptions: '[class*="desc"],.trb-p-desc', boutons: 'button,.trb-btn,.trb-p-btn,a[class*="btn"],a[class*="bouton"]', navigation: 'nav a,.trb-nav a,header a', prix: '[class*="prix"],[class*="price"],.trb-p-prix'};
+  function cssTypo(t, portee) {
+    if (!t || typeof t !== 'object') return '';
+    return Object.keys(TYPO_ROLES).map(k => { const d = declarations(t[k]); if (!d) return ''; return TYPO_ROLES[k].split(',').map(x => (portee ? portee + ' ' : '') + x).join(',') + `{${d.split(';').filter(Boolean).map(x => x + '!important').join(';')}}`; }).join('\n');
+  }
+  /* Applique les surcharges d'un restaurant sur une COPIE de la définition (la définition du thème n'est jamais modifiée). */
+  function appliquerSurcharges(defn, S) {
+    if (!S || typeof S !== 'object' || !defn) return defn;
+    const d = JSON.parse(JSON.stringify(defn)), N = S.noeuds && typeof S.noeuds === 'object' ? S.noeuds : {};
+    if (S.tokens && typeof S.tokens === 'object') {
+      d.tokens = Object.assign({}, d.tokens || {});
+      Object.keys(S.tokens).forEach(k => { const v = S.tokens[k]; if (/^font/.test(k) ? police(v) : couleur(v) || longueur(v)) d.tokens[k] = v; });
+    }
+    const visiter = l => (Array.isArray(l) ? l : []).forEach(n => {
+      const o = N[n && n.id];
+      if (o && typeof o === 'object') {
+        if (o.props && typeof o.props === 'object') n.props = Object.assign({}, n.props || {}, o.props);
+        if (o.styles && typeof o.styles === 'object') { n.styles = Object.assign({d: {}, t: {}, m: {}}, n.styles || {}); ['d', 't', 'm'].forEach(k => { if (o.styles[k]) n.styles[k] = Object.assign({}, n.styles[k] || {}, o.styles[k]); }); }
+        if (o.masque && typeof o.masque === 'object') n.masque = {d: !!o.masque.d, t: !!o.masque.t, m: !!o.masque.m};
+        if (typeof o.survol === 'string' && ANIM_SURVOL[o.survol]) { n.anim = Object.assign({}, n.anim || {}); n.anim.survol = Object.assign({}, n.anim.survol || {}, {type: o.survol}); }
+      }
+      visiter(n && n.children);
+    });
+    pagesDe(d).forEach(p => visiter(p.sections));
+    if (d.page && Array.isArray(d.page.sections) && !Array.isArray(d.pages)) visiter(d.page.sections);
+    return d;
+  }
   function rendreCode(n, ctx) {
     const p = n.props || {};
     const html = remplacerVariables(p.html || '');
@@ -553,7 +639,7 @@ h();setTimeout(h,300);setTimeout(h,1500);setTimeout(h,4000)})();`;
       const corps = p.rendu === 'isole' ? String(html).replace(/<\s*base\b[^>]*>/gi, '').replace(/<\s*meta\b[^>]*http-equiv[^>]*>/gi, '') : assainir(html).html;
       // Pont contrôlé : le code isolé peut demander d'ajouter un produit (identifiant vérifié par la page) ou d'ouvrir le panier.
       const pont = `window.TR={ajouterAuPanier:function(id){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'ajouter',id:String(id)},'*')},ouvrirProduit:function(id){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'produit',id:String(id)},'*')},ouvrirPanier:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'panier'},'*')},commander:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'commander'},'*')},allerAuMenu:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'menu'},'*')},defiler:function(y){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'defiler',y:Number(y)||0},'*')}};`;
-      const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; media-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com"><meta name="viewport" content="width=device-width,initial-scale=1">${tete}<style>html,body{margin:0}${p.rendu === 'isole' ? '' : 'body{font-family:system-ui,sans-serif}'}${css}</style></head><body>${corps}<script>window.TR_DONNEES=${donnees};${pont}<\/script><script>${js}<\/script><script>${TR_CODE_MESURE.replace('__ID__', JSON.stringify(n.id))}<\/script></body></html>`;
+      const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; media-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com"><meta name="viewport" content="width=device-width,initial-scale=1">${tete}<style>html,body{margin:0}${p.rendu === 'isole' ? '' : 'body{font-family:system-ui,sans-serif}'}${css}</style></head><body>${corps}<script>window.TR_DONNEES=${donnees};${pont}<\/script><script>${js}<\/script><script>${TR_CODE_MESURE.replace('__ID__', JSON.stringify(n.id))}<\/script>${ctx && (ctx.retouches || ctx.inspecteurCode || ctx.typoCode) ? retouchesCode(n.id, ctx) : ''}</body></html>`;
       return `<iframe class="trb-code-cadre" data-trb-code="${E(n.id)}" sandbox="allow-scripts" title="${E(p.nom || 'Bloc de code')}" style="height:${nombre(p.hauteur, 40, 3000, 300)}px" srcdoc="${E(doc)}"></iframe>`;
     }
     const a = assainir(html, {prefixeId: 'c' + String(n.id).slice(0, 8) + '-'});
@@ -799,7 +885,9 @@ h();setTimeout(h,300);setTimeout(h,1500);setTimeout(h,4000)})();`;
     const o = options || {}, page = pageCourante(defn, o);
     SRC = o.donnees === 'demo' ? DEMO : (o.donnees && typeof o.donnees === 'object' ? o.donnees : null);
     cible.__trbSrc = SRC; cible.__trbOpts = o;
-    const ctx = {css: [], editeur: !!o.editeur, etat: (id, k) => (etatLocal[id] || {})[k], signalerCode: o.surCode || null, clic: {}};
+    RESEAUX_SITE = Array.isArray(o.reseaux) ? o.reseaux : null; LOGO_SITE = o.logo && typeof o.logo === 'object' ? o.logo : null;
+    const ctx = {css: [], editeur: !!o.editeur, etat: (id, k) => (etatLocal[id] || {})[k], signalerCode: o.surCode || null, clic: {},
+      retouches: o.retouches && typeof o.retouches === 'object' ? o.retouches : null, inspecteurCode: !!o.inspecteurCode, typoCode: cssTypo(o.typo, '')};
     const compte = {infinies: 0};
     const html = (Array.isArray(page.sections) ? page.sections : []).map(s => rendreNoeud(s, ctx, compte)).join('');
     cible.dataset.trbPageCourante = page.chemin || ''; cible.__trbClic = ctx.clic;
@@ -811,7 +899,7 @@ h();setTimeout(h,300);setTimeout(h,1500);setTimeout(h,4000)})();`;
     const persos = defn && defn.animations && typeof defn.animations.css === 'string' && !cssInterdit(defn.animations.css)
       ? defn.animations.css.replace(/@keyframes\s+([A-Za-z][A-Za-z0-9_-]{0,40})/g, '@keyframes trbp-$1') : '';
     if (!cssBasePrefixe) cssBasePrefixe = prefixer(CSS_BASE, '#trbPage');
-    st.textContent = cssBasePrefixe + '\n' + KEYFRAMES + '\n' + persos + '\n' + cssJetons(defn) + '\n' + ctx.css.join('\n') + '\n@media (prefers-reduced-motion:reduce){.trb-n,.trb-n *{animation:none!important;transition:none!important}.trb-a-attente{opacity:1!important}}';
+    st.textContent = cssBasePrefixe + '\n' + KEYFRAMES + '\n' + persos + '\n' + cssJetons(defn) + '\n' + ctx.css.join('\n') + '\n' + cssTypo(o.typo, '#trbPage') + '\n@media (prefers-reduced-motion:reduce){.trb-n,.trb-n *{animation:none!important;transition:none!important}.trb-a-attente{opacity:1!important}}';
     remplirEmplacements(cible, st);
     // Sections natives : déplacement des vrais nœuds de la vitrine (avec leur fonctionnement).
     cible.querySelectorAll('[data-trb-natif]').forEach(slot => {
@@ -1140,7 +1228,7 @@ h1.trb-titre{font-size:clamp(2.1rem,5vw,3.6rem)}h2.trb-titre{font-size:clamp(1.6
 .trb-page-vide-in i{font-size:2.2rem;width:72px;height:72px;border-radius:50%;background:#3b82f6;color:#fff;display:flex;align-items:center;justify-content:center}.trb-page-vide-in strong{font-size:1.2rem;color:#1f2330}.trb-page-vide-in p{max-width:460px;margin:0}
 `;
 
-  window.TRB = {version: 3, widgets: W, appareils: APPAREILS, animations: {entree: ANIM_ENTREE, survol: ANIM_SURVOL, continue: ANIM_CONTINUE, clic: ANIM_CLIC, easings: EASINGS},
+  window.TRB = {version: 3, widgets: W, appliquerSurcharges, retouchesPropres, reseaux: RESEAUX, urlReseau, actionsBouton: ACTIONS_BOUTON, ombres: Object.keys(OMBRES), survols: ANIM_SURVOL, valeurs: {couleur, longueur, urlImg, urlLien, police}, appareils: APPAREILS, animations: {entree: ANIM_ENTREE, survol: ANIM_SURVOL, continue: ANIM_CONTINUE, clic: ANIM_CLIC, easings: EASINGS},
     demo: DEMO, pagesDe, cssInterdit, confiner,
     rendre, rendreUn, restaurerNatifs, assainir, texteRiche, trouver, parcourir, nouveauNoeud, cloner, nouvelId, noeudsDepuisV1, iconeSure,
     valeurs: {couleur, longueur, urlImg, urlLien}, donneesPubliques, keyframes: KEYFRAMES, cssBase: () => CSS_BASE};

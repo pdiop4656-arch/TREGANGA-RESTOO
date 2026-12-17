@@ -505,11 +505,10 @@ function trThActuel() {
       ${ok ? '<span class="trth-etat ok">Actif sur votre site</span>' : `<span class="trth-etat ko">Non affiché : ${trThE(TR_THEMES_RAISONS[(a.droit || {}).raison] || 'accès à vérifier')}</span>`}</div>
       ${a.mise_a_jour_disponible ? '<p style="font-size:12.5px;margin:10px 0 0">Une version plus récente de ce thème existe. Votre site garde sa version actuelle ; TerangaResto vous proposera la mise à jour.</p>' : ''}
       <div class="trth-actions" style="margin-top:12px"><a class="trth-btn" href="${trThE('/?resto=' + encodeURIComponent(RESTAURANT.slug || ''))}" target="_blank" rel="noopener">${trThE(trThTexte('label_voir_site', 'Voir le site'))}</a><button class="trth-btn" onclick="trThOuvrir('${a.theme_id}', true)">${trThE(trThTexte('label_apercu', 'Aperçu'))}</button><button class="trth-btn" onclick="trThClassique()">${trThE(trThTexte('label_desactiver', 'Désactiver'))}</button></div></div>
-    <div class="trth-encart"><h3>Personnaliser</h3>
-      ${!d.personnalisation_active ? '<p style="font-size:13px">La personnalisation est momentanément désactivée par TerangaResto.</p>' : !champs.length ? '<p style="font-size:13px">Aucun réglage personnalisable n’est proposé pour le moment.</p>' : `
-      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 10px">Seuls les réglages autorisés par TerangaResto sont proposés ; ils s’appliquent par-dessus le thème.</p>
-      <div class="trth-champs" id="trThPerso">${champs.join('')}</div>
-      <div class="trth-actions" style="margin-top:12px"><button class="trth-btn principal" onclick="trThEnregistrerPerso()">Enregistrer</button><button class="trth-btn" onclick="trThEnregistrerPerso(true)">Tout remettre comme le thème</button></div>`}</div>`;
+    <div class="trth-encart trth-editeur-carte"><h3>Personnaliser mon site</h3>
+      ${!d.personnalisation_active ? '<p style="font-size:13px">La personnalisation est momentanément désactivée par TerangaResto.</p>' : `
+      <p style="font-size:13px;margin:0 0 10px">Ouvrez votre vrai site dans l’éditeur visuel : cliquez sur un texte, une image, un bouton, le logo ou vos réseaux sociaux pour les modifier. Vos changements restent en brouillon jusqu’à ce que vous les publiiez ; ils ne concernent que votre restaurant.</p>
+      <div class="trth-actions"><button class="trth-btn principal" onclick="trpOuvrir()">Ouvrir l’éditeur visuel</button></div>`}</div>`;
 }
 function trThVider(id) { const el = document.getElementById(id); if (el) { el.dataset.vide = '1'; toast('Valeur du thème rétablie (enregistrez pour appliquer).'); } }
 async function trThEnregistrerPerso(toutVider) {
