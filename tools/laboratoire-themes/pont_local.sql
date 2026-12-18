@@ -5,7 +5,7 @@ create or replace function banc.appel(p_user uuid, p_fn text, p_args jsonb)
 returns jsonb language plpgsql as $$
 declare morceaux text[] := '{}'; a record; t text; v jsonb; res jsonb;
 begin
-  if p_fn !~ '^tr_(theme|admin_theme|admin_controle|admin_presence|admin_section|admin_sections|admin_themes|presence|sections)_?[a-z_]*$' then raise exception 'fonction non autorisée par le pont'; end if;
+  if p_fn !~ '^tr_(theme|admin_theme|admin_controle|admin_presence|admin_restaurants|admin_section|admin_sections|admin_themes|presence|sections)_?[a-z_]*$' then raise exception 'fonction non autorisée par le pont'; end if;
   for a in select n.nom, n.typ from pg_proc p, lateral (select unnest(p.proargnames) nom, unnest(p.proargtypes::regtype[]::text[]) typ) n
             where p.proname = p_fn and p.pronamespace = 'public'::regnamespace loop
     if not (coalesce(p_args, '{}') ? a.nom) then continue; end if;

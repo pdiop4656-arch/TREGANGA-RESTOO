@@ -344,6 +344,12 @@ async function trPresenceListe(rows) {
       const x = r.carte[p.dataset.presence], on = !!(x && x.en_ligne);
       const t = on ? 'En ligne' : x && x.derniere_presence ? `Hors ligne · déconnecté depuis ${trPresDuree((r.maintenant - new Date(x.derniere_presence)) / 1000)}` : 'Hors ligne · aucune présence enregistrée';
       p.classList.toggle('en-ligne', on); p.title = t; p.setAttribute('aria-label', t);
+      // Filtre « Déconnexion récente » : la durée réelle est affichée sous le nom.
+      if (typeof trAdminState !== 'undefined' && trAdminState.presence === 'recente' && p.parentElement) {
+        let d = p.parentElement.querySelector('.tr-pres-duree');
+        if (!d) { d = document.createElement('span'); d.className = 'tr-pres-duree tr-admin-table-sub'; d.style.color = '#b45309'; p.parentElement.appendChild(d); }
+        d.textContent = on ? 'Reconnecté' : x && x.derniere_presence ? `Déconnecté depuis ${trPresDuree((r.maintenant - new Date(x.derniere_presence)) / 1000)}` : '';
+      }
     });
   };
   await maj(); trPresProgrammer('liste', ids, maj);

@@ -116,7 +116,7 @@ function trAdminOpenSection(section){
   trAdminSetSystemHealthVisibility(section);
   if(typeof trAdminCampaignState!=='undefined'&&trAdminCampaignState.historySelectedIds)trAdminCampaignState.historySelectedIds.clear();
   if(section==='campaigns'&&trAdminCampaignState.campaignId){trAdminCampaignState.campaignId='';trAdminCampaignState.detailPage=1;trAdminCampaignStopProgressPolling();}
-  trAdminState.section=section;trAdminState.page=1;trAdminState.search='';trAdminState.plan='';trAdminState.status='';trAdminState.createdFrom='';trAdminState.createdTo='';trAdminState.restaurantId='';trAdminState.detailId='';
+  trAdminState.section=section;trAdminState.page=1;trAdminState.search='';trAdminState.plan='';trAdminState.status='';trAdminState.createdFrom='';trAdminState.createdTo='';trAdminState.presence='';trAdminState.restaurantId='';trAdminState.detailId='';
   trAdminSetHeader(section);trAdminSetNotice('',false);void trAdminLoadSection(section);
 }
 async function trAdminRefresh(){if(!trAdminSessionVerified)return;trAdminSetNotice('',false);await trAdminLoadSection(trAdminState.section);}
@@ -318,6 +318,7 @@ function trAdminFilterBar(kind){
   const search=kind==='payments'?'':`<input id="trAdminSearch" class="tr-admin-input search" type="search" placeholder="Rechercher par nom, e-mail de réception, slug ou ID…" value="${trAdminEscape(trAdminState.search)}" onkeydown="if(event.key==='Enter')trAdminApplyFilters()">`;
   let filters='';
   if(['restaurants','subscriptions'].includes(kind))filters+=`<select id="trAdminPlanFilter" class="tr-admin-select" aria-label="Filtrer par offre"><option value="">Toutes les offres</option><option value="free" ${trAdminState.plan==='free'?'selected':''}>Gratuit</option><option value="starter" ${trAdminState.plan==='starter'?'selected':''}>Starter</option><option value="pro" ${trAdminState.plan==='pro'?'selected':''}>Premium</option></select><select id="trAdminStatusFilter" class="tr-admin-select" aria-label="Filtrer par statut"><option value="">Tous les statuts</option><option value="active" ${trAdminState.status==='active'?'selected':''}>Actif</option><option value="trialing" ${trAdminState.status==='trialing'?'selected':''}>Essai</option><option value="expired" ${trAdminState.status==='expired'?'selected':''}>Expiré</option><option value="cancelled" ${trAdminState.status==='cancelled'?'selected':''}>Annulé</option><option value="pending_payment" ${trAdminState.status==='pending_payment'?'selected':''}>Paiement en attente</option></select><input class="tr-admin-input" type="date" id="trAdminCreatedFrom" aria-label="Inscription depuis le" title="Inscription depuis le" value="${trAdminEscape(trAdminState.createdFrom)}"><input class="tr-admin-input" type="date" id="trAdminCreatedTo" aria-label="Inscription jusqu’au" title="Inscription jusqu’au" value="${trAdminEscape(trAdminState.createdTo)}">`;
+  if(kind==='restaurants')filters+=`<select id="trAdminPresenceFilter" class="tr-admin-select" aria-label="Filtrer par présence"><option value="">Présence : tous</option><option value="en_ligne" ${trAdminState.presence==='en_ligne'?'selected':''}>En ligne</option><option value="hors_ligne" ${trAdminState.presence==='hors_ligne'?'selected':''}>Hors ligne</option><option value="recente" ${trAdminState.presence==='recente'?'selected':''}>Déconnexion récente</option></select>`;
   if(kind==='payments')filters+=`<input class="tr-admin-input search" id="trAdminRestaurantId" type="text" inputmode="text" aria-label="Identifiant restaurant" placeholder="ID du restaurant (facultatif)" value="${trAdminEscape(trAdminState.restaurantId)}"><select id="trAdminStatusFilter" class="tr-admin-select" aria-label="Filtrer par statut"><option value="">Tous les statuts</option><option value="confirmed" ${trAdminState.status==='confirmed'?'selected':''}>Confirmé</option><option value="failed" ${trAdminState.status==='failed'?'selected':''}>Échoué</option></select>`;
   return `<div class="tr-admin-filters">${search}${filters}<button type="button" class="tr-admin-btn tr-admin-btn-gold" onclick="trAdminApplyFilters()">Rechercher</button></div>`;
 }
@@ -330,6 +331,7 @@ function trAdminApplyFilters(){
     if(from&&to){if(from>to){trAdminSetNotice('La date de début doit précéder la date de fin.');return;}if((new Date(to+'T00:00:00Z')-new Date(from+'T00:00:00Z'))/86400000>365){trAdminSetNotice('La période d’inscription ne peut pas dépasser 366 jours.');return;}}
     trAdminState.createdFrom=from;trAdminState.createdTo=to;
   }
+  trAdminState.presence=trAdminState.section==='restaurants'?String(document.getElementById('trAdminPresenceFilter')?.value||''):'';
   if(trAdminState.section==='payments')trAdminState.restaurantId=String(document.getElementById('trAdminRestaurantId')?.value||'').trim();
   trAdminState.page=1;trAdminSetNotice('',false);void trAdminLoadSection(trAdminState.section);
 }
@@ -1083,7 +1085,8 @@ async function trAdminLoadSection(section){
     if(section==='detail'){
       result=await trAdminRequest('restaurant_detail',{restaurant_id:trAdminState.detailId});
     }else if(['restaurants','subscriptions','payments','domains','channels'].includes(section)){
-      const listPromise=trAdminRequest(section,args);
+      // Filtre « Présence » : liste filtrée et paginée par le serveur (tr_admin_restaurants_presence) ; sinon liste habituelle.
+      const listPromise=section==='restaurants'&&trAdminState.presence?supabaseClient.rpc('tr_admin_restaurants_presence',{p_presence:trAdminState.presence,p_search:trAdminState.search||'',p_plan:trAdminState.plan||'',p_status:trAdminState.status||'',p_from:trAdminState.createdFrom||null,p_to:trAdminState.createdTo||null,p_page:trAdminState.page,p_page_size:trAdminState.pageSize}).then(({data,error})=>{if(error)throw new Error(error.message||'Filtre de présence indisponible.');return data;}):trAdminRequest(section,args);
       const overviewPromise=trAdminRequest('overview',trAdminPeriodArgs()).catch(()=>null);
       const loaded=await Promise.all([listPromise,overviewPromise]);
       result=loaded[0];overviewForSection=loaded[1];
