@@ -294,3 +294,73 @@ async function trFicheRaccourcis(r) {
     b(`Modifications autorisées : ${cles == null ? '—' : rg.personnalisation_active === false ? 'fermées' : cles}`, "trAdminOpenSection('theme-lab')", 'Réglages de personnalisation ouverts aux gestionnaires'),
     `<span class="tr-admin-btn tr-admin-btn-light" style="padding:7px 11px;font-size:12.5px;cursor:default;${pub[1] ? `color:${pub[1]}` : ''}">${pub[0]}</span>`].join('');
 }
+
+/* ---------- Présence des restaurants : point dans la liste, ligne dans la fiche (données réelles, 90 s) ----------
+   Source : tr_admin_presence_restaurants (battements du tableau de bord gestionnaire, toutes les 30 s).
+   Les durées sont calculées avec l'heure du serveur. Aucun signal reçu = « Aucune présence enregistrée ». */
+const trPres = {minuteur: 0, ids: [], mode: null};
+function trPresDuree(sec) {
+  const s = Math.max(0, Math.floor(sec)), p = (n, u) => `${n} ${u}${n > 1 && !u.endsWith('s') ? 's' : ''}`;
+  if (s < 60) return 'moins d’une minute';
+  if (s < 3600) return p(Math.floor(s / 60), 'minute');
+  if (s < 86400) return p(Math.floor(s / 3600), 'heure');
+  if (s < 86400 * 30) return p(Math.floor(s / 86400), 'jour');
+  if (s < 86400 * 365) return `${Math.floor(s / (86400 * 30))} mois`;
+  return p(Math.floor(s / (86400 * 365)), 'an');
+}
+function trPresStyles() {
+  if (document.getElementById('trPresStyles')) return;
+  const s = document.createElement('style'); s.id = 'trPresStyles';
+  s.textContent = `.tr-pres-point{display:inline-block;width:9px;height:9px;border-radius:50%;background:#b8bec9;margin-right:8px;vertical-align:1px;flex:none}
+  .tr-pres-point.en-ligne{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.18)}
+  .tr-pres-fiche{display:inline-flex;align-items:center;gap:2px;font-size:13px;font-weight:600;color:#5b6475;background:#f4f6f9;border:1px solid #e3e7ee;border-radius:999px;padding:6px 12px;white-space:nowrap}
+  .tr-pres-fiche.en-ligne{color:#15803d;background:#ecfdf3;border-color:#c7efd6}`;
+  document.head.appendChild(s);
+}
+async function trPresLire(ids) {
+  const l = await trCcRpc('tr_admin_presence_restaurants', {p_restaurants: ids});
+  const fin = l.length ? l[l.length - 1] : {}, maintenant = fin && fin.maintenant ? new Date(fin.maintenant) : new Date(), carte = {};
+  l.forEach(x => { if (x.restaurant_id) carte[x.restaurant_id] = x; });
+  return {carte, maintenant};
+}
+function trPresProgrammer(mode, ids, fn) {
+  clearInterval(trPres.minuteur); trPres.mode = mode; trPres.ids = ids;
+  const tour = () => {
+    const visible = mode === 'liste' ? document.querySelector('#trAdminContent .tr-pres-point') : document.getElementById('trPresFiche');
+    if (!visible || trPres.mode !== mode) { clearInterval(trPres.minuteur); return; }
+    if (!document.hidden) void fn();
+  };
+  trPres.minuteur = setInterval(tour, 30000);
+}
+async function trPresenceListe(rows) {
+  trPresStyles();
+  const ids = (rows || []).map(r => String(r.id || '')).filter(id => /^[0-9a-f-]{36}$/i.test(id)); if (!ids.length) return;
+  const lignes = {};
+  document.querySelectorAll('#trAdminContent tbody tr').forEach(tr => { const b = tr.querySelector('button[onclick*="trAdminOpenDetail"]'), m = b && /trAdminOpenDetail\('([0-9a-f-]{36})'\)/i.exec(b.getAttribute('onclick')); if (m) lignes[m[1]] = tr; });
+  ids.forEach(id => { const td = lignes[id] && lignes[id].querySelector('td'); if (!td || td.querySelector('.tr-pres-point')) return; const p = document.createElement('span'); p.className = 'tr-pres-point'; p.dataset.presence = id; p.title = 'Hors ligne'; p.setAttribute('role', 'img'); p.setAttribute('aria-label', 'Hors ligne'); td.prepend(p); });
+  const maj = async () => {
+    let r; try { r = await trPresLire(ids); } catch (e) { return; }
+    document.querySelectorAll('#trAdminContent .tr-pres-point').forEach(p => {
+      const x = r.carte[p.dataset.presence], on = !!(x && x.en_ligne);
+      const t = on ? 'En ligne' : x && x.derniere_presence ? `Hors ligne · déconnecté depuis ${trPresDuree((r.maintenant - new Date(x.derniere_presence)) / 1000)}` : 'Hors ligne · aucune présence enregistrée';
+      p.classList.toggle('en-ligne', on); p.title = t; p.setAttribute('aria-label', t);
+    });
+  };
+  await maj(); trPresProgrammer('liste', ids, maj);
+}
+async function trPresenceFiche(r) {
+  trPresStyles();
+  const id = String((r && r.id) || ''); if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+  const tete = document.querySelector('#trAdminContent .tr-admin-panel .tr-admin-panel-head'); if (!tete) return;
+  tete.style.cssText = 'display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap';
+  const z = document.createElement('span'); z.id = 'trPresFiche'; z.className = 'tr-pres-fiche'; z.setAttribute('aria-live', 'polite');
+  z.innerHTML = '<span class="tr-pres-point"></span>Présence…'; tete.appendChild(z);
+  const maj = async () => {
+    let p; try { p = await trPresLire([id]); } catch (e) { z.innerHTML = '<span class="tr-pres-point"></span>Présence indisponible'; return; }
+    const x = p.carte[id], on = !!(x && x.en_ligne);
+    z.classList.toggle('en-ligne', on);
+    z.innerHTML = `<span class="tr-pres-point${on ? ' en-ligne' : ''}"></span>${on ? 'Actuellement en ligne' : x && x.derniere_presence ? `Déconnecté depuis ${trPresDuree((p.maintenant - new Date(x.derniere_presence)) / 1000)}` : 'Aucune présence enregistrée'}`;
+    z.title = x && x.derniere_presence ? 'Dernier signal : ' + new Date(x.derniere_presence).toLocaleString('fr-FR') : 'Aucun signal reçu de l’espace gestionnaire';
+  };
+  await maj(); trPresProgrammer('fiche', [id], maj);
+}

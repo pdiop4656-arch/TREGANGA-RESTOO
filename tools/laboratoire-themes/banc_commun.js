@@ -25,7 +25,7 @@ async function contexte(browser, mode, mobile) {
     const natif = window.fetch.bind(window); let courant = natif;
     const relais = function (input, init) {
       const url = typeof input === 'string' ? input : (input && input.url) || '';
-      const m = /\/rest\/v1\/rpc\/(tr_theme_[a-z_]+|tr_admin_theme_[a-z_]+|tr_admin_themes_[a-z_]+|tr_sections_vitrine|tr_admin_sections?_[a-z_]+|tr_admin_controle_[a-z_]+|tr_admin_presence|tr_presence_signal|tr_theme_perso_[a-z_]+)/.exec(url);
+      const m = /\/rest\/v1\/rpc\/(tr_theme_[a-z_]+|tr_admin_theme_[a-z_]+|tr_admin_themes_[a-z_]+|tr_sections_vitrine|tr_admin_sections?_[a-z_]+|tr_admin_controle_[a-z_]+|tr_admin_presence_restaurants|tr_admin_presence|tr_presence_signal|tr_theme_perso_[a-z_]+)/.exec(url);
       if (m) {
         const h = init && init.headers; let auth = '';
         try { auth = h ? (typeof h.get === 'function' ? h.get('authorization') : (h.Authorization || h.authorization)) || '' : ''; } catch (e) {}

@@ -7,7 +7,7 @@
    Rien n'est envoyé hors du tableau de bord, en mode démonstration ou sans session. */
 'use strict';
 const trPresence = {minuteur: null, jeton: null, restaurant: null, dernier: 0};
-const TR_PRESENCE_PERIODE_MS = 120000;
+const TR_PRESENCE_PERIODE_MS = 30000; // 30 s ; « en ligne » côté administration = signal de moins de 90 s
 
 function trPresenceActif() {
   try {
