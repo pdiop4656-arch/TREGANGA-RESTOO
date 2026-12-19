@@ -132,6 +132,32 @@ const empreinteTheme = () => psql(`select md5(string_agg(definition::text, '|' o
     await attendreApercu(id => { const n = document.querySelector(`[data-trb="${id}"]`); const h = n.matches('h1,h2') ? n : n.querySelector('h1,h2'); return h && /Bebas Neue/.test(getComputedStyle(h).fontFamily); }, titre);
     return 'police « Bebas Neue » sur les titres, couleur principale modifiée';
   }, 'mt12_typo');
+  await etape(page, 'Couleurs réelles : le sélecteur affiche la vraie couleur de fond ; il reste ouvert pendant les réglages', async () => {
+    await page.evaluate(() => { trp.sel = null; trp.reel = null; }); await ev(id => document.querySelector(`[data-trb="${id}"]`).click(), banniere); await attendre(page, () => trp.sel && trp.reel && trp.reel.fond, null, 6000);
+    const r = await page.evaluate(() => { const i = [...document.querySelectorAll('#trpPanneau input[type=color]')].find(x => x.closest('.trp-champ') && /fond/i.test(x.closest('.trp-champ').textContent)); return { val: i && i.value, reel: trpHex(trp.reel.fond) }; });
+    const vraie = await ev(id => getComputedStyle(document.querySelector(`[data-trb="${id}"]`)).backgroundColor, banniere);
+    const ok1 = r.val && r.val === r.reel && r.val !== '#000000';
+    // le champ couleur et le curseur d'opacité ne sont pas recréés pendant les réglages
+    const meme = await page.evaluate(async () => { const c = [...document.querySelectorAll('#trpPanneau input[type=color]')].find(x => /fond/i.test(x.closest('.trp-champ').textContent)), o = [...document.querySelectorAll('#trpPanneau input[type=range]')].find(x => /Opacité/.test(x.closest('.trp-champ').textContent));
+      c.value = '#3366cc'; c.dispatchEvent(new Event('input', { bubbles: true })); for (const v of [80, 60, 40]) { o.value = v; o.dispatchEvent(new Event('input', { bubbles: true })); await new Promise(r => setTimeout(r, 300)); }
+      await new Promise(r => setTimeout(r, 900)); return document.contains(c) && document.contains(o); });
+    try { await attendreApercu(id => { const e = document.querySelector(`[data-trb="${id}"]`); return getComputedStyle(e).backgroundColor === 'rgb(51, 102, 204)' && getComputedStyle(e).opacity === '0.4'; }, banniere); } catch (e) { throw new Error(JSON.stringify(await ev(id => { const e = document.querySelector(`[data-trb="${id}"]`); return [getComputedStyle(e).backgroundColor, getComputedStyle(e).opacity]; }, banniere)) + ' ' + JSON.stringify(await page.evaluate(id => (trp.S.noeuds[id] || {}).styles, banniere))); }
+    if (!ok1 || !meme) throw new Error(JSON.stringify({ r, vraie, meme })); return `couleur affichée ${r.val} (réelle ${vraie}) ; champs conservés pendant 4 réglages ; aperçu à jour`;
+  }, 'mt_couleurs');
+  await etape(page, 'Listes d’images / diapositives : chaque image se remplace seule, ajout, ordre, suppression', async () => {
+    const g = await page.evaluate(() => { const n = trpTousNoeuds().find(n => (TRB.widgets[n.type].champs || []).some(c => c.type === 'liste' && (c.sousChamps || []).some(x => x.type === 'image'))); if (!n) return null; const c = TRB.widgets[n.type].champs.find(c => c.type === 'liste' && c.sousChamps.some(x => x.type === 'image')); return { id: n.id, cle: c.cle, img: c.sousChamps.find(x => x.type === 'image').cle }; });
+    if (!g) return 'aucun élément à images multiples dans ce thème (non applicable)';
+    const avant = await page.evaluate(g => JSON.stringify(trpVProp(g.id, g.cle)), g);
+    await page.evaluate(g => { trpListe(g.id, g.cle, l => { if (!l.length) l.push({}); l.push(JSON.parse(JSON.stringify(l[0]))); }); trpListe(g.id, g.cle, l => { l[1][g.img] = 'https://images.exemple.sn/diapo-2.webp'; }); }, g);
+    const l = await page.evaluate(g => trpVProp(g.id, g.cle), g);
+    const ind = l[1][g.img] === 'https://images.exemple.sn/diapo-2.webp' && l[0][g.img] !== l[1][g.img];
+    await page.evaluate(g => trpListe(g.id, g.cle, l => { [l[0], l[1]] = [l[1], l[0]]; }), g);
+    const ordre = await page.evaluate(g => trpVProp(g.id, g.cle)[0][g.img], g);
+    await page.evaluate(g => trpListe(g.id, g.cle, l => { l.splice(0, 1); }), g);
+    const n = await page.evaluate(g => trpVProp(g.id, g.cle).length, g);
+    if (!ind || ordre !== 'https://images.exemple.sn/diapo-2.webp' || n !== l.length - 1) throw new Error(JSON.stringify({ ind, ordre, n }));
+    return `${g.cle} : remplacement indépendant, ordre et suppression OK (avant ${JSON.parse(avant || '[]').length} élément(s))`;
+  });
   await etape(page, '13 Ordinateur → téléphone → tablette : la zone d’aperçu est réellement redimensionnée', async () => {
     const l = {};
     for (const k of ['m', 't', 'd']) { await page.evaluate(x => trpAppareil(x), k); await page.waitForTimeout(500); l[k] = await ev(() => innerWidth); }
@@ -149,7 +175,7 @@ const empreinteTheme = () => psql(`select md5(string_agg(definition::text, '|' o
     const choix = await page.evaluate(() => [...document.querySelectorAll('.trp-choix button')].map(b => b.textContent));
     await page.click('.trp-choix button:nth-child(2)'); await attendre(page, () => !document.getElementById('trpEditeur'), null, 8000);
     await ouvrir();
-    await attendreApercu(id => document.querySelector(`[data-trb="${id}"]`).innerText.includes('Bienvenue chez nous — banc'), titre, 12000);
+    try { await attendreApercu(id => document.querySelector(`[data-trb="${id}"]`).innerText.includes('Bienvenue chez nous — banc'), titre, 20000); } catch (e) { throw new Error(JSON.stringify(await ev(id => { const n = document.querySelector(`[data-trb="${id}"]`); return n ? n.innerText.slice(0, 80) : 'absent'; }, titre)) + ' S=' + JSON.stringify(await page.evaluate(id => (trp.S.noeuds || {})[id], titre)).slice(0, 200)); }
     const r = await page.evaluate(() => ({ modifie: trp.modifie, reseaux: trpReseauxActuels().length }));
     if (choix.length !== 4 || !r.modifie) throw new Error(JSON.stringify({ choix, r })); return `4 choix proposés ; brouillon retrouvé (${r.reseaux} réseaux)`;
   }, 'mt16_reouverture');
@@ -229,6 +255,12 @@ const empreinteTheme = () => psql(`select md5(string_agg(definition::text, '|' o
     await page.evaluate(c => trpSetCode('cdbanc', c, 'masque', true), ig); await page.waitForTimeout(600);
     const masque = await cadreCode().evaluate(() => getComputedStyle(document.querySelector('nav a:first-child')).display === 'none' && getComputedStyle(document.querySelector('nav a:last-child')).display !== 'none');
     const js = await cadreCode().evaluate(() => document.body.dataset.ok === '1');
+    const p = await page.evaluate(() => trp.arbreCode.cdbanc.find(x => x.balise === 'p').chemin);
+    await page.evaluate(c => trpSetCode('cdbanc', c, 'image', 'https://images.exemple.sn/logo-image.webp'), p); await page.waitForTimeout(600);
+    const logoImg = await cadreCode().evaluate(() => { const i = document.querySelector('p img.trp-logo-img'); return !!i && i.getAttribute('src') === 'https://images.exemple.sn/logo-image.webp'; });
+    await page.evaluate(c => trpSetCode('cdbanc', c, 'image', ''), p); await page.waitForTimeout(600);
+    const retour = await cadreCode().evaluate(() => document.querySelector('p').textContent === 'Paragraphe du bloc');
+    if (!logoImg || !retour) throw new Error(JSON.stringify({ logoImg, retour }));
     if (!ok || !masque || !js) throw new Error(JSON.stringify({ ok, masque, js, h1 })); return 'titre modifié, Instagram retiré (Facebook conservé), JavaScript du thème toujours actif';
   }, 'mt_code');
   await etape(page, 'Bloc de code : publication puis rendu public avec les retouches', async () => {

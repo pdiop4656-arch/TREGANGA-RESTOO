@@ -112,11 +112,11 @@ window.addEventListener('message', ev => {
   if (d.type === 'trp-pret') { trpEnvoyer(true); trpPoster({type: 'trp-actif', actif: trp.inspecteur}); }
   if (d.type === 'trp-rendu') {
     trp.arbre = d.arbre || []; trp.codes = d.codes || []; if (Array.isArray(d.pages) && d.pages.length) trp.pages = d.pages;
-    trpMajBarre(); if (!trp.sel || trp.onglet === 'elements') trpMajPanneau();
+    trpMajBarre(); if (!trp.sel) trpMajPanneau(); // élément sélectionné : on ne reconstruit pas le panneau (le sélecteur de couleur et les curseurs restent ouverts)
     if (trp.sel && trp.sel.kind === 'noeud') trpPoster({type: 'trp-selectionner', id: trp.sel.id});
     if (trp.sel && trp.sel.kind === 'code') trpPoster({type: 'trp-selectionner', code: trp.sel.id, chemin: trp.sel.info.chemin});
   }
-  if (d.type === 'trp-selection' && d.id) { trp.sel = {kind: d.partie === 'logo' ? 'logo' : 'noeud', id: d.id}; trp.onglet = 'elements'; trpMajPanneau(); }
+  if (d.type === 'trp-selection' && d.id) { trp.sel = {kind: d.partie === 'logo' ? 'logo' : 'noeud', id: d.id}; trp.reel = d.couleurs || {}; trp.onglet = 'elements'; trpMajPanneau(); }
   if (d.type === 'trp-texte' && d.id) trpSetProp(d.id, d.cle, d.valeur, 'texte:' + d.id);
   if (d.type === 'trp-code') {
     if (d.action === 'selection' && d.info) { trp.sel = {kind: 'code', id: d.id, info: d.info}; trp.onglet = 'elements'; trpMajPanneau(); }
@@ -230,7 +230,8 @@ function trpPanneauNoeud(id) {
   const w = TRB.widgets[n.type] || {libelle: n.type, champs: []}, champs = w.champs || [];
   const contenu = [], images = [], liens = [];
   champs.forEach(c => {
-    if (c.type === 'image') images.push(trpChampImage(id, c));
+    if (c.type === 'liste') { const h = trpChampListe(id, c); if ((c.sousChamps || []).some(x => x.type === 'image')) images.push(h); else contenu.push(h); }
+    else if (c.type === 'image') images.push(trpChampImage(id, c));
     else if (c.type === 'lien' || (n.type === 'bouton' && c.cle === 'action')) { if (c.cle !== 'action') liens.push(trpChampLien(id, c, n)); }
     else { const h = trpChampSimple(id, c); if (h) contenu.push(h); }
   });
@@ -267,10 +268,41 @@ function trpChampSimple(id, c) {
   if (c.type === 'couleur') return trpChamp(trpE(c.libelle), trpCouleur(v, `trpSetProp('${id}','${cle}',VAL)`));
   return '';
 }
+/* Listes du thème (diapositives d'une couverture, images d'une galerie, onglets…) : chaque élément est indépendant. */
+function trpChampListe(id, c) {
+  const l = Array.isArray(trpVProp(id, c.cle)) ? trpVProp(id, c.cle) : [], sc = (c.sousChamps || []).filter(x => ['texte', 'zone', 'image', 'lien', 'choix', 'bascule'].includes(x.type));
+  const J = trpJ, k = c.cle, slider = k === 'slides';
+  const ligne = (it, i) => `<div class="trp-acc" style="padding:8px;display:grid;gap:8px"><div class="trp-ligne" style="justify-content:space-between"><strong style="font-size:12.5px">${trpE(slider ? 'Diapositive' : 'Élément')} ${i + 1}</strong><span class="trp-ligne">
+      <button type="button" class="trp-mini" ${i ? '' : 'disabled'} aria-label="Monter" onclick='trpListe(${J(id)},${J(k)},l=>{[l[${i}-1],l[${i}]]=[l[${i}],l[${i}-1]]})'>↑</button>
+      <button type="button" class="trp-mini" ${i < l.length - 1 ? '' : 'disabled'} aria-label="Descendre" onclick='trpListe(${J(id)},${J(k)},l=>{[l[${i}+1],l[${i}]]=[l[${i}],l[${i}+1]]})'>↓</button>
+      <button type="button" class="trp-mini" ${l.length > 1 ? '' : 'disabled'} aria-label="Supprimer" onclick='trpListe(${J(id)},${J(k)},l=>{l.splice(${i},1)})'>✕</button></span></div>
+    ${sc.map(x => { const v = it ? it[x.cle] : ''; const set = expr => `trpListe(${J(id)},${J(k)},l=>{l[${i}][${J(x.cle)}]=${expr}},true)`;
+      if (x.type === 'image') return `<div class="trp-image">${trpVignette(v)}<button type="button" class="trp-btn principal" onclick='trpMediatheque(u=>{${set('u')};trpMajPanneau()})'>Remplacer l’image ${i + 1}</button></div>`;
+      if (x.type === 'bascule') return `<label class="trp-case"><input type="checkbox" ${v ? 'checked' : ''} onchange='${set('this.checked')}'> ${trpE(x.libelle)}</label>`;
+      if (x.type === 'choix') return trpChamp(trpE(x.libelle), `<select onchange='${set('this.value')}'>${(x.options || []).map(([o, lb]) => `<option value="${trpE(o)}" ${String(v) === String(o) ? 'selected' : ''}>${trpE(lb)}</option>`).join('')}</select>`);
+      if (x.type === 'lien') return trpChamp(trpE(x.libelle), `<input value="${trpE(v || '')}" placeholder="https://…, #section" onchange='if(this.value&&!TRB.valeurs.urlLien(this.value)){this.classList.add("trp-invalide");toast("Lien invalide.");return}${set('this.value')}'>`);
+      return trpChamp(trpE(x.libelle), x.type === 'zone' ? `<textarea rows="2" oninput='${set('this.value')}'>${trpE(v || '')}</textarea>` : `<input value="${trpE(v || '')}" oninput='${set('this.value')}'>`); }).join('')}</div>`;
+  return `<div style="display:grid;gap:8px"><span class="trp-lib">${trpE(c.libelle)} (${l.length})</span>${l.map(ligne).join('')}
+    <div class="trp-ligne"><button type="button" class="trp-btn" onclick='trpListe(${J(id)},${J(k)},l=>{l.push(JSON.parse(JSON.stringify(l[l.length-1]||{})))})'>+ Ajouter ${slider ? 'une diapositive' : 'un élément'}</button>
+    ${slider && l.length > 1 ? `<button type="button" class="trp-btn" onclick='if(confirm("Garder seulement la première image comme couverture fixe (sans défilement) ? Vous pourrez rajouter des diapositives."))trpListe(${J(id)},${J(k)},l=>{l.splice(1)})'>Une seule image (sans slider)</button>` : ''}</div></div>`;
+}
+function trpListe(id, k, fn, sansRendu) {
+  const l = JSON.parse(JSON.stringify(Array.isArray(trpVProp(id, k)) ? trpVProp(id, k) : []));
+  fn(l); trpSetProp(id, k, l, sansRendu ? 'liste:' + id + k : null); if (!sansRendu) trpMajPanneau();
+}
 function trpTexteEnHtml(t) { return String(t || '').split(/\n{2,}/).map(p => `<p>${trpE(p).replace(/\n/g, '<br>')}</p>`).join(''); }
-function trpCouleur(v, action, vide) {
-  const ok = /^#[0-9a-f]{6}$/i.test(v || ''), a = action.replace(/VAL/g, 'this.value');
-  return `<span class="trp-couleur"><input type="color" value="${ok ? v : '#000000'}" oninput="${trpE(a)}"><input value="${trpE(v || '')}" placeholder="${trpE(vide || 'Thème')}" maxlength="40" onchange="${trpE(a)}">${v ? `<button type="button" class="trp-mini" title="Valeur du thème" onclick="${trpE(action.replace(/VAL/g, "''"))};trpMajPanneau()">↺</button>` : ''}</span>`;
+function trpHex(v) {
+  v = String(v || '').trim(); let m;
+  if (/^#[0-9a-f]{6}$/i.test(v)) return v.toLowerCase();
+  if ((m = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(v))) return ('#' + m[1] + m[1] + m[2] + m[2] + m[3] + m[3]).toLowerCase();
+  if ((m = /^#([0-9a-f]{6})[0-9a-f]{2}$/i.exec(v))) return '#' + m[1].toLowerCase();
+  if ((m = /^rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/i.exec(v))) return '#' + [m[1], m[2], m[3]].map(x => Math.min(255, +x).toString(16).padStart(2, '0')).join('');
+  return null;
+}
+// v = valeur personnalisée (ou du thème) ; reel = couleur réellement affichée, utilisée quand aucune valeur n'est enregistrée.
+function trpCouleur(v, action, vide, reel) {
+  const hx = trpHex(v) || trpHex(reel) || '#ffffff', a = action.replace(/VAL/g, 'this.value');
+  return `<span class="trp-couleur"><input type="color" value="${hx}" oninput="${trpE(a)}"><input value="${trpE(v || '')}" placeholder="${trpE(trpHex(reel) || vide || 'Thème')}" maxlength="40" onchange="${trpE(a)}">${v ? `<button type="button" class="trp-mini" title="Valeur du thème" onclick="${trpE(action.replace(/VAL/g, "''"))};trpMajPanneau()">↺</button>` : ''}</span>`;
 }
 function trpPx(id, k, lib, min, max, pas) {
   const v = trpNum(trpVStyle(id, k));
@@ -285,16 +317,16 @@ function trpControlesTypo(id) {
   return `<div class="trp-grille2">${trpChamp('Police', trpPolices(trpVStyle(id, 'police'), `trpChargerPolice(this.value);trpSetStyle('${id}','police',this.value)`))}${trpSelect(id, 'graisse', 'Graisse', TRP_GRAISSES)}
     ${trpPx(id, 'taillePolice', 'Taille', 8, 160)}${trpChamp('Interligne', `<input type="number" min="0.8" max="3" step="0.05" value="${trpE(trpVStyle(id, 'interligne') || '')}" oninput="trpSetStyle('${id}','interligne',this.value)">`)}
     ${trpPx(id, 'espacementLettres', 'Espacement des lettres', -5, 30, 0.5)}${trpSelect(id, 'casse', 'Casse', [['', 'Celle du thème'], ['none', 'Normale'], ['uppercase', 'MAJUSCULES'], ['capitalize', 'Première Lettre'], ['lowercase', 'minuscules']])}</div>
-    ${trpChamp('Couleur du texte', trpCouleur(trpVStyle(id, 'couleur'), `trpSetStyle('${id}','couleur',VAL)`))}
+    ${trpChamp('Couleur du texte', trpCouleur(trpVStyle(id, 'couleur'), `trpSetStyle('${id}','couleur',VAL)`, '', (trp.reel || {}).texte))}
     <div class="trp-segment" role="group" aria-label="Alignement">${[['left', 'Gauche'], ['center', 'Centre'], ['right', 'Droite'], ['justify', 'Justifié']].map(([v, l]) => `<button type="button" class="${trpVStyle(id, 'alignement') === v ? 'actif' : ''}" onclick="trpSetStyle('${id}','alignement','${v}');trpMajPanneau()">${l}</button>`).join('')}</div>`;
 }
 function trpControlesStyle(id, n) {
   const ombres = (TRB.ombres || []).map(o => [o, {aucune: 'Aucune', s: 'Légère', m: 'Moyenne', l: 'Forte', xl: 'Très forte'}[o] || o]);
-  return `${trpChamp('Couleur de fond', trpCouleur(trpVStyle(id, 'fond'), `trpSetStyle('${id}','fond',VAL)`, 'Transparent / thème'))}
+  return `${trpChamp('Couleur de fond', trpCouleur(trpVStyle(id, 'fond'), `trpSetStyle('${id}','fond',VAL)`, 'Transparent / thème', (trp.reel || {}).fond))}
     <div class="trp-grille2">${trpPx(id, 'rayon', 'Arrondi des angles', 0, 400)}${trpSelect(id, 'ombre', 'Ombre', [['', 'Celle du thème']].concat(ombres))}
     ${trpPx(id, 'bordureLargeur', 'Bordure (épaisseur)', 0, 20)}${trpSelect(id, 'bordureStyle', 'Type de bordure', [['', 'Pleine'], ['dashed', 'Tirets'], ['dotted', 'Pointillés'], ['double', 'Double']])}</div>
-    ${trpChamp('Couleur de bordure', trpCouleur(trpVStyle(id, 'bordureCouleur'), `trpSetStyle('${id}','bordureCouleur',VAL)`))}
-    ${trpChamp('Opacité', `<input type="range" min="0.1" max="1" step="0.05" value="${trpE(trpVStyle(id, 'opacite') == null ? 1 : trpVStyle(id, 'opacite'))}" oninput="trpSetStyle('${id}','opacite',this.value==='1'?'':this.value)">`)}
+    ${trpChamp('Couleur de bordure', trpCouleur(trpVStyle(id, 'bordureCouleur'), `trpSetStyle('${id}','bordureCouleur',VAL)`, '', (trp.reel || {}).bordure))}
+    ${trpChamp('Opacité', `<span class="trp-px"><input type="range" min="0" max="100" step="1" style="flex:1" value="${Math.round(100 * (trpVStyle(id, 'opacite') == null ? 1 : Number(trpVStyle(id, 'opacite'))))}" oninput="this.nextElementSibling.textContent=this.value+' %';trpSetStyle('${id}','opacite',this.value==='100'?'':String(Math.max(0.05,this.value/100)))"><em style="min-width:42px;text-align:right">${Math.round(100 * (trpVStyle(id, 'opacite') == null ? 1 : Number(trpVStyle(id, 'opacite'))))} %</em></span>`)}
     ${TRP_SURVOLABLES.has(n.type) ? trpChamp('Effet au survol', `<select onchange="trpSetSurvol('${id}',this.value)"><option value="">Celui du thème</option>${Object.entries(TRB.survols || {}).map(([k, l]) => `<option value="${k}" ${trpO(id).survol === k ? 'selected' : ''}>${trpE(l)}</option>`).join('')}</select>`) : ''}`;
 }
 function trpControlesMise(id) {
@@ -427,11 +459,13 @@ function trpReseauValider() {
 function trpPanneauCode(sel) {
   const i = sel.info || {}, cid = sel.id, ch = i.chemin, x = trpCode(cid, ch), st = x.style || {}, J = trpJ, tag = i.balise;
   const lib = TRP_BALISES[tag] || 'Élément', texte = x.texte != null ? x.texte : i.texte;
-  const R = JSON.stringify, coul = (k, l) => trpChamp(l, trpCouleur(st[k], `trpSetCode(${R(cid)},${R(ch)},'style',VAL,'${k}')`));
+  const R = JSON.stringify, reel = {couleur: (i.style || {}).couleur, fond: i.fondReel || (i.style || {}).fond}, coul = (k, l) => trpChamp(l, trpCouleur(st[k], `trpSetCode(${R(cid)},${R(ch)},'style',VAL,'${k}')`, '', reel[k]));
   return `<div class="trp-sel-tete"><div><small>Élément sélectionné</small><strong>${trpE(i.reseau ? 'Réseau social' : lib)}</strong></div>
       <button type="button" class="trp-btn" onclick='trpPoster({type:"trp-parent-code",code:${J(cid)}})'>↑ Parent</button></div>
     ${i.feuille && tag !== 'img' ? trpSection('contenu', 'Contenu', trpChamp('Texte', `<textarea rows="${texte.length > 80 ? 5 : 2}" maxlength="2000" oninput='trpSetCode(${J(cid)},${J(ch)},"texte",this.value)'>${trpE(texte)}</textarea>`, 'Le texte remplace celui du thème pour votre site uniquement.')) : ''}
     ${tag === 'img' ? trpSection('images', 'Image', `<div class="trp-image">${trpVignette(x.src || i.src)}<div class="trp-ligne"><button type="button" class="trp-btn principal" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"src",u);trpMajPanneau()})'>Remplacer</button>${x.src ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"src","");trpMajPanneau()'>Image d’origine</button>` : ''}</div></div>`) : ''}
+    ${tag !== 'img' && (i.fondImage || st.fondImage) ? trpSection('images', 'Image de couverture / de fond', `<div class="trp-image">${trpVignette(st.fondImage || ((/url\(["']?([^"')]+)/.exec(i.fondImage) || [])[1]))}<div class="trp-ligne"><button type="button" class="trp-btn principal" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"style",u,"fondImage");trpMajPanneau()})'>Remplacer l’image</button>${st.fondImage ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"style","","fondImage");trpMajPanneau()'>Image d’origine</button>` : ''}</div></div>`) : ''}
+    ${tag !== 'img' && i.feuille ? trpSection('logo', 'Remplacer par une image (logo…)', `<div class="trp-image">${x.image ? trpVignette(x.image) : ''}<div class="trp-ligne"><button type="button" class="trp-btn ${x.image ? '' : 'principal'}" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"image",u);trpMajPanneau()})'>${x.image ? 'Changer l’image' : 'Importer une image à la place du texte'}</button>${x.image ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"image","");trpMajPanneau()'>Revenir au texte</button>` : ''}</div><p class="trp-aide">Proportions conservées, hauteur adaptée à l’en-tête.</p></div>`) : ''}
     ${tag === 'a' ? trpSection('liens', i.reseau ? 'Réseau social' : 'Lien et destination', `${trpChamp('Destination', `<select onchange='if(this.value)trpSetCode(${J(cid)},${J(ch)},"href",this.value)'><option value="">Choisir une destination…</option>${trpDestinations().map(([v, l]) => `<option value="${trpE(v)}">${trpE(l)}</option>`).join('')}</select>`)}
       ${trpChamp('Adresse', `<input value="${trpE(x.href || i.href)}" placeholder="https://…" onchange='trpCodeLien(${J(cid)},${J(ch)},this)'>`)}
       ${i.reseau ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"masque",${!x.masque});trpMajPanneau()'>${x.masque ? 'Rétablir ce réseau' : 'Supprimer ce réseau du site'}</button>` : ''}`) : ''}
@@ -502,7 +536,7 @@ function trpVerifier() {
   });
   if (S.logo && S.logo.src && !TRB.valeurs.urlImg(S.logo.src)) err.push('Logo : image invalide');
   (Array.isArray(S.reseaux) ? S.reseaux : []).forEach(r => { if (!TRB.urlReseau(r.reseau, r.url)) err.push(`Réseau ${((TRB.reseaux || {})[r.reseau] || [r.reseau])[0]} : adresse invalide`); });
-  Object.values(S.code || {}).forEach(c => Object.values(c).forEach(x => { if (x.href && !TRB.valeurs.urlLien(x.href)) err.push('Lien invalide : ' + x.href); if (x.src && !TRB.valeurs.urlImg(x.src)) err.push('Image invalide'); }));
+  Object.values(S.code || {}).forEach(c => Object.values(c).forEach(x => { if (x.image && !TRB.valeurs.urlImg(x.image)) err.push('Image invalide'); if (x.href && !TRB.valeurs.urlLien(x.href)) err.push('Lien invalide : ' + x.href); if (x.src && !TRB.valeurs.urlImg(x.src)) err.push('Image invalide'); }));
   return err;
 }
 function trpResume() {

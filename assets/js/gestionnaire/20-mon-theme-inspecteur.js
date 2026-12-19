@@ -40,7 +40,13 @@
     cadreSel.innerHTML = el ? `<span class="trp-etiquette">${partie === 'logo' ? 'Logo' : nom(el)}${parentNoeud(el) ? '<button type="button" data-a="parent" title="Sélectionner l’élément parent">↑ Parent</button>' : ''}</span>` : '';
   }
   cadreSel.addEventListener('click', ev => { const b = ev.target.closest('[data-a="parent"]'); if (!b) return; ev.stopPropagation(); const el = selection && elDe(selection), p = el && parentNoeud(el); if (p) choisir(p.dataset.trb); });
-  function choisir(id) { selection = id; partie = null; majSelection(); const el = elDe(id); envoyer({type: 'trp-selection', id, nodeType: el && el.dataset.trbType}); }
+  // Couleurs RÉELLEMENT appliquées (fond effectif : premier ancêtre non transparent), pour l'éditeur.
+  function couleurs(el) {
+    if (!el) return null; const cs = getComputedStyle(el); let n = el, fond = null;
+    while (n && n.nodeType === 1) { const b = getComputedStyle(n).backgroundColor; if (b && !/rgba\([^)]*,\s*0\)|transparent/.test(b)) { fond = b; break; } n = n.parentElement; }
+    return {fond: fond || 'rgb(255, 255, 255)', texte: cs.color, bordure: parseFloat(cs.borderTopWidth) ? cs.borderTopColor : null, opacite: cs.opacity};
+  }
+  function choisir(id) { selection = id; partie = null; majSelection(); const el = elDe(id); envoyer({type: 'trp-selection', id, nodeType: el && el.dataset.trbType, couleurs: couleurs(el)}); }
 
   function arbre() {
     const visiter = conteneur => [...conteneur.querySelectorAll('[data-trb]')].filter(e => parentNoeud(e) === (conteneur === page() ? null : conteneur))
@@ -65,7 +71,7 @@
     if (!el || ev.target.isContentEditable) return;
     ev.preventDefault(); ev.stopPropagation();
     // Le logo est sélectionnable pour lui-même, même s'il fait partie d'un en-tête ou d'un pied de page.
-    if (ev.target.closest('.trb-logo')) { selection = el.dataset.trb; partie = 'logo'; majSelection(); envoyer({type: 'trp-selection', id: el.dataset.trb, nodeType: el.dataset.trbType, partie: 'logo'}); return; }
+    if (ev.target.closest('.trb-logo')) { selection = el.dataset.trb; partie = 'logo'; majSelection(); envoyer({type: 'trp-selection', id: el.dataset.trb, nodeType: el.dataset.trbType, partie: 'logo', couleurs: couleurs(el)}); return; }
     choisir(el.dataset.trb);
   }, true);
   document.addEventListener('dblclick', ev => {
