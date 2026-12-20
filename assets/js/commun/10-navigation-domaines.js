@@ -28,7 +28,7 @@ function renderDashNav(){
 function refreshNotifDot(){
   const dot = document.getElementById('notifDot');
   if(!dot) return;
-  const count = RESTAURANT.notificationsEnabled ? DEMO_ORDERS.filter(o=>o.status==='new').length : 0;
+  const count = RESTAURANT.notificationsEnabled ? DEMO_ORDERS.filter(o=>o.status==='new').length + (typeof trResaNouvelles==='function' ? trResaNouvelles() : 0) : 0;
   if(count>0){ dot.style.display='flex'; dot.textContent = count>9?'9+':count; }
   else { dot.style.display='none'; }
 }
