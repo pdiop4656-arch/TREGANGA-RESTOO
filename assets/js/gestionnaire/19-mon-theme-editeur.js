@@ -206,7 +206,7 @@ function trpMajPanneau() {
 }
 function trpSection(cle, titre, html) {
   if (!html) return '';
-  const o = trp.ouvertes[cle] !== false && (trp.ouvertes[cle] || ['contenu', 'images', 'reseaux', 'liens', 'logo'].includes(cle));
+  const o = trp.ouvertes[cle] !== false && (trp.ouvertes[cle] || ['contenu', 'images', 'diapos', 'reseaux', 'liens', 'logo'].includes(cle));
   return `<details class="trp-acc" ${o ? 'open' : ''} ontoggle="trp.ouvertes['${cle}']=this.open"><summary>${titre}</summary><div class="trp-acc-c">${html}</div></details>`;
 }
 const trpChamp = (lib, html, aide) => `<label class="trp-champ"><span>${lib}</span>${html}${aide ? `<small>${aide}</small>` : ''}</label>`;
@@ -462,9 +462,10 @@ function trpPanneauCode(sel) {
   const R = JSON.stringify, reel = {couleur: (i.style || {}).couleur, fond: i.fondReel || (i.style || {}).fond}, coul = (k, l) => trpChamp(l, trpCouleur(st[k], `trpSetCode(${R(cid)},${R(ch)},'style',VAL,'${k}')`, '', reel[k]));
   return `<div class="trp-sel-tete"><div><small>Élément sélectionné</small><strong>${trpE(i.reseau ? 'Réseau social' : lib)}</strong></div>
       <button type="button" class="trp-btn" onclick='trpPoster({type:"trp-parent-code",code:${J(cid)}})'>↑ Parent</button></div>
+    ${i.diaporama ? trpPanneauDiaporama(cid, i.diaporama) : ''}
     ${i.feuille && tag !== 'img' ? trpSection('contenu', 'Contenu', trpChamp('Texte', `<textarea rows="${texte.length > 80 ? 5 : 2}" maxlength="2000" oninput='trpSetCode(${J(cid)},${J(ch)},"texte",this.value)'>${trpE(texte)}</textarea>`, 'Le texte remplace celui du thème pour votre site uniquement.')) : ''}
-    ${tag === 'img' ? trpSection('images', 'Image', `<div class="trp-image">${trpVignette(x.src || i.src)}<div class="trp-ligne"><button type="button" class="trp-btn principal" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"src",u);trpMajPanneau()})'>Remplacer</button>${x.src ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"src","");trpMajPanneau()'>Image d’origine</button>` : ''}</div></div>`) : ''}
-    ${tag !== 'img' && (i.fondImage || st.fondImage) ? trpSection('images', 'Image de couverture / de fond', `<div class="trp-image">${trpVignette(st.fondImage || ((/url\(["']?([^"')]+)/.exec(i.fondImage) || [])[1]))}<div class="trp-ligne"><button type="button" class="trp-btn principal" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"style",u,"fondImage");trpMajPanneau()})'>Remplacer l’image</button>${st.fondImage ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"style","","fondImage");trpMajPanneau()'>Image d’origine</button>` : ''}</div></div>`) : ''}
+    ${tag === 'img' && !i.diaporama ? trpSection('images', 'Image', `<div class="trp-image">${trpVignette(x.src || i.src)}<div class="trp-ligne"><button type="button" class="trp-btn principal" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"src",u);trpMajPanneau()})'>Remplacer</button>${x.src ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"src","");trpMajPanneau()'>Image d’origine</button>` : ''}</div></div>`) : ''}
+    ${tag !== 'img' && !i.diaporama && (i.fondImage || st.fondImage) ? trpSection('images', 'Photo de couverture / de fond', `<div class="trp-image">${st.fondImage === 'aucune' ? '<p class="trp-aide">Aucune photo : la couverture affiche simplement le fond du thème.</p>' : trpVignette(st.fondImage || ((/url\(["']?([^"')]+)/.exec(i.fondImage) || [])[1]))}<div class="trp-ligne"><button type="button" class="trp-btn principal" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"style",u,"fondImage");trpMajPanneau()})'>${st.fondImage === 'aucune' ? 'Ajouter une photo' : 'Remplacer la photo'}</button>${st.fondImage !== 'aucune' ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"style","aucune","fondImage");trpMajPanneau()'>Retirer la photo</button>` : ''}${st.fondImage ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"style","","fondImage");trpMajPanneau()'>Photo d’origine</button>` : ''}</div></div>`) : ''}
     ${tag !== 'img' && i.feuille ? trpSection('logo', 'Remplacer par une image (logo…)', `<div class="trp-image">${x.image ? trpVignette(x.image) : ''}<div class="trp-ligne"><button type="button" class="trp-btn ${x.image ? '' : 'principal'}" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"image",u);trpMajPanneau()})'>${x.image ? 'Changer l’image' : 'Importer une image à la place du texte'}</button>${x.image ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"image","");trpMajPanneau()'>Revenir au texte</button>` : ''}</div><p class="trp-aide">Proportions conservées, hauteur adaptée à l’en-tête.</p></div>`) : ''}
     ${tag === 'a' ? trpSection('liens', i.reseau ? 'Réseau social' : 'Lien et destination', `${trpChamp('Destination', `<select onchange='if(this.value)trpSetCode(${J(cid)},${J(ch)},"href",this.value)'><option value="">Choisir une destination…</option>${trpDestinations().map(([v, l]) => `<option value="${trpE(v)}">${trpE(l)}</option>`).join('')}</select>`)}
       ${trpChamp('Adresse', `<input value="${trpE(x.href || i.href)}" placeholder="https://…" onchange='trpCodeLien(${J(cid)},${J(ch)},this)'>`)}
@@ -479,6 +480,43 @@ function trpPanneauCode(sel) {
     ${trpSection('avance', 'Visibilité et réinitialisation', `<div class="trp-ligne"><button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"masque",${!x.masque});trpMajPanneau()'>${x.masque ? 'Rétablir l’élément' : 'Masquer cet élément'}</button>
       <button type="button" class="trp-btn" ${Object.keys(x).length ? '' : 'disabled'} onclick='trpModifier(S=>{delete ((S.code||{})[${J(cid)}]||{})[${J(ch)}];trpNettoyer(S.code||{})});trpRelayerCode();trpMajPanneau()'>Revenir au thème d’origine</button></div>
       <p class="trp-aide">Ce thème est un bloc de code : les réglages s’appliquent à tous les écrans.</p>`)}`;
+}
+/* ---------- couverture à plusieurs photos (diaporama d'un bloc de code) ----------
+   Chaque emplacement est indépendant : remplacer, retirer, remettre, réordonner, ajouter. La liste enregistrée est
+   l'ordre des photos conservées (o = emplacement d'origine du thème, -1 = photo ajoutée) ; le site s'y adapte. */
+function trpDiaposListe(cid, c, orig) { const x = trpCode(cid, c); return Array.isArray(x.diapos) ? x.diapos.map(d => Object.assign({}, d)) : orig.map(d => ({o: d.o})); }
+function trpDiapo(action, i, u) {
+  const sel = trp.sel, dp = sel && sel.kind === 'code' && sel.info && sel.info.diaporama; if (!dp) return;
+  const orig = dp.diapos || [], L = trpDiaposListe(sel.id, dp.c, orig);
+  if (action === 'remplacer' && L[i] && u) L[i].src = u;
+  else if (action === 'monter' && i > 0) [L[i - 1], L[i]] = [L[i], L[i - 1]];
+  else if (action === 'descendre' && i < L.length - 1) [L[i + 1], L[i]] = [L[i], L[i + 1]];
+  else if (action === 'retirer') L.splice(i, 1);
+  else if (action === 'remettre' && !L.some(d => d.o === i)) L.push({o: i});
+  else if (action === 'ajouter' && u && L.length < 12) L.push({o: -1, src: u});
+  else if (action === 'origine') L.splice(0, L.length, ...orig.map(d => ({o: d.o})));
+  else return;
+  const ident = L.length === orig.length && L.every((d, k) => d.o === k && !d.src);
+  trpSetCode(sel.id, dp.c, 'diapos', ident ? '' : L);
+  trpMajPanneau();
+}
+function trpPanneauDiaporama(cid, dp) {
+  const orig = dp.diapos || [], L = trpDiaposListe(cid, dp.c, orig), retirees = orig.filter(d => !L.some(x => x.o === d.o));
+  const src = d => d.src || ((orig[d.o] || {}).src) || '', titre = d => d.o >= 0 ? ((orig[d.o] || {}).titre || '') : 'Photo ajoutée';
+  const etat = L.length === 0 ? 'Aucune photo : la couverture affiche le fond du thème, sans image ni espace vide.' : L.length === 1 ? 'Une seule photo : couverture fixe, sans flèches ni défilement.' : `${L.length} photos : le diaporama défile entre ces ${L.length} photos.`;
+  return trpSection('diapos', `Photos de couverture — ${orig.length} emplacement${orig.length > 1 ? 's' : ''} dans ce thème`, `
+    <p class="trp-aide">Chaque photo se gère séparément. ${etat}</p>
+    <ol class="trp-diapos" style="list-style:none;margin:8px 0;padding:0;display:grid;gap:8px">${L.map((d, k) => `<li class="trp-diapo" data-diapo="${k}" style="display:grid;grid-template-columns:64px 1fr;gap:10px;align-items:center;padding:8px;border:1px solid rgba(127,127,127,.25);border-radius:12px">
+      <div style="width:64px;height:48px;border-radius:8px;overflow:hidden;background:#eee">${src(d) ? `<img src="${trpE(src(d))}" alt="" style="width:100%;height:100%;object-fit:cover">` : ''}</div>
+      <div style="min-width:0"><strong style="font-size:12.5px">Photo ${k + 1}</strong>${titre(d) ? `<small style="display:block;color:#888;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${trpE(titre(d))}</small>` : ''}
+        <div class="trp-ligne" style="margin-top:6px;flex-wrap:wrap;gap:4px">
+          <button type="button" class="trp-btn principal" data-act="remplacer" onclick="trpMediatheque(u=>trpDiapo('remplacer',${k},u))">Remplacer</button>
+          <button type="button" class="trp-btn" data-act="monter" ${k ? '' : 'disabled'} onclick="trpDiapo('monter',${k})" title="Monter">↑</button>
+          <button type="button" class="trp-btn" data-act="descendre" ${k < L.length - 1 ? '' : 'disabled'} onclick="trpDiapo('descendre',${k})" title="Descendre">↓</button>
+          <button type="button" class="trp-btn" data-act="retirer" onclick="trpDiapo('retirer',${k})">Supprimer</button></div></div></li>`).join('')}</ol>
+    ${retirees.length ? `<p class="trp-aide" style="margin-top:6px">Photos retirées du thème :</p><div class="trp-ligne" style="flex-wrap:wrap;gap:6px">${retirees.map(d => `<button type="button" class="trp-btn" data-act="remettre" onclick="trpDiapo('remettre',${d.o})">↺ Remettre la photo ${d.o + 1}</button>`).join('')}</div>` : ''}
+    <div class="trp-ligne" style="margin-top:8px;flex-wrap:wrap;gap:6px">${L.length < 12 ? `<button type="button" class="trp-btn" data-act="ajouter" onclick="trpMediatheque(u=>trpDiapo('ajouter',0,u))">+ Ajouter une photo</button>` : ''}
+      <button type="button" class="trp-btn" ${Array.isArray(trpCode(cid, dp.c).diapos) ? '' : 'disabled'} onclick="trpDiapo('origine',0)">Revenir aux photos du thème</button></div>`);
 }
 function trpCodeLien(cid, ch, el) { const v = el.value.trim(); if (v && !TRB.valeurs.urlLien(v)) { el.classList.add('trp-invalide'); toast('Lien invalide.'); return; } el.classList.remove('trp-invalide'); trpSetCode(cid, ch, 'href', v); }
 
@@ -536,7 +574,7 @@ function trpVerifier() {
   });
   if (S.logo && S.logo.src && !TRB.valeurs.urlImg(S.logo.src)) err.push('Logo : image invalide');
   (Array.isArray(S.reseaux) ? S.reseaux : []).forEach(r => { if (!TRB.urlReseau(r.reseau, r.url)) err.push(`Réseau ${((TRB.reseaux || {})[r.reseau] || [r.reseau])[0]} : adresse invalide`); });
-  Object.values(S.code || {}).forEach(c => Object.values(c).forEach(x => { if (x.image && !TRB.valeurs.urlImg(x.image)) err.push('Image invalide'); if (x.href && !TRB.valeurs.urlLien(x.href)) err.push('Lien invalide : ' + x.href); if (x.src && !TRB.valeurs.urlImg(x.src)) err.push('Image invalide'); }));
+  Object.values(S.code || {}).forEach(c => Object.values(c).forEach(x => { if (x.image && !TRB.valeurs.urlImg(x.image)) err.push('Image invalide'); if (x.href && !TRB.valeurs.urlLien(x.href)) err.push('Lien invalide : ' + x.href); if (x.src && !TRB.valeurs.urlImg(x.src)) err.push('Image invalide'); (Array.isArray(x.diapos) ? x.diapos : []).forEach(d => { if (d.src && !TRB.valeurs.urlImg(d.src)) err.push('Photo de couverture invalide'); }); }));
   return err;
 }
 function trpResume() {

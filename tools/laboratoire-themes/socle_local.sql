@@ -74,3 +74,14 @@ begin
           p_ancien, p_nouveau, p_resultat, p_details);
 end $$;
 revoke all on function public.tr_journaliser(text, text, jsonb, jsonb, text, jsonb) from public, anon, authenticated;
+
+-- Copies (production) utilisées par les réservations : membre du restaurant et restaurant ouvert au public.
+create or replace function public.is_restaurant_staff(r_id uuid) returns boolean language sql security definer set search_path = public as $fn$
+  select exists (select 1 from public.restaurants r where r.id = r_id and r.owner_id = auth.uid())
+      or exists (select 1 from public.staff s where s.restaurant_id = r_id and s.user_id = auth.uid() and s.status = 'Actif');
+$fn$;
+create or replace function public.is_restaurant_live(r_id uuid) returns boolean language sql security definer set search_path = public as $fn$
+  select r.is_published and ((r.subscription_status = 'trialing' and (r.trial_ends_at is null or r.trial_ends_at > now()))
+    or (r.subscription_status in ('active','cancelled','pending_payment') and (r.current_period_end is null or r.current_period_end > now())))
+  from public.restaurants r where r.id = r_id;
+$fn$;
