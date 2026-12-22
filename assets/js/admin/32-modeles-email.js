@@ -48,8 +48,9 @@
   const sujetCampagne = () => (typeof trAdminCampaignState !== 'undefined' && trAdminCampaignState.subject) || '';
 
   /* ---------- Intégration à Mail collectif (enveloppes, sans modifier le code existant) ---------- */
+  let rendreClassique = null;
   if (typeof trAdminCampaignBuildEmailHtml === 'function') {
-    const avant = trAdminCampaignBuildEmailHtml;
+    const avant = rendreClassique = trAdminCampaignBuildEmailHtml;
     window.trAdminCampaignBuildEmailHtml = trAdminCampaignBuildEmailHtml = function (body, tpl) {
       const m = modele(T.choisi);
       return m ? rendre(m.html, body, sujetCampagne() || EXEMPLE_SUJET) : avant(body, tpl);
@@ -61,8 +62,11 @@
       avant.apply(this, arguments);
       const el = document.getElementById('trAdminContent');
       if (el && !document.getElementById('trmBibliotheque')) {
-        el.insertAdjacentHTML('afterbegin', '<section class="tr-admin-panel trm-panel" id="trmBibliotheque"></section>');
-        styles(); dessiner();
+        styles();
+        el.insertAdjacentHTML('afterbegin', `<nav class="trm-sousnav" id="trmSousNav" aria-label="Mail collectif"></nav>`);
+        el.insertAdjacentHTML('beforeend', '<section class="tr-admin-panel trm-panel" id="trmBibliotheque"></section>');
+        ameliorerApercu();
+        vue(T.vue); dessiner();
         if (!T.charge) charger(); else majApercu();
       }
       const note = document.querySelector('#trAdminContent textarea#trAdminCampaignBody + .tr-admin-muted');
@@ -80,6 +84,58 @@
     };
     window[nom] = enveloppe;
     if (nom === 'trAdminCampaignCreateDraft') trAdminCampaignCreateDraft = enveloppe; else trAdminCampaignSendTest = enveloppe;
+  }
+  /* ---------- Sous-rubriques : Administration → Mail collectif → Campagne | Bibliothèque ---------- */
+  T.vue = (() => { try { return sessionStorage.getItem('trmVue') === 'bibliotheque' ? 'bibliotheque' : 'campagne'; } catch (e) { return 'campagne'; } })();
+  function vue(v) {
+    T.vue = v === 'bibliotheque' ? 'bibliotheque' : 'campagne';
+    try { sessionStorage.setItem('trmVue', T.vue); } catch (e) {}
+    const el = document.getElementById('trAdminContent'); if (!el) return;
+    el.classList.toggle('trm-vue-biblio', T.vue === 'bibliotheque');
+    el.classList.toggle('trm-vue-campagne', T.vue === 'campagne');
+    const nav = document.getElementById('trmSousNav');
+    if (nav) nav.innerHTML = `<button type="button" class="${T.vue === 'campagne' ? 'on' : ''}" onclick="trmVue('campagne')" aria-current="${T.vue === 'campagne' ? 'page' : 'false'}"><span>✉</span> Préparer une campagne</button>
+      <button type="button" class="${T.vue === 'bibliotheque' ? 'on' : ''}" onclick="trmVue('bibliotheque')" aria-current="${T.vue === 'bibliotheque' ? 'page' : 'false'}"><span>▦</span> Bibliothèque <em>${T.liste.length + 1}</em></button>`;
+    if (T.vue === 'bibliotheque') requestAnimationFrame(echelle);
+  }
+  window.trmVue = v => { vue(v); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+
+  /* Aperçu existant conservé (même cadre, même mise à jour) : présentation améliorée autour de lui. */
+  function ameliorerApercu() {
+    const cadre = document.getElementById('trAdminCampaignPreviewFrame'); if (!cadre || cadre.dataset.trm) return;
+    cadre.dataset.trm = '1';
+    const panneau = cadre.closest('.tr-admin-panel'); if (!panneau) return;
+    panneau.classList.add('trm-apercu-pro');
+    const tete = panneau.querySelector('.tr-admin-panel-head');
+    if (tete) tete.insertAdjacentHTML('beforeend', `<div class="trm-ap-outils"><button type="button" class="trm-ap-modele" onclick="trmVue('bibliotheque')" title="Choisir un autre modèle dans la Bibliothèque"><span class="trm-ap-pastille"></span><span id="trmApModele">TerangaResto classique</span><b>Changer</b></button>${bascule('trmApercuCampagne')}</div>`);
+    const sujet = document.getElementById('trAdminCampaignPreviewSubject'), bloc = sujet && sujet.parentElement;
+    if (bloc) {
+      bloc.classList.add('trm-ap-enveloppe');
+      bloc.insertAdjacentHTML('afterbegin', `<div class="trm-ap-exp"><span class="trm-ap-avatar">TR</span><div><b>TerangaResto</b> <span>&lt;terangaresto221@gmail.com&gt;</span><small>À : <span id="trmApDest">0 destinataire sélectionné</span> · envoi par Gmail</small></div></div>`);
+      sujet.classList.add('trm-ap-objet');
+    }
+    const boite = cadre.parentElement; boite.classList.add('trm-ap-boite');
+    cadre.insertAdjacentHTML('beforebegin', '<div class="trm-ap-chrome" aria-hidden="true"><i></i><i></i><i></i><span>Boîte de réception</span></div>');
+    const ecran = document.createElement('div'); ecran.className = 'trm-ap-ecran ' + T.apercuMode; cadre.parentNode.insertBefore(ecran, cadre); ecran.appendChild(cadre);
+    majEnveloppe();
+  }
+  window.trmApercuCampagne = mode => {
+    T.apercuMode = mode;
+    const e = document.querySelector('.trm-ap-ecran'); if (e) e.className = 'trm-ap-ecran ' + mode;
+    document.querySelectorAll('.trm-apercu-pro .trm-bascule button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  };
+  function majEnveloppe() {
+    const m = modele(T.choisi), n = document.getElementById('trmApModele'); if (n) n.textContent = m ? m.nom : 'TerangaResto classique';
+    const c = Number((document.getElementById('trAdminCampaignSelectedCount') || {}).textContent || 0), d = document.getElementById('trmApDest');
+    if (d) d.textContent = c ? `${c.toLocaleString('fr-FR')} destinataire${c > 1 ? 's' : ''} sélectionné${c > 1 ? 's' : ''}` : 'aucun destinataire sélectionné';
+  }
+  if (typeof trAdminCampaignUpdatePreview === 'function') {
+    const avantMaj = trAdminCampaignUpdatePreview;
+    window.trAdminCampaignUpdatePreview = trAdminCampaignUpdatePreview = function () { const r = avantMaj.apply(this, arguments); majEnveloppe(); return r; };
+  }
+  if (typeof trAdminCampaignRefreshSelectionUI === 'function') {
+    const avantSel = trAdminCampaignRefreshSelectionUI;
+    window.trAdminCampaignRefreshSelectionUI = trAdminCampaignRefreshSelectionUI = function () { const r = avantSel.apply(this, arguments); majEnveloppe(); return r; };
   }
   function majApercu() { if (typeof trAdminCampaignUpdatePreview === 'function' && document.getElementById('trAdminCampaignPreviewFrame')) trAdminCampaignUpdatePreview(); }
 
@@ -108,17 +164,27 @@
           <button type="button" class="trm-b trm-b-danger" onclick="trmSupprimer('${A(m.id)}')" title="Supprimer">Supprimer</button>
         </div></div></article>`;
   }
+  function carteClassique() {
+    const sel = !T.choisi, doc = rendreClassique ? rendreClassique(EXEMPLE_TEXTE, typeof TR_ADMIN_EMAIL_TEMPLATE_ACTIVE !== 'undefined' ? TR_ADMIN_EMAIL_TEMPLATE_ACTIVE : undefined) : '';
+    return `<article class="trm-carte${sel ? ' trm-sel' : ''}" data-modele="classique">
+      <button type="button" class="trm-vig-btn" onclick="trmChoisir(null)" aria-label="Utiliser le modèle TerangaResto classique"><div class="trm-vig"><iframe title="Aperçu TerangaResto classique" sandbox="" loading="lazy" tabindex="-1" scrolling="no" srcdoc="${A(doc)}"></iframe></div>${sel ? '<span class="trm-badge">✓ Sélectionné</span>' : ''}</button>
+      <div class="trm-info"><div class="trm-titre"><strong>TerangaResto classique</strong><span class="trm-type">Par défaut</span></div>
+        <p>Le modèle historique de Mail collectif, réglable dans Sécurité et paramètres. Utilisé quand aucun autre modèle n’est choisi.</p>
+        <div class="trm-actions"><button type="button" class="trm-b trm-b-main" onclick="trmChoisir(null)">${sel ? 'Sélectionné' : 'Utiliser'}</button></div></div></article>`;
+  }
   function dessiner() {
+    if (document.getElementById('trmSousNav')) vue(T.vue);
+    majEnveloppe();
     const el = document.getElementById('trmBibliotheque'); if (!el) return;
     const l = filtres(T.liste), m = modele(T.choisi);
-    const n = { tous: T.liste.length, favoris: T.liste.filter(x => x.favori).length, perso: T.liste.filter(x => x.categorie === 'personnalise').length, predefinis: T.liste.filter(x => x.categorie === 'predefini').length };
-    el.innerHTML = `<div class="trm-tete"><div><h2>Bibliothèque de modèles</h2><p class="tr-admin-muted">Choisissez l’apparence de votre e-mail. Le modèle ne change que le design : le texte reste celui que vous rédigez ci-dessous.</p></div>
+    const n = { tous: T.liste.length + 1, favoris: T.liste.filter(x => x.favori).length, perso: T.liste.filter(x => x.categorie === 'personnalise').length, predefinis: T.liste.filter(x => x.categorie === 'predefini').length + 1 };
+    el.innerHTML = `<div class="trm-tete"><div><h2>Bibliothèque</h2><p class="tr-admin-muted">Parcourez les modèles, choisissez celui de votre prochaine campagne ou créez le vôtre. Le modèle ne change que la présentation : l’objet et le message restent ceux que vous rédigez dans « Préparer une campagne ».</p></div>
       <button type="button" class="tr-admin-btn tr-admin-btn-gold trm-code" onclick="trmEditer(null)">&lt;/&gt; Créer un modèle avec du code</button></div>
       <div class="trm-barre"><div class="trm-filtres">${FILTRES.map(([k, l]) => `<button type="button" class="trm-f${T.filtre === k ? ' on' : ''}" onclick="trmFiltre('${k}')">${l} <span>${n[k]}</span></button>`).join('')}</div>
-        <div class="trm-utilise">Modèle utilisé : <strong>${m ? E(m.nom) : 'TerangaResto classique'}</strong>${m ? ` <button type="button" class="trm-lien" onclick="trmChoisir(null)">revenir au classique</button>` : ''}</div></div>
+        <div class="trm-utilise">Modèle de la campagne : <strong>${m ? E(m.nom) : 'TerangaResto classique'}</strong> <button type="button" class="tr-admin-btn tr-admin-btn-light trm-retour" onclick="trmVue('campagne')">Revenir à ma campagne →</button></div></div>
       ${T.erreur ? `<div class="tr-admin-callout" style="border-color:#f3b4b4"><strong>Bibliothèque indisponible</strong>${E(T.erreur)} <button type="button" class="trm-lien" onclick="trmRecharger()">Réessayer</button></div>`
         : !T.charge ? '<p class="tr-admin-muted">Chargement des modèles…</p>'
-        : l.length ? `<div class="trm-grille">${l.map(carte).join('')}</div>`
+        : (l.length || T.filtre === 'tous' || T.filtre === 'predefinis') ? `<div class="trm-grille">${T.filtre === 'tous' || T.filtre === 'predefinis' ? carteClassique() : ''}${l.map(carte).join('')}</div>`
         : `<div class="trm-vide">${T.filtre === 'favoris' ? 'Aucun favori pour l’instant : touchez l’étoile ☆ d’un modèle pour l’ajouter.' : T.filtre === 'perso' ? 'Aucun modèle personnalisé. Créez le vôtre avec « Créer un modèle avec du code » ou dupliquez un modèle existant.' : 'Aucun modèle.'}</div>`}
       ${T.masques ? `<p class="tr-admin-muted" style="margin-top:10px">${T.masques} modèle(s) professionnel(s) supprimé(s). <button type="button" class="trm-lien" onclick="trmAction(null,'restaurer_predefinis')">Les restaurer</button></p>` : ''}`;
     echelle();
@@ -293,6 +359,32 @@
 #trmCode{flex:1;min-height:260px;width:100%;resize:none;border:1px solid #1f2937;border-radius:10px;background:#0f172a;color:#e2e8f0;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:12px 14px;tab-size:2;white-space:pre;overflow:auto}
 .trm-etat{margin:0;font-size:12px}.trm-etat.ok{color:#067647}.trm-etat.alerte{color:#b54708}
 .trm-ed-d{display:flex;flex-direction:column;min-height:0}.trm-ed-barre{display:flex;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid #eaecf0;flex-wrap:wrap}
+.trm-sousnav{display:flex;gap:6px;padding:5px;margin:0 0 16px;background:#eef1f5;border-radius:14px;width:max-content;max-width:100%;overflow-x:auto}
+.trm-sousnav button{display:inline-flex;align-items:center;gap:8px;border:0;background:transparent;border-radius:10px;padding:10px 18px;font-size:13px;font-weight:750;color:#475467;cursor:pointer;white-space:nowrap}
+.trm-sousnav button span{font-size:14px;opacity:.8}.trm-sousnav button em{font-style:normal;font-size:11px;background:#d0d5dd;color:#1d2939;border-radius:999px;padding:1px 7px}
+.trm-sousnav button.on{background:#fff;color:#1b2432;box-shadow:0 1px 4px rgba(16,24,40,.12)}.trm-sousnav button.on em{background:#d5a33c;color:#1b2432}
+#trAdminContent.trm-vue-biblio>*:not(#trmSousNav):not(#trmBibliotheque){display:none!important}
+#trAdminContent.trm-vue-campagne>#trmBibliotheque{display:none!important}
+.trm-retour{margin-left:8px;min-height:32px!important;padding:6px 11px!important}
+.trm-apercu-pro{background:linear-gradient(180deg,#f8f9fb,#eef1f6)!important;border:1px solid #e4e7ec!important;border-radius:16px!important}
+.trm-apercu-pro .tr-admin-panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.trm-ap-outils{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.trm-ap-modele{display:inline-flex;align-items:center;gap:8px;border:1px solid #e4e7ec;background:#fff;border-radius:10px;padding:7px 10px;font-size:12px;font-weight:650;color:#1d2939;cursor:pointer}
+.trm-ap-modele b{color:#b7791f;font-weight:750}.trm-ap-modele:hover{border-color:#d5a33c}
+.trm-ap-pastille{width:9px;height:9px;border-radius:50%;background:linear-gradient(135deg,#f59e0b,#ea580c)}
+.trm-ap-enveloppe{background:#fff;padding:16px 18px 14px!important}
+.trm-ap-exp{display:flex;gap:10px;align-items:center;margin-bottom:10px}.trm-ap-exp>div{min-width:0;font-size:12.5px;color:#1d2939}
+.trm-ap-exp>div>span{color:#667085}.trm-ap-exp small{display:block;color:#667085;font-size:11.5px;margin-top:2px}
+.trm-ap-avatar{width:36px;height:36px;border-radius:50%;background:linear-gradient(135deg,#1c1611,#3b2f24);color:#f5c46b;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;flex-shrink:0}
+.trm-ap-objet{display:block;font-size:17px;line-height:1.35;color:#101828;letter-spacing:-.01em}
+.trm-ap-enveloppe>p{display:none}
+.trm-ap-boite{background:#fff!important;border:1px solid #e4e7ec!important;border-radius:14px!important;padding:0!important;overflow:hidden;box-shadow:0 18px 40px rgba(16,24,40,.08)}
+.trm-ap-chrome{display:flex;align-items:center;gap:6px;padding:8px 14px;background:#f2f4f7;border-top:1px solid #e4e7ec;border-bottom:1px solid #e4e7ec}
+.trm-ap-chrome i{width:9px;height:9px;border-radius:50%;background:#d0d5dd}.trm-ap-chrome i:first-child{background:#f97066}.trm-ap-chrome i:nth-child(2){background:#fdb022}.trm-ap-chrome i:nth-child(3){background:#32d583}
+.trm-ap-chrome span{margin-left:8px;font-size:11px;color:#667085}
+.trm-ap-ecran{background:#e9ecf1;display:flex;justify-content:center;padding:18px;transition:padding .2s}
+.trm-ap-ecran iframe{height:640px!important;max-width:700px;border-radius:8px!important;box-shadow:0 2px 12px rgba(0,0,0,.08);background:#fff!important;transition:width .25s,max-width .25s}
+.trm-ap-ecran.mobile iframe{width:390px!important;max-width:390px;height:700px!important;border-radius:28px!important;border:10px solid #1d2939!important}
 @media(max-width:900px){.trm-ed{grid-template-columns:1fr;overflow:auto}.trm-ed-g{border-right:0;border-bottom:1px solid #eaecf0}.trm-champs{grid-template-columns:1fr}#trmCode{min-height:300px}.trm-ed-d{min-height:560px}.trm-ins{margin-left:0}}`;
     document.head.appendChild(s);
   }
