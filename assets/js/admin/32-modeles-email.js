@@ -40,7 +40,7 @@
     return data;
   }
   async function charger() {
-    try { const d = await rpc('tr_admin_modeles_liste'); T.liste = d.modeles || []; T.choisi = d.choisi || null; T.masques = d.masques || 0; T.erreur = ''; }
+    try { const d = await rpc('tr_admin_bibliotheque_liste'); T.liste = d.modeles || []; T.choisi = d.choisi || null; T.masques = d.masques || 0; T.erreur = ''; }
     catch (e) { T.erreur = e.message; }
     T.charge = true; dessiner(); majApercu();
   }

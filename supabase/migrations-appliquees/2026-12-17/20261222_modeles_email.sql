@@ -85,7 +85,7 @@ drop trigger if exists tr_admin_campagne_modele on public.tr_admin_campaigns;
 create trigger tr_admin_campagne_modele before insert on public.tr_admin_campaigns for each row execute function public.tr_admin_campagne_appliquer_modele();
 
 -- API de la bibliothèque (administrateurs de la plateforme uniquement).
-create or replace function public.tr_admin_modeles_liste() returns jsonb language plpgsql stable security definer set search_path = public as $$
+create or replace function public.tr_admin_bibliotheque_liste() returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
   if not public.tr_est_admin_plateforme() then raise exception 'Réservé à l''administration.' using errcode = '42501'; end if;
   return jsonb_build_object(
@@ -145,8 +145,8 @@ begin
 end $$;
 
 revoke all on function public.tr_email_nettoyer(text), public.tr_email_rendre(text, text, text), public.tr_admin_campagne_appliquer_modele() from public, anon, authenticated;
-revoke all on function public.tr_admin_modeles_liste(), public.tr_admin_modele_enregistrer(uuid, text, text, text), public.tr_admin_modele_action(uuid, text) from public, anon;
-grant execute on function public.tr_admin_modeles_liste(), public.tr_admin_modele_enregistrer(uuid, text, text, text), public.tr_admin_modele_action(uuid, text) to authenticated;
+revoke all on function public.tr_admin_bibliotheque_liste(), public.tr_admin_modele_enregistrer(uuid, text, text, text), public.tr_admin_modele_action(uuid, text) from public, anon;
+grant execute on function public.tr_admin_bibliotheque_liste(), public.tr_admin_modele_enregistrer(uuid, text, text, text), public.tr_admin_modele_action(uuid, text) to authenticated;
 
 -- Modèles prédéfinis (10 créations distinctes). Réexécutable : met à jour la version livrée sans écraser une modification.
 insert into public.tr_admin_modeles_email (cle, nom, description, style, categorie, html, html_origine, ordre)
