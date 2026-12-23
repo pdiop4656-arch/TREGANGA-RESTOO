@@ -529,7 +529,7 @@
   const donneesPubliques = vc => {
     const r = R(), soc = r.social || {}, v = vc || {};
     const wa = soc.whatsapp && soc.whatsapp.enabled && soc.whatsapp.value ? String(soc.whatsapp.value).replace(/\D/g, '').slice(0, 15) : '';
-    const resa = SRC ? {actif: true, creneaux: ['12:30', '13:00', '19:30', '20:00', '20:30'], personnes_max: 12} : (window.__trResaConfig || null);
+    const resa = SRC ? {actif: true, creneaux: ['12:30', '13:00', '19:30', '20:00', '20:30'], personnes_max: 12, jours_max: 60, delai_minutes: 0} : (window.__trResaConfig && !window.__trResaConfig.indisponible ? window.__trResaConfig : null);
     return {restaurant: {nom: nomResto(), type: r.type || '', ville: r.city || '', telephone: r.phone || '', adresse: r.address || '', whatsapp: wa,
         horaires: Array.isArray(r.hours) && r.hours.length === 7 ? r.hours.map(h => ({open: !!(h && h.open), from: String((h && h.from) || ''), to: String((h && h.to) || '')})) : null,
         galerie: (Array.isArray(r.galleryPhotos) ? r.galleryPhotos : []).map(x => urlImg(typeof x === 'string' ? x : (x && x.url) || '')).filter(u => u && !/^data:/.test(u)).slice(0, 12)},
@@ -537,7 +537,7 @@
         photo: urlImg(p.photo || '') || '', vignette: (!SRC && typeof trVignetteUrl === 'function' && trVignetteUrl(urlImg(p.photo || '') || '')) || '', variantes: !!(Array.isArray(p.variants) && p.variants.length)})),
       categories: categories().map(c => ({cle: c.cle, libelle: c.libelle, accueil: c.accueil !== false})),
       vivant: v.vivant && typeof v.vivant === 'object' ? v.vivant : {}, theme: String(v.nomTheme || ''), page: String(v.page || ''), pages: Array.isArray(v.pages) ? v.pages : null,
-      edition: !!v.edition, resa: resa ? {actif: !!resa.actif, creneaux: Array.isArray(resa.creneaux) ? resa.creneaux : [], personnes_max: Number(resa.personnes_max) || 12} : null,
+      edition: !!v.edition, resa: resa ? {actif: !!resa.actif, creneaux: Array.isArray(resa.creneaux) ? resa.creneaux : [], personnes_max: Number(resa.personnes_max) || 12, jours_max: Number(resa.jours_max) || 60, delai_minutes: Number(resa.delai_minutes) || 0, horaires: Array.isArray(resa.horaires) ? resa.horaires : null} : null,
       panier: !SRC && typeof cartCount === 'function' ? cartCount() : 0};
   };
   /* Hauteur d'un bloc de code isolé : bas réel du contenu (et non documentElement.scrollHeight, qui ne descend
@@ -560,8 +560,17 @@ h();setTimeout(h,300);setTimeout(h,1500);setTimeout(h,4000)})();`;
   /* Réservations : les formulaires de réservation des blocs isolés (id/classe « reserv », « booking »… ou formulaire avec
      date mentionnant la réservation) sont relayés à la page, qui enregistre réellement la demande (tr_reserver) puis répond.
      Le cadre n'affiche une confirmation qu'avec la référence renvoyée par le serveur ; sinon le message d'erreur. */
-  const TR_CODE_RESA = `(function(){var ID=__ID__,n=0,att={};
+  const TR_CODE_RESA = String.raw`(function(){'use strict';
+/* Module de réservation COMMUN à tous les thèmes (blocs isolés). Une seule logique, la présentation reste celle du thème.
+   Source unique : TR_DONNEES.resa = réglages publics du restaurant (tr_reservation_config), mis à jour par la page.
+   - réglages inconnus : formulaires masqués (jamais une fonction inutilisable), affichés dès que les réglages arrivent ;
+   - réservations fermées : formulaire remplacé par « Réserver par téléphone / WhatsApp » (ou retiré), boutons masqués ;
+   - réservations ouvertes : créneaux, nombre de personnes, dates et jours d'ouverture du restaurant ; contrôle avant
+     envoi ; enregistrement réel (tr_reserver par la page) ; confirmation uniquement avec la référence du serveur. */
+var ID=__ID__,n=0,att={},D=window.TR_DONNEES||{},C=D.resa||null,attenteT=0;
+function $$(s,r){return [].slice.call((r||document).querySelectorAll(s))}
 function estResa(f){var s=((f.id||'')+' '+(typeof f.className==='string'?f.className:'')+' '+(f.getAttribute('action')||'')).toLowerCase();if(/reserv|booking|resa/.test(s))return true;return !!f.querySelector('input[type=date]')&&/r[ée]serv/i.test(f.textContent||'')}
+function formes(){return [].slice.call(document.forms).filter(estResa)}
 function cles(e){return((e.name||'')+' '+(e.id||'')+' '+(e.getAttribute('autocomplete')||'')+' '+(e.getAttribute('placeholder')||'')+' '+(e.labels&&e.labels[0]?e.labels[0].firstChild&&e.labels[0].firstChild.nodeType===3?e.labels[0].firstChild.textContent:e.labels[0].textContent:'')).toLowerCase()}
 function champs(f){var l=[].slice.call(f.querySelectorAll('input,select,textarea')).filter(function(e){return !/^(hidden|submit|button|reset|checkbox|radio)$/.test(e.type)}),pris=[],r={};
 function prendre(k,t){for(var i=0;i<l.length;i++){var e=l[i];if(pris.indexOf(e)<0&&t(e,cles(e))){pris.push(e);r[k]=e;return}}}
@@ -575,30 +584,69 @@ prendre('message',function(e,k){return e.tagName==='TEXTAREA'||/message|demande|
 prendre('nom',function(e,k){return e.tagName==='INPUT'&&/name|nom/.test(k)});return r}
 function etat(f,t,ok){var p=f.querySelector('.tr-resa-etat');if(!p){p=document.createElement('p');p.className='tr-resa-etat';p.setAttribute('role','status');p.setAttribute('aria-live','polite');var b=f.querySelector('button[type=submit],input[type=submit],button:not([type])');if(b&&b.parentNode)b.parentNode.insertBefore(p,b.nextSibling);else f.appendChild(p)}
 p.style.cssText='display:block;margin:14px 0 0;padding:12px 14px;border-radius:10px;font-size:13px;line-height:1.5;text-align:left;'+(ok===true?'background:#ecfdf3;color:#14532d;border:1px solid #9ed8b4':ok===false?'background:#fef2f2;color:#7f1d1d;border:1px solid #f5b5b5':'background:rgba(127,127,127,.1);color:inherit;border:1px solid rgba(127,127,127,.3)');p.textContent=t}
-function preparer(f){if(f.__trResa)return;f.__trResa=1;[].slice.call(f.querySelectorAll('.form-note,small,.form-feedback,.form-message,[id$=otice]')).forEach(function(x){if(/d[ée]mo|prototype|connecte/i.test(x.textContent||''))x.textContent='Votre demande est transmise directement au restaurant, qui vous confirmera la disponibilité.'});
-var d=champs(f).date;if(d&&d.type==='date'&&!d.min){var t=new Date();d.min=new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,10)}}
-function tous(){[].slice.call(document.forms).forEach(function(f){if(estResa(f))preparer(f)})}
-function soumettre(f){preparer(f);if(f.__trEnvoi)return;
+function aujourdhui(){var t=new Date();return new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,10)}
+function plus(j){var t=new Date(Date.now()+j*864e5);return new Date(t.getTime()-t.getTimezoneOffset()*60000).toISOString().slice(0,10)}
+var st=document.createElement('style');st.textContent='.tr-resa-attente{visibility:hidden!important}.tr-resa-cache{display:none!important}.tr-resa-ferme{display:block;padding:22px;border:1px dashed currentColor;border-radius:14px;opacity:.92;font-size:15px;line-height:1.55}.tr-resa-ferme b{display:block;font-size:17px;margin-bottom:6px}.tr-resa-ferme a{text-decoration:underline;font-weight:700}';document.head.appendChild(st);
+/* ---------- préparation des formulaires selon les réglages du restaurant ---------- */
+function remplir(f){var c=champs(f),cr=(C.creneaux||[]).slice(),pm=Math.max(1,Math.min(50,Number(C.personnes_max)||12));
+  if(c.heure&&c.heure.tagName==='SELECT'&&cr.length){var v=c.heure.value;c.heure.innerHTML='';var o=document.createElement('option');o.value='';o.textContent='Choisir une heure';c.heure.appendChild(o);
+    cr.forEach(function(h){var x=document.createElement('option');x.value=h;x.textContent=h.replace(':','h');c.heure.appendChild(x)});c.heure.value=cr.indexOf(v)>=0?v:''}
+  else if(c.heure&&c.heure.tagName==='INPUT'&&cr.length){var dl=document.getElementById('trResaCreneaux');if(!dl){dl=document.createElement('datalist');dl.id='trResaCreneaux';document.body.appendChild(dl)}dl.innerHTML=cr.map(function(h){return '<option value="'+h+'">'}).join('');c.heure.setAttribute('list','trResaCreneaux')}
+  if(c.personnes&&c.personnes.tagName==='SELECT'){var w=c.personnes.value.match(/[0-9]+/);w=w?w[0]:'';c.personnes.innerHTML='';var o0=document.createElement('option');o0.value='';o0.textContent='Sélectionner';c.personnes.appendChild(o0);
+    for(var i=1;i<=pm;i++){var y=document.createElement('option');y.value=String(i);y.textContent=i+(i>1?' personnes':' personne');c.personnes.appendChild(y)}c.personnes.value=w&&Number(w)<=pm?w:''}
+  else if(c.personnes&&c.personnes.tagName==='INPUT'){c.personnes.min='1';c.personnes.max=String(pm)}
+  if(c.date&&c.date.type==='date'){c.date.min=aujourdhui();c.date.max=plus(Number(C.jours_max)||60)}
+  [].slice.call(f.querySelectorAll('.form-note,small,.form-feedback,.form-message,[id$=otice]')).forEach(function(x){if(/d[ée]mo|prototype|connect/i.test(x.textContent||''))x.textContent='Votre demande est transmise directement au restaurant, qui vous confirmera la disponibilité.'})}
+function carteFermee(f){var R=(window.TR_DONNEES||{}).restaurant||{},tel=String(R.telephone||'').trim(),wa=String(R.whatsapp||'').replace(/\D/g,'');
+  var k=f.__trFerme;if(!k){k=document.createElement('div');k.className='tr-resa-ferme';f.parentNode.insertBefore(k,f);f.__trFerme=k}
+  if(!tel&&!wa){k.classList.add('tr-resa-cache');return}
+  k.classList.remove('tr-resa-cache');k.innerHTML='<b>Réservation par téléphone</b>Pour réserver une table, contactez directement le restaurant'+(tel?' au <a href="tel:'+tel.replace(/[^+0-9]/g,'')+'">'+tel.replace(/[<>&]/g,'')+'</a>':'')+(wa?(tel?' ou':'')+' par <a href="https://wa.me/'+wa+'">WhatsApp</a>':'')+'.'}
+function liensResa(ouvert){$$('a,button').forEach(function(a){if(a.closest('form')||a.closest('.tr-resa-ferme'))return;var t=(a.textContent||'').trim(),h=a.getAttribute('href')||'';
+  if(/^#\//.test(h))return; // liens de page « #/reservation » : gérés par la navigation du site (masqués s'ils sont fermés)
+  if(!(/r[ée]serv/i.test(t)&&t.length<60)||/command/i.test(t))return;a.classList.toggle('tr-resa-cache',!ouvert)})}
+function appliquer(){var l=formes();clearTimeout(attenteT);
+  if(!C){l.forEach(function(f){f.classList.add('tr-resa-attente')});liensResa(true);
+    // Sans réponse (réseau) : le formulaire réapparaît, le serveur reste seul juge (message clair s'il refuse).
+    attenteT=setTimeout(function(){if(!C)l.forEach(function(f){f.classList.remove('tr-resa-attente')})},5000);return}
+  var ouvert=!!C.actif||!!D.edition;
+  l.forEach(function(f){f.classList.remove('tr-resa-attente');
+    if(ouvert){f.classList.remove('tr-resa-cache');if(f.__trFerme)f.__trFerme.classList.add('tr-resa-cache');remplir(f)}
+    else{f.classList.add('tr-resa-cache');carteFermee(f)}});
+  liensResa(ouvert)}
+/* ---------- contrôle et envoi ---------- */
+function controler(don){if(!C)return '';var R=(window.TR_DONNEES||{}).restaurant||{};
+  if(!don.date)return 'Choisissez une date.';if(don.date<aujourdhui())return 'Choisissez une date à partir d’aujourd’hui.';
+  if(C.jours_max&&don.date>plus(Number(C.jours_max)))return 'Les réservations sont ouvertes jusqu’à '+C.jours_max+' jours à l’avance.';
+  var h=C.horaires||R.horaires;if(Array.isArray(h)&&h.length===7){var j=new Date(don.date+'T12:00:00').getDay(),x=h[j===0?6:j-1];if(x&&x.open===false)return 'Le restaurant est fermé ce jour-là : choisissez une autre date.'}
+  if(!don.heure)return 'Choisissez une heure.';if((C.creneaux||[]).length&&C.creneaux.indexOf(don.heure)<0)return 'Choisissez l’un des horaires proposés.';
+  var t=new Date(don.date+'T'+don.heure+':00');if(t.getTime()<Date.now()+(Number(C.delai_minutes)||0)*60000)return 'Cet horaire est trop proche : choisissez un horaire plus tard.';
+  if(don.personnes>(Number(C.personnes_max)||500))return 'Pour plus de '+C.personnes_max+' personnes, appelez directement le restaurant.';return ''}
+function soumettre(f){if(f.__trEnvoi)return;
 if(f.checkValidity&&!f.checkValidity()){if(f.reportValidity)f.reportValidity();return}
 var c=champs(f),v=function(k){var x=c[k];if(!x)return '';if(x.tagName==='SELECT'){var o=x.options[x.selectedIndex];return String(x.value||(o?o.text:'')).trim()}return String(x.value||'').trim()};
 var pt=v('personnes'),m=pt.match(/[0-9]+/),msg=v('message'),occ=v('occasion');if(/plus/i.test(pt))msg='Nombre indiqué : '+pt+(msg?' — '+msg:'');if(!c.personnes)msg='Nombre de personnes non précisé'+(msg?' — '+msg:'');
-var don={nom:v('nom'),telephone:v('telephone'),email:v('email'),date:v('date'),heure:v('heure'),personnes:m?+m[0]:1,occasion:occ,message:msg};
+var hh=v('heure'),mh=/^(\d{1,2})\s*[:hH.]\s*(\d{2})?$/.exec(hh);if(mh)hh=('0'+mh[1]).slice(-2)+':'+(mh[2]||'00');
+var don={nom:v('nom'),telephone:v('telephone'),email:v('email'),date:v('date'),heure:hh,personnes:m?+m[0]:1,occasion:occ,message:msg};
+var err=controler(don);if(err){etat(f,err,false);return}
 if(!f.__trCle){var a=new Uint8Array(16);crypto.getRandomValues(a);f.__trCle=[].map.call(a,function(b){return('0'+b.toString(16)).slice(-2)}).join('')}don.cle=f.__trCle;
 var req=++n;att[req]=f;f.__trEnvoi=1;var b=f.querySelector('button[type=submit],input[type=submit],button:not([type])');if(b){b.disabled=true;b.__t=b.innerHTML;b.textContent='Envoi en cours…'}
 etat(f,'Envoi de votre demande au restaurant…',null);parent.postMessage({trbPont:ID,action:'reservation',req:req,donnees:don},'*');
 f.__trMin=setTimeout(function(){fin(req,{ok:false,message:'Le restaurant ne répond pas pour le moment. Vérifiez votre connexion puis réessayez.'})},20000)}
 function formDe(t){var f=t&&t.closest?t.closest('form'):null;return f&&estResa(f)?f:null}
-document.addEventListener('submit',function(e){var f=e.target;if(!f||f.tagName!=='FORM'||!estResa(f))return;e.preventDefault();e.stopImmediatePropagation();soumettre(f)},true);
-document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('button,input[type=submit],input[type=image]');if(!b||!(b.type==='submit'||b.type==='image'))return;var f=b.form&&estResa(b.form)?b.form:formDe(b);if(!f)return;e.preventDefault();soumettre(f)},true);
-document.addEventListener('keydown',function(e){if(e.key!=='Enter'||e.shiftKey||!e.target||e.target.tagName==='TEXTAREA'||e.target.tagName==='BUTTON')return;var f=formDe(e.target);if(!f)return;e.preventDefault();soumettre(f)},true);
+function inspecte(){return !!window.__trInspActif}
+document.addEventListener('submit',function(e){var f=e.target;if(!f||f.tagName!=='FORM'||!estResa(f))return;e.preventDefault();e.stopImmediatePropagation();if(!inspecte())soumettre(f)},true);
+document.addEventListener('click',function(e){if(inspecte())return;var b=e.target.closest&&e.target.closest('button,input[type=submit],input[type=image]');if(!b||!(b.type==='submit'||b.type==='image'))return;var f=b.form&&estResa(b.form)?b.form:formDe(b);if(!f)return;e.preventDefault();e.stopImmediatePropagation();soumettre(f)},true);
+document.addEventListener('keydown',function(e){if(inspecte()||e.key!=='Enter'||e.shiftKey||!e.target||e.target.tagName==='TEXTAREA'||e.target.tagName==='BUTTON')return;var f=formDe(e.target);if(!f)return;e.preventDefault();soumettre(f)},true);
 function fin(req,r){var f=att[req];if(!f)return;delete att[req];clearTimeout(f.__trMin);f.__trEnvoi=0;var b=f.querySelector('button[disabled],input[disabled][type=submit]');if(b){b.disabled=false;if(b.__t!=null)b.innerHTML=b.__t}
-if(r.ok&&r.numero){etat(f,'✓ Demande envoyée au restaurant — référence '+r.numero+'. Vous serez recontacté(e) pour confirmer votre table.',true);f.__trCle=null;f.reset()}else etat(f,r.message||'La demande n’a pas pu être envoyée. Réessayez.',false)}
-addEventListener('message',function(e){if(e.source===parent&&e.data&&e.data.trbResa===ID)fin(e.data.req,e.data)});
-document.addEventListener('click',function(e){if(e.defaultPrevented)return;var a=e.target.closest&&e.target.closest('a');if(!a||a.closest('form'))return;var t=(a.textContent||'').trim(),h=a.getAttribute('href')||'';
-if(!(/^#\\/?(r[ée]serv|booking)/i.test(h)||(/r[ée]serv/i.test(t)&&t.length<60)))return;if(/^#\\//.test(h)||(h&&h.charAt(0)!=='#'))return;
-var ci=null;try{ci=h.length>1?document.getElementById(decodeURIComponent(h.slice(1))):null}catch(x){}var fo=ci?(ci.tagName==='FORM'?ci:ci.querySelector('form')):null;if(!fo)fo=[].slice.call(document.forms).filter(estResa)[0];
-e.preventDefault();if(fo){parent.postMessage({trbPont:ID,action:'defiler',y:Math.round(fo.getBoundingClientRect().top+scrollY)},'*');var x=champs(fo).nom||fo.querySelector('input');if(x)setTimeout(function(){try{x.focus({preventScroll:true})}catch(_){}},600)}else parent.postMessage({trbPont:ID,action:'reserver'},'*')});
-tous();addEventListener('load',tous);setTimeout(tous,1200)})();`;
+if(r.ok&&r.numero){etat(f,'✓ Demande '+(r.deja?'déjà enregistrée':'envoyée au restaurant')+' — référence '+r.numero+'. Vous serez recontacté(e) pour confirmer votre table.',true);f.__trCle=null;f.reset();remplir(f)}else etat(f,r.message||'La demande n’a pas pu être envoyée. Réessayez.',false)}
+addEventListener('message',function(e){if(e.source!==parent||!e.data)return;if(e.data.trbResa===ID)fin(e.data.req,e.data);
+  if(e.data.trbDonnees===ID&&e.data.d){D=e.data.d;C=D.resa||null;appliquer()}});
+/* Lien « Réserver » d'une page sans formulaire : vers le formulaire de la page, sinon la fenêtre de réservation commune. */
+document.addEventListener('click',function(e){if(e.defaultPrevented||inspecte())return;var a=e.target.closest&&e.target.closest('a');if(!a||a.closest('form'))return;var t=(a.textContent||'').trim(),h=a.getAttribute('href')||'';
+if(!(/^#\/?(r[ée]serv|booking)/i.test(h)||(/r[ée]serv/i.test(t)&&t.length<60)))return;if(/^#\//.test(h)||(h&&h.charAt(0)!=='#'))return;
+var ci=null;try{ci=h.length>1?document.getElementById(decodeURIComponent(h.slice(1))):null}catch(x){}var fo=ci?(ci.tagName==='FORM'?ci:ci.querySelector('form')):null;if(!fo)fo=formes()[0];
+e.preventDefault();if(fo&&!fo.classList.contains('tr-resa-cache')){parent.postMessage({trbPont:ID,action:'defiler',y:Math.round(fo.getBoundingClientRect().top+scrollY)},'*');var x=champs(fo).nom||fo.querySelector('input');if(x)setTimeout(function(){try{x.focus({preventScroll:true})}catch(_){}},600)}else parent.postMessage({trbPont:ID,action:'reserver'},'*')});
+appliquer();addEventListener('load',appliquer);})();`;
   /* « Couche vivante » des blocs isolés (thèmes Teranga et suivants) : relie le modèle aux VRAIES données du restaurant.
      Exécutée avant le JavaScript du thème : identité et coordonnées réelles, plats et catégories réels (choix du
      restaurateur : vedettes, ordre et catégories de la carte), « Ajouter au panier » relié au panier TerangaResto,
@@ -727,13 +775,6 @@ function liens(){
   majPanier();
 }
 function majPanier(){$$('.tr-panier-btn b span').forEach(function(s){s.textContent=String(panierN)});$$('.tr-panier-btn').forEach(function(b){b.classList.toggle('tr-masque',!panierN)})}
-/* ---------- formulaire de réservation du thème : créneaux et limites réels du restaurant ---------- */
-function resaForm(){var c=D.resa;if(!c)return;$$('form').forEach(function(f){if(!/reserv|booking|resa/i.test(f.className+' '+f.id))return;
-  var t=$('select[name=time],select[name=heure]',f);if(t&&c.creneaux&&c.creneaux.length){var v=t.value;t.innerHTML='';var o=document.createElement('option');o.value='';o.textContent='Choisir une heure';t.appendChild(o);
-    c.creneaux.forEach(function(h){var x=document.createElement('option');x.value=h;x.textContent=h.replace(':','h');t.appendChild(x)});t.value=v}
-  var g=$('select[name=guests],select[name=personnes]',f),pm=Math.max(1,Math.min(30,Number(c.personnes_max)||12));if(g){var w=g.value;g.innerHTML='';var o0=document.createElement('option');o0.value='';o0.textContent='Sélectionner';g.appendChild(o0);
-    for(var i=1;i<=pm;i++){var y=document.createElement('option');y.value=String(i);y.textContent=i+(i>1?' personnes':' personne');g.appendChild(y)}g.value=w}
-  var d=$('input[type=date]',f);if(d&&c.jours_max){var m=new Date(Date.now()+Number(c.jours_max)*864e5);d.max=m.toISOString().slice(0,10)}})}
 function pageInterdite(){if(ED||!D.page)return false;if((V.pagesMasquees||[]).indexOf(D.page)>=0)return true;return /^r[ée]serv/.test(D.page)&&D.resa&&!D.resa.actif}
 /* ---------- formulaire de contact : message envoyé par WhatsApp ou SMS au restaurant (aucun faux envoi) ---------- */
 function contact(){$$('form').forEach(function(f){if(/reserv|booking|resa/i.test(f.className+' '+f.id))return;if(!/contact/i.test(f.className+' '+f.id)&&!$('textarea',f))return;
@@ -766,10 +807,10 @@ document.addEventListener('keydown',function(e){if(e.key!=='Enter'||!e.target||e
 document.addEventListener('submit',function(e){var f=e.target;if(!f||!f.hasAttribute||!f.hasAttribute('data-tr-contact'))return;e.preventDefault();e.stopImmediatePropagation();envoyerContact(f)},true);
 /* ---------- mises à jour envoyées par la page (produits, panier, fenêtre visible) ---------- */
 addEventListener('message',function(e){if(e.source!==parent||!e.data)return;var d=e.data;
-  if(d.trbDonnees===ID&&d.d){D=d.d;R=D.restaurant||{};V=D.vivant||{};produits();liens();galerie();resaForm();if(pageInterdite())post({action:'aller',chemin:'menu'})}
+  if(d.trbDonnees===ID&&d.d){D=d.d;R=D.restaurant||{};V=D.vivant||{};produits();liens();galerie();if(pageInterdite())post({action:'aller',chemin:'menu'})}
   if(d.trbPanier===ID){panierN=Number(d.n)||0;majPanier()}
   if(d.trbVue===ID){var r=document.documentElement.style;r.setProperty('--tr-vue-haut',Math.max(0,Number(d.haut)||0)+'px');r.setProperty('--tr-vue-h',Math.max(200,Number(d.h)||600)+'px')}});
-try{if(pageInterdite())post({action:'aller',chemin:'menu'});coordonnees();identite();produits();galerie();liens();contact();resaForm();panierN=Number(D.panier)||0;majPanier()}catch(err){try{console.error('TerangaResto (contenu du site) :',err)}catch(_){}}
+try{if(pageInterdite())post({action:'aller',chemin:'menu'});coordonnees();identite();produits();galerie();liens();contact();panierN=Number(D.panier)||0;majPanier()}catch(err){try{console.error('TerangaResto (contenu du site) :',err)}catch(_){}}
 // Première image visible chargée en priorité (couverture) ; les suivantes restent différées.
 var h0=$('.hero img,.hero-slide img,.editorial-hero-photo img,.mast-image img,main img');if(h0){h0.setAttribute('fetchpriority','high');h0.removeAttribute('loading')}
 // Autres photos de couverture (diaporama) : chargées tout de suite mais après la première, pour un défilement sans blanc.
@@ -826,8 +867,9 @@ function sauver(e){if(!orig.has(e))orig.set(e,{x:e.innerHTML,t:e.children.length
 function remettre(e){var o=orig.get(e);if(!o)return;if(e.querySelector('img.trp-logo-img'))e.innerHTML=o.x;if(o.t!=null)e.textContent=o.t;if(o.s!=null)e.setAttribute('src',o.s);if(o.h!=null)e.setAttribute('href',o.h);if(o.c==null)e.removeAttribute('style');else e.setAttribute('style',o.c)}
 function appliquer(){Object.keys(actifs).forEach(function(c){if(!R[c]){var e=el(c);if(e)remettre(e);delete actifs[c]}});
 Object.keys(R).forEach(function(c){var e=el(c),x=R[c];if(!e)return;sauver(e);remettre(e);actifs[c]=1;
-if(x.texte!=null&&!e.children.length)e.textContent=x.texte;if(x.src&&e.tagName==='IMG'){e.setAttribute('src',x.src);e.removeAttribute('srcset')}
-if(x.href&&e.tagName==='A')e.setAttribute('href',x.href);if(x.image&&e.tagName!=='IMG'){var im=e.querySelector('img.trp-logo-img');if(!im){e.textContent='';im=document.createElement('img');im.className='trp-logo-img';im.alt='';im.style.cssText='max-height:72px;max-width:100%;width:auto;height:auto;display:inline-block;vertical-align:middle';e.appendChild(im)}im.src=x.image}if(x.css)e.setAttribute('style',(orig.get(e).c||'')+';'+x.css.split(';').map(function(d){return d?d+' !important':''}).join(';'));if(x.masque)e.style.setProperty('display','none','important')})}
+var plat=e.closest&&e.closest('[data-tr-produit]');/* contenu d'un plat : toujours celui du menu (nom, photo, prix), jamais une ancienne retouche */
+if(!plat&&x.texte!=null&&!e.children.length)e.textContent=x.texte;if(!plat&&x.src&&e.tagName==='IMG'){e.setAttribute('src',x.src);e.removeAttribute('srcset')}
+if(!plat&&x.href&&e.tagName==='A')e.setAttribute('href',x.href);if(x.image&&e.tagName!=='IMG'){var im=e.querySelector('img.trp-logo-img');if(!im){e.textContent='';im=document.createElement('img');im.className='trp-logo-img';im.alt='';im.style.cssText='max-height:72px;max-width:100%;width:auto;height:auto;display:inline-block;vertical-align:middle';e.appendChild(im)}im.src=x.image}if(x.css)e.setAttribute('style',(orig.get(e).c||'')+';'+x.css.split(';').map(function(d){return d?d+' !important':''}).join(';'));if(x.masque)e.style.setProperty('display','none','important')})}
 window.__trRetoucher=function(r){R=r||{};appliquer()};
 addEventListener('message',function(e){if(e.source===parent&&e.data&&e.data.trbRetouches===ID){window.__trRetoucher(e.data.r)}});
 appliquer();addEventListener('load',appliquer);setTimeout(appliquer,400);setTimeout(appliquer,1600)})();`;
@@ -835,7 +877,7 @@ appliquer();addEventListener('load',appliquer);setTimeout(appliquer,400);setTime
 var st=document.createElement('style');st.textContent='.trp-s{outline:1px dashed #2563eb!important;outline-offset:2px;cursor:pointer}.trp-x{outline:2px solid #2563eb!important;outline-offset:2px}';document.head.appendChild(st);
 function chemin(e){for(var a=e;a&&a.nodeType===1;a=a.parentElement)if(a.__trclone)return '';if(e.__trc)return e.__trc;var p=[];while(e&&e.nodeType===1&&e!==document.body){var i=1,s=e;while((s=s.previousElementSibling))if(s.tagName===e.tagName)i++;p.unshift(e.tagName.toLowerCase()+':nth-of-type('+i+')');e=e.parentElement}return p.length?'body>'+p.join('>'):''}
 function diaporama(e){var D=window.__trDiapos||[];for(var i=0;i<D.length;i++)if(D[i].el.contains(e))return{c:D[i].c,diapos:D[i].info};return null}
-function info(e){var cs=getComputedStyle(e),t=e.tagName;return{chemin:chemin(e),diaporama:diaporama(e),balise:t.toLowerCase(),feuille:!e.children.length,texte:e.children.length?'':(e.textContent||'').trim().slice(0,2000),src:t==='IMG'?e.currentSrc||e.src:'',href:t==='A'?e.getAttribute('href')||'':'',
+function info(e){var cs=getComputedStyle(e),t=e.tagName;return{plat:!!(e.closest&&e.closest('[data-tr-produit]')),chemin:chemin(e),diaporama:diaporama(e),balise:t.toLowerCase(),feuille:!e.children.length,texte:e.children.length?'':(e.textContent||'').trim().slice(0,2000),src:t==='IMG'?e.currentSrc||e.src:'',href:t==='A'?e.getAttribute('href')||'':'',
 reseau:t==='A'&&/facebook|instagram|tiktok|youtube|linkedin|snapchat|pinterest|wa\\.me|whatsapp|twitter|x\\.com|threads|t\\.me/i.test(e.getAttribute('href')||''),
 fondImage:/url\\(/.test(cs.backgroundImage)?cs.backgroundImage:'',fondReel:(function(n){while(n&&n.nodeType===1){var b=getComputedStyle(n).backgroundColor;if(b&&!/rgba\\([^)]*,\\s*0\\)|transparent/.test(b))return b;n=n.parentElement}return 'rgb(255, 255, 255)'})(e),style:{couleur:cs.color,fond:cs.backgroundColor,taillePolice:cs.fontSize,graisse:cs.fontWeight,police:cs.fontFamily,alignement:cs.textAlign}}}
 var sv=null;function cible(t){while(t&&t.nodeType===1&&t!==document.body&&t!==document.documentElement){if(t.children.length===0||/^(IMG|A|BUTTON|H[1-6]|P|LI|SPAN|SVG|I)$/.test(t.tagName))return t;if(t.getBoundingClientRect().height<2){t=t.parentElement;continue}return t}return null}
@@ -891,13 +933,18 @@ parent.postMessage({trbInsp:ID,action:'pret'},'*')})();`;
       // Unités vh : dans un cadre, 100vh = hauteur du cadre lui-même (qui suit le contenu) -> croissance sans fin.
       // Elles sont rapportées à la hauteur de la fenêtre de la page, transmise par la page (--tr-vh).
       const css = trbCssVhCadre(String(p.css || '').replace(/<\/style/gi, ''));
+      // Couleurs choisies dans « Styles du site » : appliquées aux variables de couleur du thème isolé (quand il en a).
+      const COUL = {primary: ['--primary', '--hibiscus', '--terra'], secondary: ['--accent', '--mango', '--olive'], dark: ['--deep', '--indigo'], lightBg: ['--paper', '--sand'], textMain: ['--ink']};
+      const jt = (ctx && ctx.jetons) || {}, vars = [];
+      Object.keys(COUL).forEach(k => { const c = couleur(jt[k]); if (c) COUL[k].filter(v => css.indexOf(v + ':') >= 0).forEach(v => vars.push(`${v}:${c}`)); });
+      const cssJetonsCadre = vars.length ? `:root{${vars.join(';')}}` : '';
       const js = String(p.js || '').replace(/<\/script/gi, '<\\/script');
       const tete = Array.isArray(p.liens) ? p.liens.filter(u => /^https:\/\/[^\s"'<>]{3,500}$/.test(u)).slice(0, 10).map(u => `<link rel="stylesheet" href="${E(u)}">`).join('') : '';
       const corps = p.rendu === 'isole' ? String(html).replace(/<\s*base\b[^>]*>/gi, '').replace(/<\s*meta\b[^>]*http-equiv[^>]*>/gi, '') : assainir(html).html;
       // Pont contrôlé : le code isolé peut demander d'ajouter un produit (identifiant vérifié par la page) ou d'ouvrir le panier.
       const vivant = p.rendu === 'isole' && p.vivant !== false ? `<script>${TR_CODE_VIVANT.replace('__ID__', () => JSON.stringify(n.id)).replace('__PARTIEL__', /TR_DONNEES|TR\.(ajouterAuPanier|ouvrirProduit|commander)/.test(String(p.js || '')) ? 'true' : 'false')}<\/script>` : '';
       const pont = `window.TR={ajouterAuPanier:function(id){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'ajouter',id:String(id)},'*')},ouvrirProduit:function(id){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'produit',id:String(id)},'*')},ouvrirPanier:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'panier'},'*')},commander:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'commander'},'*')},allerAuMenu:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'menu'},'*')},defiler:function(y){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'defiler',y:Number(y)||0},'*')}};`;
-      const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; media-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com"><meta name="viewport" content="width=device-width,initial-scale=1">${tete}<style>html,body{margin:0}${p.rendu === 'isole' ? '' : 'body{font-family:system-ui,sans-serif}'}${css}</style></head><body>${corps}${ctx && (ctx.retouches || ctx.inspecteurCode) ? `<script>${TR_CODE_DIAPOS.replace('__R__', () => JSON.stringify(retouchesPropres(ctx.retouches && ctx.retouches[n.id])).replace(/</g, '\\u003c'))}<\/script>` : ''}<script>window.TR_DONNEES=${donnees};${pont}<\/script>${vivant}<script>${js}<\/script><script>${TR_CODE_MESURE.replace('__ID__', JSON.stringify(n.id))}<\/script><script>${TR_CODE_RESA.replace('__ID__', JSON.stringify(n.id))}<\/script>${ctx && (ctx.retouches || ctx.inspecteurCode || ctx.typoCode) ? retouchesCode(n.id, ctx) : ''}</body></html>`;
+      const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; media-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com"><meta name="viewport" content="width=device-width,initial-scale=1">${tete}<style>html,body{margin:0}${p.rendu === 'isole' ? '' : 'body{font-family:system-ui,sans-serif}'}${css}${cssJetonsCadre}</style></head><body>${corps}${ctx && (ctx.retouches || ctx.inspecteurCode) ? `<script>${TR_CODE_DIAPOS.replace('__R__', () => JSON.stringify(retouchesPropres(ctx.retouches && ctx.retouches[n.id])).replace(/</g, '\\u003c'))}<\/script>` : ''}<script>window.TR_DONNEES=${donnees};${pont}<\/script>${vivant}<script>${js}<\/script><script>${TR_CODE_MESURE.replace('__ID__', JSON.stringify(n.id))}<\/script><script>${TR_CODE_RESA.replace('__ID__', JSON.stringify(n.id))}<\/script>${ctx && (ctx.retouches || ctx.inspecteurCode || ctx.typoCode) ? retouchesCode(n.id, ctx) : ''}</body></html>`;
       return `<iframe class="trb-code-cadre" data-trb-code="${E(n.id)}" sandbox="allow-scripts" title="${E(p.nom || 'Bloc de code')}" style="height:${nombre(p.hauteur, 40, 3000, 300)}px" srcdoc="${E(doc)}"></iframe>`;
     }
     const a = assainir(html, {prefixeId: 'c' + String(n.id).slice(0, 8) + '-'});
@@ -1147,6 +1194,7 @@ parent.postMessage({trbInsp:ID,action:'pret'},'*')})();`;
     RESEAUX_SITE = Array.isArray(o.reseaux) ? o.reseaux : null; LOGO_SITE = o.logo && typeof o.logo === 'object' ? o.logo : null;
     const ctx = {css: [], editeur: !!o.editeur, etat: (id, k) => (etatLocal[id] || {})[k], signalerCode: o.surCode || null, clic: {},
       retouches: o.retouches && typeof o.retouches === 'object' ? o.retouches : null, inspecteurCode: !!o.inspecteurCode, typoCode: cssTypo(o.typo, '')};
+    ctx.jetons = (defn && defn.tokens) || {};
     ctx.vivantCtx = {vivant: o.vivant && typeof o.vivant === 'object' ? o.vivant : null, nomTheme: o.nomTheme || '', page: page.chemin || '', pages: pagesDe(defn).map(x => x.chemin || ''), edition: !!(o.editeur || o.inspecteurCode)};
     if (!SRC && typeof window.trResaConfigCharger === 'function' && typeof RESTAURANT !== 'undefined' && RESTAURANT && RESTAURANT.id) window.trResaConfigCharger(RESTAURANT.id);
     const compte = {infinies: 0};
@@ -1174,6 +1222,7 @@ parent.postMessage({trbInsp:ID,action:'pret'},'*')})();`;
       if (el.id === 'tgHeader') { const mm = document.getElementById('tgMobileMenu'), ov = document.getElementById('tgOverlay'); [mm, ov].forEach(x => { if (x && !x.__trbOrigine) { x.__trbOrigine = document.createComment('trb-origine'); x.parentNode.insertBefore(x.__trbOrigine, x); } if (x) slot.appendChild(x); }); }
     });
     activerAnimations(cible);
+    if (!o.editeur && typeof window.trResaMarquerBoutons === 'function') { try { window.trResaMarquerBoutons(cible); } catch (e) {} }
     activerDiaporamas(cible, !!o.editeur);
     activerApparitionsProduits(cible);
     majPanier(cible);
@@ -1325,6 +1374,9 @@ parent.postMessage({trbInsp:ID,action:'pret'},'*')})();`;
         if (j !== f.__trbDer) { f.__trbDer = j; try { f.contentWindow.postMessage({trbDonnees: f.dataset.trbCode, d: JSON.parse(j)}, '*'); } catch (e) {} }
         if (n !== f.__trbPanier) { f.__trbPanier = n; try { f.contentWindow.postMessage({trbPanier: f.dataset.trbCode, n}, '*'); } catch (e) {} }
       });
+      // Réglages de réservation pas encore lus (réseau) : nouvel essai toutes les 15 s tant qu'un thème est affiché.
+      const rc = window.__trResaConfig;
+      if (l.length && (!rc || rc.indisponible) && typeof window.trResaConfigCharger === 'function' && typeof RESTAURANT !== 'undefined' && RESTAURANT && RESTAURANT.id && Date.now() - (window.__trResaEssai || 0) > 15000) { window.__trResaEssai = Date.now(); window.trResaConfigCharger(RESTAURANT.id, true); }
       trbSuiviT = setTimeout(tour, l.length ? 1500 : 4000);
     };
     trbSuiviT = setTimeout(tour, 300);

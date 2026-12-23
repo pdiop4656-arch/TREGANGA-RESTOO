@@ -299,44 +299,89 @@ async function trThemeCharger(restaurantId) {
    3. Repli : sans réponse après TR_THEME_ATTENTE_MAX_MS, le site s'affiche (jamais d'écran blanc permanent) ;
       en cas d'erreur, apparence classique immédiatement. */
 const TR_THEME_ATTENTE_MAX_MS = 4000;
-/* Copie locale du dernier thème affiché (par restaurant) : à la visite suivante, le site s'affiche tout de suite avec
-   son thème au lieu d'attendre les lectures serveur (~1 à 3 s sur mobile). La version serveur est TOUJOURS relue
-   aussitôt : si elle diffère (publication, changement de thème, retrait), elle remplace la copie et la page est
-   redessinée. Jamais utilisée pour les aperçus et l'éditeur. Navigation privée / stockage plein : ignorée. */
-const TR_THEME_COPIE = 'trThemeCopie:';
+/* ---------- Version affichée = version publiée (copie locale VALIDÉE par une empreinte serveur) ----------
+   Le site garde une copie locale du thème affiché, avec l'empreinte serveur de ce qu'il affiche
+   (tr_theme_vitrine_signature : 32 caractères calculés à partir de tr_theme_vitrine elle-même).
+   À chaque visite, seule l'empreinte est relue : identique -> la copie est affichée (aucun téléchargement du thème,
+   ~230 Ko économisés) ; différente (publication, changement de thème, retrait) -> le thème complet est relu AVANT
+   l'affichage : jamais d'ancienne version à l'écran. Après une publication, l'éditeur prévient les autres onglets du
+   navigateur et l'application elle-même revérifie l'empreinte (retour sur le site, retour sur l'onglet).
+   Aperçus et éditeur : jamais de copie. Navigation privée / stockage plein : la copie est simplement ignorée. */
+const TR_THEME_COPIE = 'trThemeCopie2:';
+try { Object.keys(localStorage).filter(k => k.indexOf('trThemeCopie:') === 0).forEach(k => localStorage.removeItem(k)); } catch (e) {}
 function trThemeCopieLire(id) {
-  try { const x = JSON.parse(localStorage.getItem(TR_THEME_COPIE + id) || 'null'); return x && x.v === 1 && Date.now() - x.t < 30 * 864e5 ? x : null; } catch (e) { return null; }
+  try { const x = JSON.parse(localStorage.getItem(TR_THEME_COPIE + id) || 'null'); return x && x.v === 2 && typeof x.sig === 'string' && x.sig.length === 32 && Date.now() - x.t < 30 * 864e5 ? x : null; } catch (e) { return null; }
 }
-function trThemeCopieEcrire(id, data) {
-  try { if (data) localStorage.setItem(TR_THEME_COPIE + id, JSON.stringify({v: 1, t: Date.now(), data})); else localStorage.setItem(TR_THEME_COPIE + id, JSON.stringify({v: 1, t: Date.now(), data: null})); }
+function trThemeCopieEcrire(id, sig, data) {
+  try { localStorage.setItem(TR_THEME_COPIE + id, JSON.stringify({v: 2, t: Date.now(), sig, data: data || null})); }
   catch (e) { try { Object.keys(localStorage).filter(k => k.indexOf(TR_THEME_COPIE) === 0).forEach(k => localStorage.removeItem(k)); } catch (x) {} }
 }
-const trThemeSignature = t => t ? JSON.stringify([t.theme_id, t.version_id, t.empreinte || '', t.surcharges || null, t.personnalisation || null]) : 'aucun';
+function trThemeCopieOublier(id) { try { localStorage.removeItem(TR_THEME_COPIE + id); } catch (e) {} }
+async function trThemeSignatureServeur(id) {
+  const r = await supabaseClient.rpc('tr_theme_vitrine_signature', {p_restaurant: id});
+  if (r.error) throw r.error;
+  return typeof r.data === 'string' && r.data.length === 32 ? r.data : null;
+}
+/* Lecture de la version publique : {t: thème (ou null), sig: empreinte serveur (ou null)}. */
+async function trThemeLireVersion(id, copie) {
+  const apercu = !!trThemeParametresApercu();
+  let sig = null;
+  if (!apercu && copie) { try { sig = await trThemeSignatureServeur(id); } catch (e) { sig = null; } }
+  if (copie && sig && sig === copie.sig) return {t: copie.data, sig, depuis: 'copie'};
+  const [t, s2] = await Promise.all([trThemeCharger(id), apercu ? Promise.resolve(null) : (sig ? Promise.resolve(sig) : trThemeSignatureServeur(id).catch(() => null))]);
+  if (trThemeEtat.lectureEchouee) {
+    if (copie) return {t: copie.data, sig: copie.sig, depuis: 'copie (serveur injoignable)'};
+    return {t, sig: null, depuis: 'serveur incomplet'};
+  }
+  if (!apercu && s2) trThemeCopieEcrire(id, s2, t);
+  return {t, sig: s2, depuis: 'serveur'};
+}
 function trThemePrecharger(restaurantId) {
   try {
     if (!restaurantId || typeof supabaseClient === 'undefined') return;
     if (trThemeEtat.restaurantId === restaurantId && trThemeEtat.promesse) return;
-    trThemeEtat.restaurantId = restaurantId; trThemeEtat.theme = null; trThemeEtat.pret = false; trThemeEtat.erreur = null; trThemeEtat.signale = false;
+    trThemeEtat.restaurantId = restaurantId; trThemeEtat.theme = null; trThemeEtat.sig = null; trThemeEtat.pret = false; trThemeEtat.erreur = null; trThemeEtat.signale = false;
     const copie = trThemeParametresApercu() ? null : trThemeCopieLire(restaurantId);
-    const serveur = trThemeCharger(restaurantId);
-    if (copie) {
-      trThemeEtat.theme = copie.data; trThemeEtat.pret = true; trThemeEtat.depuisCopie = true;
-      trThemeEtat.promesse = Promise.resolve(copie.data);
-      serveur.then(t => {
-        if (trThemeEtat.restaurantId !== restaurantId) return;
-        trThemeEtat.depuisCopie = false;
-        if (trThemeEtat.lectureEchouee) return;   // lecture serveur en échec (thème ou personnalisation) : la copie reste affichée
-        trThemeCopieEcrire(restaurantId, t);
-        if (trThemeSignature(t) === trThemeSignature(copie.data)) return;
-        trThemeEtat.theme = t;
-        if (typeof RESTAURANT !== 'undefined' && RESTAURANT && RESTAURANT.id === restaurantId && document.getElementById('view-storefront')) trThemeAppliquerDom(t);
-      }).catch(() => { trThemeEtat.depuisCopie = false; });
-      return;
-    }
-    trThemeEtat.promesse = serveur
-      .then(t => { if (trThemeEtat.restaurantId === restaurantId) { trThemeEtat.theme = t; trThemeEtat.pret = true; if (!trThemeParametresApercu()) trThemeCopieEcrire(restaurantId, t); } return t; })
+    trThemeEtat.promesse = trThemeLireVersion(restaurantId, copie)
+      .then(v => { if (trThemeEtat.restaurantId === restaurantId) { trThemeEtat.theme = v.t; trThemeEtat.sig = v.sig; trThemeEtat.depuis = v.depuis; trThemeEtat.pret = true; } return v.t; })
       .catch(err => { if (trThemeEtat.restaurantId === restaurantId) { trThemeEtat.erreur = err; trThemeEtat.pret = true; } return null; });
   } catch (e) { /* jamais bloquant pour la vitrine */ }
+}
+/* Revérification légère (empreinte seule) : si le site affiché n'est plus la version publiée, relecture puis
+   nouveau rendu. Déclenchée au retour sur le site dans l'application, au retour sur l'onglet (au plus une fois
+   toutes les 20 s) et immédiatement après une publication annoncée par l'éditeur. */
+let trThemeVerifDerniere = 0;
+async function trThemeVerifier(immediat) {
+  try {
+    const id = trThemeEtat.restaurantId;
+    if (!id || !trThemeEtat.pret || trThemeEtat.verifEnCours || trThemeParametresApercu() || typeof supabaseClient === 'undefined') return false;
+    if (!immediat && Date.now() - trThemeVerifDerniere < 20000) return false;
+    trThemeVerifDerniere = Date.now(); trThemeEtat.verifEnCours = true;
+    let s = null; try { s = await trThemeSignatureServeur(id); } catch (e) { return false; }
+    if (!s || s === trThemeEtat.sig) return false;
+    trThemeCopieOublier(id);
+    const v = await trThemeLireVersion(id, null);
+    if (trThemeEtat.restaurantId !== id || trThemeEtat.lectureEchouee) return false;
+    trThemeEtat.theme = v.t; trThemeEtat.sig = v.sig; trThemeEtat.depuis = 'revérification';
+    if (typeof RESTAURANT !== 'undefined' && RESTAURANT && RESTAURANT.id === id && document.getElementById('view-storefront')) trThemeAppliquerDom(v.t);
+    return true;
+  } catch (e) { return false; } finally { trThemeEtat.verifEnCours = false; }
+}
+/* Annonce d'une publication (appelée par l'éditeur) : cet onglet et les autres onglets du navigateur se mettent à jour. */
+const trThemeCanal = (() => { try { return typeof BroadcastChannel === 'function' ? new BroadcastChannel('tr-theme-publication') : null; } catch (e) { return null; } })();
+function trThemeAnnoncerPublication(id) {
+  trThemeCopieOublier(id);
+  try { if (trThemeCanal) trThemeCanal.postMessage({restaurant: id, t: Date.now()}); } catch (e) {}
+  try { localStorage.setItem('trThemePublie', JSON.stringify({restaurant: id, t: Date.now()})); } catch (e) {}
+  if (trThemeEtat.restaurantId === id) { trThemeEtat.sig = 'publication-' + Date.now(); trThemeVerifier(true); }
+}
+function trThemePublicationRecue(d) { if (d && d.restaurant && d.restaurant === trThemeEtat.restaurantId) trThemeVerifier(true); }
+if (trThemeCanal) trThemeCanal.onmessage = ev => trThemePublicationRecue(ev.data);
+window.addEventListener('storage', ev => { if (ev.key === 'trThemePublie') { try { trThemePublicationRecue(JSON.parse(ev.newValue || 'null')); } catch (e) {} } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && typeof state !== 'undefined' && state.view === 'storefront') trThemeVerifier(false); });
+if (typeof setView === 'function') {
+  const trThemeSetViewOrigine = setView;
+  setView = function (v) { const r = trThemeSetViewOrigine.apply(this, arguments); if (v === 'storefront') trThemeVerifier(true); return r; };
 }
 
 /* Appelé à la fin de renderStorefrontHero() : idempotent, une seule lecture serveur par restaurant. */

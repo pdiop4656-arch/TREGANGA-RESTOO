@@ -29,7 +29,9 @@
       if (r.error) return {ok: false, message: messageErreur(r.error)};
       const v = r.data || {};
       if (!v.ok || !v.numero) return {ok: false, message: "La demande n'a pas pu être enregistrée. Réessayez."};
-      return {ok: true, numero: String(v.numero)};
+      // Notification e-mail au restaurant (selon le canal qu'il a choisi) : jeton à usage unique, sans bloquer le client.
+      if (v.id && v.jeton && supabaseClient.functions) { try { supabaseClient.functions.invoke('send-order-email', {body: {restaurant_id: id, reservation_id: v.id, token: v.jeton}}).catch(() => {}); } catch (e) {} }
+      return {ok: true, numero: String(v.numero), deja: !!v.deja};
     } catch (e) { return {ok: false, message: 'Connexion impossible. Vérifiez votre connexion puis réessayez.'}; }
   }
   const nettoyer = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
@@ -47,11 +49,25 @@
     if (!id || typeof supabaseClient === 'undefined') return Promise.resolve(null);
     if (configs[id] && !forcer) return configs[id];
     configs[id] = Promise.resolve(supabaseClient.rpc('tr_reservation_config', {p_restaurant_id: id}))
-      .then(r => { if (r && r.error) throw r.error; const c = (r && r.data) || {actif: false}; if (restoId() === id) window.__trResaConfig = c; return c; })
+      .then(r => { if (r && r.error) throw r.error; const c = (r && r.data) || {actif: false}; if (restoId() === id) { window.__trResaConfig = c; try { window.trResaMarquerBoutons(); } catch (e) {} } return c; })
       .catch(() => { delete configs[id]; if (restoId() === id && !window.__trResaConfig) window.__trResaConfig = {actif: false, indisponible: true}; return null; });
     return configs[id];
   };
   const cfg = () => window.__trResaConfig || null;
+  /* Thèmes construits (hors blocs isolés) : boutons « Réserver » masqués quand le restaurant n'accepte pas les
+     réservations en ligne (jamais un bouton qui mène à une fonction indisponible). */
+  window.trResaMarquerBoutons = function (racine) {
+    const page = racine || document.getElementById('trbPage'); if (!page) return;
+    const c = cfg(), ferme = !c || (!c.actif && !c.indisponible);
+    if (page.classList.contains('trb-mode-edition') || /[?&]tr_editeur=/.test(location.search)) return;
+    page.querySelectorAll('a,button,[data-tr-reserver]').forEach(a => {
+      if (a.closest('iframe') || a.closest('form')) return;
+      const t = (a.textContent || '').trim(), h = a.getAttribute('href') || '';
+      const resa = a.hasAttribute('data-tr-reserver') || /^#\/?(r[ée]serv|booking)/i.test(h) || (/r[ée]serv/i.test(t) && t.length < 60 && !/command/i.test(t));
+      if (resa) a.classList.toggle('tr-resa-indispo', ferme);
+    });
+    if (!document.getElementById('trrMasque')) { const st = document.createElement('style'); st.id = 'trrMasque'; st.textContent = '#trbPage .tr-resa-indispo{display:none!important}'; document.head.appendChild(st); }
+  };
   function dateOk(d) {
     const c = cfg(); if (!c || !Array.isArray(c.horaires) || c.horaires.length !== 7) return true;
     const j = new Date(d + 'T12:00:00').getDay(), h = c.horaires[j === 0 ? 6 : j - 1];

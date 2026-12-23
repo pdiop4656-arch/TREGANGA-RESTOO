@@ -83,6 +83,34 @@ async function trResaStatut(id, statut, btn) {
   const msg = {confirmee: 'Réservation confirmée', refusee: 'Réservation refusée', annulee: 'Réservation annulée', honoree: 'Réservation marquée honorée', nouvelle: 'Réservation remise à traiter'}[statut];
   if (msg && typeof toast === 'function') toast(msg);
 }
+/* Modification par l'équipe : date, heure, personnes, nom, téléphone, note interne (contrôle serveur, capacité). */
+function trResaOuvrirModif(id) {
+  const r = RESERVATIONS.find(x => x.id === id); if (!r) return;
+  trResaStyle();
+  const heures = []; for (let h = 7; h <= 23; h++) for (const m of ['00', '15', '30', '45']) heures.push(String(h).padStart(2, '0') + ':' + m);
+  if (!heures.includes(r.heure)) heures.push(r.heure);
+  const el = document.createElement('div'); el.className = 'trr-modale'; el.id = 'trrModif'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Modifier la réservation');
+  el.innerHTML = `<div class="trr-modale-c"><h2>Modifier la réservation ${trResaE(r.numero)}</h2>
+    <div class="trr-l-grille">
+      <label>Date<input type="date" name="date" value="${trResaE(r.date_souhaitee)}" min="${trResaJour()}"></label>
+      <label>Heure<select name="heure">${heures.sort().map(h => `<option ${h === r.heure ? 'selected' : ''}>${h}</option>`).join('')}</select></label>
+      <label>Personnes<input type="number" name="personnes" min="1" max="500" value="${r.personnes}"></label>
+      <label>Téléphone<input name="telephone" value="${trResaE(r.telephone)}"></label>
+      <label style="grid-column:1/-1">Nom<input name="nom" value="${trResaE(r.nom)}"></label>
+      <label style="grid-column:1/-1">Message / note<input name="message" value="${trResaE(r.message || '')}"></label>
+    </div><p class="trr-l-etat" role="alert"></p>
+    <div class="trr-l-actions"><button type="button" class="pill pill-neutral" data-fermer style="cursor:pointer">Annuler</button><button type="button" class="pill pill-ink" data-ok style="cursor:pointer">Enregistrer</button></div></div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', e => { if (e.target === el || e.target.closest('[data-fermer]')) el.remove(); });
+  el.querySelector('[data-ok]').addEventListener('click', async ev => {
+    const f = n => el.querySelector(`[name="${n}"]`).value, b = ev.currentTarget, etat = el.querySelector('.trr-l-etat');
+    b.disabled = true; etat.textContent = '';
+    const {data, error} = await supabaseClient.rpc('tr_reservation_modifier', {p_id: id, p_modifs: {date: f('date'), heure: f('heure'), personnes: Number(f('personnes')), nom: f('nom'), telephone: f('telephone'), message: f('message')}});
+    b.disabled = false;
+    if (error || !data) { etat.textContent = String((error && error.message) || 'Modification impossible.').replace(/^.*?:\s*(?=[A-ZÀ-Ý])/, ''); return; }
+    el.remove(); trResaMaj(data); if (typeof toast === 'function') toast('Réservation modifiée.');
+  });
+}
 function trResaFiltrees() {
   const j = trResaJour();
   const l = RESERVATIONS.filter(r => {
@@ -118,13 +146,14 @@ function trResaCarteHtml(r) {
   const s = TR_RESA_STATUTS[r.statut] || TR_RESA_STATUTS.nouvelle, j = trResaJour();
   const passe = r.date_souhaitee < j, wa = trResaWhatsapp(r), recu = typeof timeAgo === 'function' ? timeAgo(new Date(r.created_at)) : '';
   const id = trResaE(r.id), b = (st, label, cls) => `<button type="button" class="trr-action ${cls || ''}" onclick="trResaStatut('${id}','${st}',this)">${label}</button>`;
-  const actions = r.statut === 'nouvelle' ? b('confirmee', ic('check', 14) + ' Confirmer', 'trr-oui') + b('refusee', ic('x', 14) + ' Refuser', 'trr-non')
-    : r.statut === 'confirmee' ? b('honoree', ic('checkCircle', 14) + ' Client venu', 'trr-oui') + b('annulee', 'Annuler', 'trr-non')
+  const modif = `<button type="button" class="trr-action trr-discret" onclick="trResaOuvrirModif('${id}')">${ic('pencil', 13)} Modifier</button>`;
+  const actions = r.statut === 'nouvelle' ? b('confirmee', ic('check', 14) + ' Confirmer', 'trr-oui') + b('refusee', ic('x', 14) + ' Refuser', 'trr-non') + modif
+    : r.statut === 'confirmee' ? b('honoree', ic('checkCircle', 14) + ' Client venu', 'trr-oui') + b('annulee', 'Annuler', 'trr-non') + modif
     : b('nouvelle', ic('rotateCcw', 13) + ' Remettre à traiter', 'trr-discret');
   return `<article class="card trr-resa" style="--trr-c:${s.c}" data-resa="${id}">
     <div class="trr-cal${passe ? ' passe' : ''}"><span>${trResaE(trResaDate(r.date_souhaitee, {weekday: 'short'}).replace('.', ''))}</span><b>${trResaE(trResaDate(r.date_souhaitee, {day: 'numeric'}))}</b><span>${trResaE(trResaDate(r.date_souhaitee, {month: 'short'}).replace('.', ''))}</span><em>${trResaE(r.heure)}</em></div>
     <div class="trr-corps">
-      <div class="trr-haut"><span class="trr-statut">${r.statut === 'nouvelle' ? TR_RESA_ICONE_CAL(12) : ''}${s.l}</span><span class="trr-ref">${trResaE(r.numero)} · reçue ${trResaE(recu)}</span></div>
+      <div class="trr-haut"><span class="trr-statut">${r.statut === 'nouvelle' ? TR_RESA_ICONE_CAL(12) : ''}${s.l}</span><span class="trr-ref">${trResaE(r.numero)} · reçue ${trResaE(recu)}${r.modifiee_le ? ' · modifiée' : ''}</span></div>
       <h3>${trResaE(r.nom)}</h3>
       <div class="trr-infos"><span>${ic('clock', 14)} ${trResaE(r.heure)}</span><span>${ic('users', 14)} ${r.personnes} personne${r.personnes > 1 ? 's' : ''}</span>${r.occasion ? `<span>${ic('gift', 14)} ${trResaE(r.occasion)}</span>` : ''}</div>
       ${r.message ? `<p class="trr-msg">${ic('messageCircle', 13)} ${trResaE(r.message)}</p>` : ''}

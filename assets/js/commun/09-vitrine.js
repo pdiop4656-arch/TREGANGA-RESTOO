@@ -184,6 +184,28 @@ function updateRestaurantSeo(){
   trSeoSetCanonical(`${PRODUCTION_SITE_ORIGIN}/`);
 }
 
+/* Barre du restaurateur sur SON site (jamais pour un client : même condition que le bouton « Tableau de bord »).
+   « Retour à mon espace » et « Modifier mon site » (rouvre l'éditeur) ; dans l'application ou dans un nouvel onglet. */
+function trProprioBarre(){
+  let b=document.getElementById('trProprioBarre');
+  const voir=!!viewerIsStaff && !(typeof trThemeParametresApercu==='function' && trThemeParametresApercu());
+  if(!voir){ if(b) b.remove(); document.body.classList.remove('tr-proprio'); return; }
+  document.body.classList.add('tr-proprio');
+  if(b) return;
+  if(!document.getElementById('trProprioStyle')){ const st=document.createElement('style'); st.id='trProprioStyle';
+    st.textContent='#trProprioBarre{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:1060;display:flex;gap:6px;padding:6px;border-radius:999px;background:rgba(28,22,18,.9);backdrop-filter:blur(8px);box-shadow:0 10px 30px rgba(0,0,0,.3);font:600 13px system-ui,sans-serif}#trProprioBarre button{border:0;border-radius:999px;padding:9px 14px;cursor:pointer;background:transparent;color:#fff;white-space:nowrap}#trProprioBarre button.principal{background:#e8871e}#trProprioBarre small{color:rgba(255,255,255,.6);align-self:center;padding:0 6px 0 10px;font-weight:500}body.tr-proprio #ownerBackBtn{display:none!important}body:not(.storefront-active) #trProprioBarre{display:none}@media(max-width:520px){#trProprioBarre small{display:none}#trProprioBarre button{padding:9px 11px;font-size:12px}}';
+    document.head.appendChild(st); }
+  b=document.createElement('div'); b.id='trProprioBarre'; b.setAttribute('role','toolbar'); b.setAttribute('aria-label','Outils du restaurateur (invisibles pour vos clients)');
+  b.innerHTML='<small>Vous seul voyez cette barre</small><button type="button" data-a="espace">← Retour à mon espace</button><button type="button" class="principal" data-a="editer">✎ Modifier mon site</button>';
+  b.addEventListener('click',e=>{ const x=e.target.closest('[data-a]'); if(!x) return;
+    const dansApp=typeof setDashSection==='function' && !!document.getElementById('view-dashboard');
+    if(x.dataset.a==='espace'){ if(dansApp) setView('dashboard'); else location.href='/?page=overview'; return; }
+    if(dansApp && typeof trpOuvrir==='function'){ setView('dashboard'); setDashSection('themes'); setTimeout(()=>trpOuvrir(),60); }
+    else location.href='/?page=themes&editer=1';
+  });
+  document.body.appendChild(b);
+}
+
 function renderStorefrontHero(){
   // Bouton "Tableau de bord" — UNIQUEMENT si le visiteur actuel est
   // réellement le propriétaire/personnel de CE restaurant (viewerIsStaff),
@@ -194,6 +216,7 @@ function renderStorefrontHero(){
   // y compris pour un visiteur public — voir loadRestaurantIntoState).
   const ownerBtn = document.getElementById('ownerBackBtn');
   if(ownerBtn) ownerBtn.classList.toggle('hidden', !viewerIsStaff);
+  trProprioBarre();
 
   // Logo (header + menu mobile) — vrai logo du restaurateur, sinon une
   // icône générique. Nom du restaurant à côté, comme le thème d'origine.

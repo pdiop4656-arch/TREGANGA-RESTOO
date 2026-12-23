@@ -52,7 +52,7 @@ async function trpOuvrir() {
 function trpFermer(force) {
   if (!force && (trp.sauverT || trp.enCours)) { trpSauverMaintenant().then(() => trpFermer(true)); return; }
   const r = document.getElementById('trpEditeur'); if (r) r.remove();
-  document.body.classList.remove('trp-ouvert'); trp.ouvert = false; clearTimeout(trp.sauverT); trp.sauverT = 0;
+  document.body.classList.remove('trp-ouvert'); trp.ouvert = false; clearTimeout(trp.sauverT); trp.sauverT = 0; trp.codes = []; trp.arbre = []; trp.sel = null;
   if (typeof trThCharger === 'function') void trThCharger(true);
 }
 const trpClone = o => JSON.parse(JSON.stringify(o || {}));
@@ -64,15 +64,17 @@ function trpRendre() {
   const slug = window.__TR_DEMO ? 'apercu-demo' : (RESTAURANT.slug || '');
   const url = `/?resto=${encodeURIComponent(slug)}&tr_apercu_theme=${encodeURIComponent(trp.theme)}&tr_apercu_version=${encodeURIComponent(trp.version || '')}&tr_apercu_pour=${encodeURIComponent(RESTAURANT.id)}&tr_editeur=perso`;
   r.innerHTML = `<header class="trp-barre">
-      <div class="trp-g"><button class="trp-ico" type="button" onclick="trpQuitter()" title="Quitter l’éditeur" aria-label="Quitter l’éditeur">✕</button>
+      <div class="trp-g"><button class="trp-btn trp-retour" type="button" onclick="trpQuitter()" title="Fermer l’éditeur et revenir à votre espace de gestion">← Mon espace</button>
         <div class="trp-titre"><strong>${trpE(trp.nomTheme)}</strong><span id="trpStatut"></span></div></div>
       <div class="trp-c"><label class="trp-page" id="trpPageChoix" hidden><span class="sr">Page</span><select aria-label="Page affichée" onchange="trpAllerPage(this.value)"></select></label>
         <div class="trp-appareils" role="group" aria-label="Taille d’écran">${Object.entries(TRP_APPAREILS).map(([k, [l, svg]]) => `<button type="button" class="trp-ico ${trp.appareil === k ? 'actif' : ''}" data-app="${k}" aria-pressed="${trp.appareil === k}" title="${l}" aria-label="${l}" onclick="trpAppareil('${k}')">${svg}</button>`).join('')}</div>
         <button type="button" class="trp-ico" id="trpAnnuler" title="Annuler (Ctrl+Z)" aria-label="Annuler" onclick="trpAnnuler()">↶</button><button type="button" class="trp-ico" id="trpRetablir" title="Rétablir (Ctrl+Y)" aria-label="Rétablir" onclick="trpRetablir()">↷</button>
         <button type="button" class="trp-ico ${trp.inspecteur ? 'actif' : ''}" id="trpInsp" title="Sélection des éléments (désactivez pour naviguer dans le site)" aria-label="Sélection des éléments" aria-pressed="${trp.inspecteur}" onclick="trpInspecteur()"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 4l7 17 2.5-7.5L21 11z"/></svg></button></div>
       <div class="trp-d"><span class="trp-etat" id="trpEtat" aria-live="polite"></span>
-        <button type="button" class="trp-btn" onclick="trpApercuSeul()" id="trpApercuBtn">Aperçu</button>
-        <button type="button" class="trp-btn principal" onclick="trpPublier()" ${trp.lectureSeule ? 'disabled' : ''}>Publier</button></div></header>
+        <button type="button" class="trp-btn" onclick="trpApercuSeul()" id="trpApercuBtn" title="Voir votre site tel qu’il sera publié, sans les outils de modification">Prévisualiser</button>
+        <button type="button" class="trp-btn" onclick="trpVoirSitePublie()" title="Ouvrir la version actuellement en ligne dans un nouvel onglet">Voir le site publié ↗</button>
+        <button type="button" class="trp-btn" onclick="trpEnregistrer()" ${trp.lectureSeule ? 'disabled' : ''} title="Enregistrer le brouillon (non visible par vos clients)">Enregistrer</button>
+        <button type="button" class="trp-btn principal" onclick="trpPublier()" ${trp.lectureSeule ? 'disabled' : ''} title="Enregistrer puis mettre en ligne pour vos clients">Enregistrer et publier</button></div></header>
     <div class="trp-corps ${trp.apercuSeul ? 'apercu-seul' : ''}"><aside class="trp-panneau" id="trpPanneau" aria-label="Réglages"></aside>
       <main class="trp-scene" id="trpScene"><div class="trp-cadre" id="trpCadre"><iframe id="trpIframe" title="Aperçu de votre site" src="${trpE(url)}"></iframe></div></main></div>
     <div id="trpModale"></div>`;
@@ -80,7 +82,11 @@ function trpRendre() {
 }
 function trpMajBarre() {
   const st = document.getElementById('trpStatut');
-  if (st) st.innerHTML = trp.modifie ? '<span class="trp-pastille brouillon">Brouillon · non publié</span>' : trp.publieLe ? '<span class="trp-pastille publie">Publié</span>' : '<span class="trp-pastille">Thème d’origine</span>';
+  const hm = v => { try { return new Date(v).toLocaleString('fr-FR', {day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'}); } catch (e) { return ''; } };
+  if (st) st.innerHTML = (trp.sauverT || trp.enCours) ? '<span class="trp-pastille brouillon">Modifications en cours d’enregistrement…</span>'
+    : trp.erreur ? '<span class="trp-pastille erreur">Non enregistré — voir le message</span>'
+    : trp.modifie ? '<span class="trp-pastille brouillon">Brouillon enregistré · non publié (vos clients voient encore l’ancienne version)</span>'
+    : trp.publieLe ? `<span class="trp-pastille publie">En ligne · publié le ${trpE(hm(trp.publieLe))}</span>` : '<span class="trp-pastille">Thème d’origine (aucune personnalisation publiée)</span>';
   const et = document.getElementById('trpEtat'); if (et) et.textContent = trp.lectureSeule ? 'Lecture seule : personnalisation désactivée par TerangaResto' : trp.etat || '';
   const a = document.getElementById('trpAnnuler'), b = document.getElementById('trpRetablir'); if (a) a.disabled = !trp.hist.length; if (b) b.disabled = !trp.futur.length;
   const pc = document.getElementById('trpPageChoix');
@@ -96,7 +102,7 @@ function trpDimensionner() {
 window.addEventListener('resize', () => { if (trp.ouvert) trpDimensionner(); });
 function trpAppareil(k) { trp.appareil = k; document.querySelectorAll('#trpEditeur [data-app]').forEach(b => { b.classList.toggle('actif', b.dataset.app === k); b.setAttribute('aria-pressed', b.dataset.app === k); }); trpDimensionner(); trpMajPanneau(); }
 function trpInspecteur(v) { trp.inspecteur = v == null ? !trp.inspecteur : !!v; const b = document.getElementById('trpInsp'); if (b) { b.classList.toggle('actif', trp.inspecteur); b.setAttribute('aria-pressed', trp.inspecteur); } trpPoster({type: 'trp-actif', actif: trp.inspecteur}); }
-function trpApercuSeul() { trp.apercuSeul = !trp.apercuSeul; const c = document.querySelector('#trpEditeur .trp-corps'); if (c) c.classList.toggle('apercu-seul', trp.apercuSeul); const b = document.getElementById('trpApercuBtn'); if (b) b.textContent = trp.apercuSeul ? 'Retour à l’édition' : 'Aperçu'; trpInspecteur(!trp.apercuSeul); setTimeout(trpDimensionner, 30); }
+function trpApercuSeul() { trp.apercuSeul = !trp.apercuSeul; const c = document.querySelector('#trpEditeur .trp-corps'); if (c) c.classList.toggle('apercu-seul', trp.apercuSeul); const b = document.getElementById('trpApercuBtn'); if (b) b.textContent = trp.apercuSeul ? 'Retour à l’éditeur' : 'Prévisualiser'; trpInspecteur(!trp.apercuSeul); setTimeout(trpDimensionner, 30); }
 function trpAllerPage(ch) { trp.page = ch; trp.sel = null; trpEnvoyer(true); trpMajPanneau(); }
 
 /* ---------- communication avec l'aperçu ---------- */
@@ -467,9 +473,10 @@ function trpPanneauCode(sel) {
   const R = JSON.stringify, reel = {couleur: (i.style || {}).couleur, fond: i.fondReel || (i.style || {}).fond}, coul = (k, l) => trpChamp(l, trpCouleur(st[k], `trpSetCode(${R(cid)},${R(ch)},'style',VAL,'${k}')`, '', reel[k]));
   return `<div class="trp-sel-tete"><div><small>Élément sélectionné</small><strong>${trpE(i.reseau ? 'Réseau social' : lib)}</strong></div>
       <button type="button" class="trp-btn" onclick='trpPoster({type:"trp-parent-code",code:${J(cid)}})'>↑ Parent</button></div>
+    ${i.plat ? `<div class="trp-info-plat"><strong>Ce plat vient de votre menu.</strong> Son nom, sa photo et son prix se modifient dans « Menu » ; le choix des plats affichés se fait dans l’onglet <a href="#" onclick="trp.onglet='contenu';trp.sel=null;trpMajPanneau();return false">Contenu</a>. Ici, seule la mise en forme peut être changée.</div>` : ''}
     ${i.diaporama ? trpPanneauDiaporama(cid, i.diaporama) : ''}
-    ${i.feuille && tag !== 'img' ? trpSection('contenu', 'Contenu', trpChamp('Texte', `<textarea rows="${texte.length > 80 ? 5 : 2}" maxlength="2000" oninput='trpSetCode(${J(cid)},${J(ch)},"texte",this.value)'>${trpE(texte)}</textarea>`, 'Le texte remplace celui du thème pour votre site uniquement.')) : ''}
-    ${tag === 'img' && !i.diaporama ? trpSection('images', 'Image', `<div class="trp-image">${trpVignette(x.src || i.src)}<div class="trp-ligne"><button type="button" class="trp-btn principal" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"src",u);trpMajPanneau()})'>Remplacer</button>${x.src ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"src","");trpMajPanneau()'>Image d’origine</button>` : ''}</div></div>`) : ''}
+    ${i.feuille && tag !== 'img' && !i.plat ? trpSection('contenu', 'Contenu', trpChamp('Texte', `<textarea rows="${texte.length > 80 ? 5 : 2}" maxlength="2000" oninput='trpSetCode(${J(cid)},${J(ch)},"texte",this.value)'>${trpE(texte)}</textarea>`, 'Le texte remplace celui du thème pour votre site uniquement.')) : ''}
+    ${tag === 'img' && !i.diaporama && !i.plat ? trpSection('images', 'Image', `<div class="trp-image">${trpVignette(x.src || i.src)}<div class="trp-ligne"><button type="button" class="trp-btn principal" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"src",u);trpMajPanneau()})'>Remplacer</button>${x.src ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"src","");trpMajPanneau()'>Image d’origine</button>` : ''}</div></div>`) : ''}
     ${tag !== 'img' && !i.diaporama && (i.fondImage || st.fondImage) ? trpSection('images', 'Photo de couverture / de fond', `<div class="trp-image">${st.fondImage === 'aucune' ? '<p class="trp-aide">Aucune photo : la couverture affiche simplement le fond du thème.</p>' : trpVignette(st.fondImage || ((/url\(["']?([^"')]+)/.exec(i.fondImage) || [])[1]))}<div class="trp-ligne"><button type="button" class="trp-btn principal" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"style",u,"fondImage");trpMajPanneau()})'>${st.fondImage === 'aucune' ? 'Ajouter une photo' : 'Remplacer la photo'}</button>${st.fondImage !== 'aucune' ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"style","aucune","fondImage");trpMajPanneau()'>Retirer la photo</button>` : ''}${st.fondImage ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"style","","fondImage");trpMajPanneau()'>Photo d’origine</button>` : ''}</div></div>`) : ''}
     ${tag !== 'img' && i.feuille ? trpSection('logo', 'Remplacer par une image (logo…)', `<div class="trp-image">${x.image ? trpVignette(x.image) : ''}<div class="trp-ligne"><button type="button" class="trp-btn ${x.image ? '' : 'principal'}" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"image",u);trpMajPanneau()})'>${x.image ? 'Changer l’image' : 'Importer une image à la place du texte'}</button>${x.image ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"image","");trpMajPanneau()'>Revenir au texte</button>` : ''}</div><p class="trp-aide">Proportions conservées, hauteur adaptée à l’en-tête.</p></div>`) : ''}
     ${tag === 'a' ? trpSection('liens', i.reseau ? 'Réseau social' : 'Lien et destination', `${trpChamp('Destination', `<select onchange='if(this.value)trpSetCode(${J(cid)},${J(ch)},"href",this.value)'><option value="">Choisir une destination…</option>${trpDestinations().map(([v, l]) => `<option value="${trpE(v)}">${trpE(l)}</option>`).join('')}</select>`)}
@@ -639,11 +646,48 @@ async function trpPublierConfirmer(puisFermer) {
   const b = document.getElementById('trpPublierOk'); if (b) { b.disabled = true; b.textContent = 'Publication…'; }
   try {
     const r = await trpRpc('tr_theme_perso_publier', {p_restaurant: RESTAURANT.id, p_theme: trp.theme, p_maj_le_lu: trp.majLe || null});
-    trp.majLe = r.brouillon_maj_le; trp.publieLe = r.publie_le; trp.modifie = false; trp.etat = 'Publié à ' + new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
-    try { trp.L = await trpRpc('tr_theme_perso_lire', {p_restaurant: RESTAURANT.id}); } catch (e) {}
-    trpFermerModale(); toast('Votre site est publié.'); if (puisFermer) { trpFermer(true); return; } trpMajBarre(); trpMajPanneau();
+    trp.majLe = r.brouillon_maj_le; trp.publieLe = r.publie_le;
+    // Vérification : le site public lit-il réellement la version que vous venez de publier ?
+    const v = await trpVerifierPublication();
+    if (!v.ok) { trpFermerModale(); trp.etat = 'Publication non confirmée : ' + v.message; trpMajBarre(); trpModale(`<h3>La publication n’a pas pu être confirmée</h3><p>${trpE(v.message)}</p><p class="trp-aide">Vos modifications restent enregistrées en brouillon. Réessayez dans un instant ; si le problème persiste, contactez TerangaResto.</p><div class="trp-ligne fin"><button type="button" class="trp-btn principal" onclick="trpFermerModale()">Compris</button></div>`); return; }
+    trp.modifie = false; trp.etat = 'Publié et vérifié à ' + new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'}) + ' : votre site est en ligne';
+    if (typeof trThemeAnnoncerPublication === 'function') trThemeAnnoncerPublication(RESTAURANT.id);
+    trpFermerModale();
+    trpModale(`<h3>Votre site est en ligne ✓</h3><p>La nouvelle version est publiée et le site public la lit bien. Vos clients la voient dès maintenant.</p><div class="trp-ligne fin"><button type="button" class="trp-btn" onclick="trpFermerModale()${puisFermer ? ';trpFermer(true)' : ''}">${puisFermer ? 'Retour à mon espace' : 'Continuer à modifier'}</button><button type="button" class="trp-btn principal" onclick="trpVoirSitePublie()${puisFermer ? ';trpFermerModale();trpFermer(true)' : ''}">Voir le site publié ↗</button></div>`);
+    toast('Publié et vérifié : votre site est en ligne.');
+    trpMajBarre(); trpMajPanneau();
   } catch (e) { trpFermerModale(); if (e.code === '40001') trpModaleConflit(e.message); else toast('Publication impossible : ' + e.message); }
 }
+
+/* Comparaison stable (ordre des clés indifférent) : la base renvoie le JSON avec un ordre de clés différent. */
+function trpStable(o) { if (Array.isArray(o)) return '[' + o.map(trpStable).join(',') + ']'; if (o && typeof o === 'object') return '{' + Object.keys(o).sort().map(k => JSON.stringify(k) + ':' + trpStable(o[k])).join(',') + '}'; return JSON.stringify(o === undefined ? null : o); }
+function trpPropre(o) { return JSON.parse(JSON.stringify(trpNettoyer(trpClone(o || {})))); }
+/* Publication vérifiée : relit (1) ce qui est enregistré et publié pour ce restaurant, (2) ce que le site public lit
+   réellement (tr_theme_perso_public, la fonction utilisée par le site) et compare avec l'éditeur. */
+async function trpVerifierPublication() {
+  try {
+    const [L, pub] = await Promise.all([trpRpc('tr_theme_perso_lire', {p_restaurant: RESTAURANT.id}), trpRpc('tr_theme_perso_public', {p_restaurant: RESTAURANT.id})]);
+    trp.L = L;
+    if (!L || L.theme_id !== trp.theme) return {ok: false, message: 'Le thème de votre site a changé pendant la modification. Rouvrez l’éditeur.'};
+    if (trpStable(trpPropre(L.publie)) !== trpStable(trpPropre(trp.S))) return {ok: false, message: 'La version publiée ne correspond pas à celle de l’éditeur.'};
+    if (!pub || pub.theme_id !== trp.theme || trpStable(trpPropre(pub.surcharges)) !== trpStable(trpPropre(trp.S))) return {ok: false, message: 'Le site public ne lit pas encore cette version.'};
+    return {ok: true};
+  } catch (e) { return {ok: false, message: e.message || 'Vérification impossible (connexion).'}; }
+}
+/* « Enregistrer » : brouillon envoyé PUIS relu sur le serveur ; jamais de confirmation sans relecture conforme. */
+async function trpEnregistrer() {
+  await trpSauverMaintenant();
+  if (trp.erreur) { toast('Brouillon NON enregistré : ' + trp.erreur.message, true); return false; }
+  try {
+    const L = await trpRpc('tr_theme_perso_lire', {p_restaurant: RESTAURANT.id});
+    if (!L || L.theme_id !== trp.theme || trpStable(trpPropre(L.brouillon)) !== trpStable(trpPropre(trp.S))) throw new Error('le serveur ne renvoie pas la version de l’éditeur');
+    trp.L = L; trp.modifie = !!L.modifie;
+    trp.etat = `Brouillon enregistré et vérifié à ${new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'})}` + (trp.modifie ? ' — non visible par vos clients tant que vous ne publiez pas' : '');
+    trpMajBarre(); toast(trp.modifie ? 'Brouillon enregistré. Cliquez sur « Enregistrer et publier » pour le mettre en ligne.' : 'Enregistré : identique à la version en ligne.');
+    return true;
+  } catch (e) { trp.etat = 'Enregistrement non confirmé : ' + e.message; trpMajBarre(); toast('Enregistrement non confirmé : ' + e.message, true); return false; }
+}
+function trpVoirSitePublie() { const u = '/?resto=' + encodeURIComponent(RESTAURANT.slug || ''); const w = window.open(u, '_blank', 'noopener'); if (!w) location.href = u; }
 
 /* ---------- quitter ---------- */
 async function trpQuitter() {
@@ -667,7 +711,8 @@ function trpFermerModale() { const m = document.getElementById('trpModale'); if 
 function trpStyles() {
   if (document.getElementById('trpStyles')) return;
   const s = document.createElement('style'); s.id = 'trpStyles';
-  s.textContent = `.trp-viv{list-style:none;margin:6px 0 10px;padding:0;display:grid;gap:6px}.trp-viv-l{display:flex;align-items:center;gap:8px;padding:6px;border:1px solid rgba(127,127,127,.22);border-radius:10px;background:rgba(127,127,127,.04)}.trp-viv-l.masque{opacity:.55}.trp-viv-ph{flex:0 0 34px;height:34px;border-radius:8px;background:#ddd center/cover;display:flex;align-items:center;justify-content:center;font-weight:700;color:#666}.trp-viv-n{flex:1;min-width:0;display:flex;flex-direction:column}.trp-viv-n b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.trp-viv-n small{font-size:11px;opacity:.7}.trp-viv-a{display:flex;gap:2px;align-items:center}.trp-viv-a .trp-ico{width:28px;height:28px}.trp-viv-sw{font-size:12px;display:flex;gap:4px;align-items:center;white-space:nowrap}.trp-viv-q{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid rgba(127,127,127,.35);border-radius:8px;margin-bottom:6px}
+  s.textContent = `.trp-info-plat{margin:8px 0 12px;padding:10px 12px;border-radius:10px;background:#eef6ff;color:#1e3a5f;font-size:12.5px;line-height:1.5}.trp-retour{font-weight:700;white-space:nowrap}.trp-pastille.erreur{background:#fde8e8;color:#9b1c1c}
+.trp-viv{list-style:none;margin:6px 0 10px;padding:0;display:grid;gap:6px}.trp-viv-l{display:flex;align-items:center;gap:8px;padding:6px;border:1px solid rgba(127,127,127,.22);border-radius:10px;background:rgba(127,127,127,.04)}.trp-viv-l.masque{opacity:.55}.trp-viv-ph{flex:0 0 34px;height:34px;border-radius:8px;background:#ddd center/cover;display:flex;align-items:center;justify-content:center;font-weight:700;color:#666}.trp-viv-n{flex:1;min-width:0;display:flex;flex-direction:column}.trp-viv-n b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.trp-viv-n small{font-size:11px;opacity:.7}.trp-viv-a{display:flex;gap:2px;align-items:center}.trp-viv-a .trp-ico{width:28px;height:28px}.trp-viv-sw{font-size:12px;display:flex;gap:4px;align-items:center;white-space:nowrap}.trp-viv-q{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid rgba(127,127,127,.35);border-radius:8px;margin-bottom:6px}
 
   body.trp-ouvert{overflow:hidden}
   #trpEditeur{position:fixed;inset:0;z-index:9000;background:#eef0f3;display:flex;flex-direction:column;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2230}

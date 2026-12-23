@@ -80,7 +80,11 @@ function trThemesLireEtat(connecte) {
       }
       // Images de la boutique lues dès l'ouverture du module : elles sont prêtes quand la rubrique s'affiche.
       try { if (typeof trThemeImagesCharger === 'function') trThemeImagesCharger(); } catch (e) {}
-      if (trThemesG.demandeUrl && typeof setDashSection === 'function' && document.getElementById('dashContent')) { trThemesG.demandeUrl = false; setDashSection('themes'); }
+      if (trThemesG.demandeUrl && typeof setDashSection === 'function' && document.getElementById('dashContent')) {
+        trThemesG.demandeUrl = false; setDashSection('themes');
+        // Arrivée depuis « Modifier mon site » (barre du restaurateur sur son site) : l'éditeur s'ouvre directement.
+        try { const q = new URLSearchParams(location.search); if (q.get('editer') === '1' && typeof trpOuvrir === 'function') { q.delete('editer'); history.replaceState(history.state, '', location.pathname + '?' + q.toString() + location.hash); setTimeout(() => trpOuvrir(), 200); } } catch (e) {}
+      }
     });
 }
 // Ordinateur : entrée du menu latéral placée exactement entre « Personnel » et « Paramètres ».
