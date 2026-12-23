@@ -159,6 +159,8 @@ function trThemeCss(def, perso) {
   r.push(`${P} .tr-theme-cache{display:none!important}`);
   // Page construite : les sections classiques non utilisées par la page sont masquées (elles restent dans le DOM).
   r.push(`#view-storefront.trb-actif > :is(header#tgHeader, aside#tgMobileMenu, #tgOverlay, section, footer.tg-footer){display:none!important}`);
+  // Bouton « Retour au tableau de bord » (propriétaire connecté) : jamais par-dessus le menu du thème (coin haut droit).
+  r.push(`body:has(#view-storefront.trb-actif) #ownerBackBtn{top:auto!important;bottom:88px!important;right:14px!important}`);
   return r.join('\n');
 }
 
@@ -208,7 +210,7 @@ function trThemePageConstruite(sf, theme) {
     const ed = trThemeEditeurDemande(), perso = trThemeEditeurPerso(), S = theme.surcharges && typeof theme.surcharges === 'object' ? theme.surcharges : null;
     page.classList.toggle('trb-mode-edition', ed);
     TRB.rendre(S ? TRB.appliquerSurcharges(theme.definition, S) : theme.definition, page, {editeur: ed, page: (ed || perso) && theme.page_editee != null ? theme.page_editee : null,
-      reseaux: S && Array.isArray(S.reseaux) ? S.reseaux : null, logo: S ? S.logo : null, typo: S ? S.typo : null, retouches: S ? S.code : null, inspecteurCode: perso, surCode: ed ? (id, r) => { try { window.parent.postMessage({type: 'trb-code-retire', id, retirees: r}, location.origin); } catch (e) {} } : null});
+      reseaux: S && Array.isArray(S.reseaux) ? S.reseaux : null, logo: S ? S.logo : null, typo: S ? S.typo : null, retouches: S ? S.code : null, vivant: S ? S.vivant : null, inspecteurCode: perso, surCode: ed ? (id, r) => { try { window.parent.postMessage({type: 'trb-code-retire', id, retirees: r}, location.origin); } catch (e) {} } : null});
     if (ed) trThemeChargerCanevas();
     if (perso) trThemeChargerInspecteurPerso();
     try { if (ed) window.parent.postMessage({type: 'trb-rendu', ok: true}, location.origin); } catch (e) {}
@@ -284,7 +286,8 @@ async function trThemeCharger(restaurantId) {
   }
   // Personnalisation PUBLIÉE de ce restaurant (lue en parallèle ; absente = thème tel quel).
   const [{data, error}, perso] = await Promise.all([supabaseClient.rpc('tr_theme_vitrine', {p_restaurant: restaurantId}),
-    supabaseClient.rpc('tr_theme_perso_public', {p_restaurant: restaurantId}).then(r => r.data).catch(() => null)]);
+    supabaseClient.rpc('tr_theme_perso_public', {p_restaurant: restaurantId}).then(r => { if (r.error) trThemeEtat.persoEchouee = true; return r.data; }).catch(() => { trThemeEtat.persoEchouee = true; return null; })]);
+  trThemeEtat.lectureEchouee = !!error || !!trThemeEtat.persoEchouee; trThemeEtat.persoEchouee = false;
   if (error) return null;               // fonction absente (migration non appliquée) : apparence classique
   if (data && perso && perso.surcharges && perso.theme_id === data.theme_id) data.surcharges = perso.surcharges;
   return data || null;
@@ -296,13 +299,42 @@ async function trThemeCharger(restaurantId) {
    3. Repli : sans réponse après TR_THEME_ATTENTE_MAX_MS, le site s'affiche (jamais d'écran blanc permanent) ;
       en cas d'erreur, apparence classique immédiatement. */
 const TR_THEME_ATTENTE_MAX_MS = 4000;
+/* Copie locale du dernier thème affiché (par restaurant) : à la visite suivante, le site s'affiche tout de suite avec
+   son thème au lieu d'attendre les lectures serveur (~1 à 3 s sur mobile). La version serveur est TOUJOURS relue
+   aussitôt : si elle diffère (publication, changement de thème, retrait), elle remplace la copie et la page est
+   redessinée. Jamais utilisée pour les aperçus et l'éditeur. Navigation privée / stockage plein : ignorée. */
+const TR_THEME_COPIE = 'trThemeCopie:';
+function trThemeCopieLire(id) {
+  try { const x = JSON.parse(localStorage.getItem(TR_THEME_COPIE + id) || 'null'); return x && x.v === 1 && Date.now() - x.t < 30 * 864e5 ? x : null; } catch (e) { return null; }
+}
+function trThemeCopieEcrire(id, data) {
+  try { if (data) localStorage.setItem(TR_THEME_COPIE + id, JSON.stringify({v: 1, t: Date.now(), data})); else localStorage.setItem(TR_THEME_COPIE + id, JSON.stringify({v: 1, t: Date.now(), data: null})); }
+  catch (e) { try { Object.keys(localStorage).filter(k => k.indexOf(TR_THEME_COPIE) === 0).forEach(k => localStorage.removeItem(k)); } catch (x) {} }
+}
+const trThemeSignature = t => t ? JSON.stringify([t.theme_id, t.version_id, t.empreinte || '', t.surcharges || null, t.personnalisation || null]) : 'aucun';
 function trThemePrecharger(restaurantId) {
   try {
     if (!restaurantId || typeof supabaseClient === 'undefined') return;
     if (trThemeEtat.restaurantId === restaurantId && trThemeEtat.promesse) return;
     trThemeEtat.restaurantId = restaurantId; trThemeEtat.theme = null; trThemeEtat.pret = false; trThemeEtat.erreur = null; trThemeEtat.signale = false;
-    trThemeEtat.promesse = trThemeCharger(restaurantId)
-      .then(t => { if (trThemeEtat.restaurantId === restaurantId) { trThemeEtat.theme = t; trThemeEtat.pret = true; } return t; })
+    const copie = trThemeParametresApercu() ? null : trThemeCopieLire(restaurantId);
+    const serveur = trThemeCharger(restaurantId);
+    if (copie) {
+      trThemeEtat.theme = copie.data; trThemeEtat.pret = true; trThemeEtat.depuisCopie = true;
+      trThemeEtat.promesse = Promise.resolve(copie.data);
+      serveur.then(t => {
+        if (trThemeEtat.restaurantId !== restaurantId) return;
+        trThemeEtat.depuisCopie = false;
+        if (trThemeEtat.lectureEchouee) return;   // lecture serveur en échec (thème ou personnalisation) : la copie reste affichée
+        trThemeCopieEcrire(restaurantId, t);
+        if (trThemeSignature(t) === trThemeSignature(copie.data)) return;
+        trThemeEtat.theme = t;
+        if (typeof RESTAURANT !== 'undefined' && RESTAURANT && RESTAURANT.id === restaurantId && document.getElementById('view-storefront')) trThemeAppliquerDom(t);
+      }).catch(() => { trThemeEtat.depuisCopie = false; });
+      return;
+    }
+    trThemeEtat.promesse = serveur
+      .then(t => { if (trThemeEtat.restaurantId === restaurantId) { trThemeEtat.theme = t; trThemeEtat.pret = true; if (!trThemeParametresApercu()) trThemeCopieEcrire(restaurantId, t); } return t; })
       .catch(err => { if (trThemeEtat.restaurantId === restaurantId) { trThemeEtat.erreur = err; trThemeEtat.pret = true; } return null; });
   } catch (e) { /* jamais bloquant pour la vitrine */ }
 }

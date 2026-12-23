@@ -525,9 +525,21 @@
   }
 
   /* ------------------------------------------------------------------ blocs de code */
-  const donneesPubliques = () => ({restaurant: {nom: nomResto(), type: R().type || '', ville: R().city || '', telephone: R().phone || '', adresse: R().address || ''},
-    produits: produitsVisibles().slice(0, 200).map(p => ({id: p.id, nom: p.name, description: p.desc || '', prix: p.price, categorie: p.cat, disponible: p.available !== false, photo: urlImg(p.photo || '') || ''})),
-    categories: categories().map(c => ({cle: c.cle, libelle: c.libelle}))});
+  // Données publiques transmises aux blocs isolés (window.TR_DONNEES) : jamais de donnée privée (équipe, commandes, clients).
+  const donneesPubliques = vc => {
+    const r = R(), soc = r.social || {}, v = vc || {};
+    const wa = soc.whatsapp && soc.whatsapp.enabled && soc.whatsapp.value ? String(soc.whatsapp.value).replace(/\D/g, '').slice(0, 15) : '';
+    const resa = SRC ? {actif: true, creneaux: ['12:30', '13:00', '19:30', '20:00', '20:30'], personnes_max: 12} : (window.__trResaConfig || null);
+    return {restaurant: {nom: nomResto(), type: r.type || '', ville: r.city || '', telephone: r.phone || '', adresse: r.address || '', whatsapp: wa,
+        horaires: Array.isArray(r.hours) && r.hours.length === 7 ? r.hours.map(h => ({open: !!(h && h.open), from: String((h && h.from) || ''), to: String((h && h.to) || '')})) : null,
+        galerie: (Array.isArray(r.galleryPhotos) ? r.galleryPhotos : []).map(x => urlImg(typeof x === 'string' ? x : (x && x.url) || '')).filter(u => u && !/^data:/.test(u)).slice(0, 12)},
+      produits: produitsVisibles().slice(0, 200).map(p => ({id: p.id, nom: p.name, description: p.desc || '', prix: p.price, categorie: p.cat, disponible: p.available !== false,
+        photo: urlImg(p.photo || '') || '', vignette: (!SRC && typeof trVignetteUrl === 'function' && trVignetteUrl(urlImg(p.photo || '') || '')) || '', variantes: !!(Array.isArray(p.variants) && p.variants.length)})),
+      categories: categories().map(c => ({cle: c.cle, libelle: c.libelle, accueil: c.accueil !== false})),
+      vivant: v.vivant && typeof v.vivant === 'object' ? v.vivant : {}, theme: String(v.nomTheme || ''), page: String(v.page || ''), pages: Array.isArray(v.pages) ? v.pages : null,
+      edition: !!v.edition, resa: resa ? {actif: !!resa.actif, creneaux: Array.isArray(resa.creneaux) ? resa.creneaux : [], personnes_max: Number(resa.personnes_max) || 12} : null,
+      panier: !SRC && typeof cartCount === 'function' ? cartCount() : 0};
+  };
   /* Hauteur d'un bloc de code isolé : bas réel du contenu (et non documentElement.scrollHeight, qui ne descend
      jamais sous la hauteur actuelle du cadre et laissait un espace blanc après le pied de page). Les éléments fixes
      (tiroirs, notifications) et le contenu masqué par un conteneur à débordement caché sont ignorés. */
@@ -587,6 +599,178 @@ if(!(/^#\\/?(r[ée]serv|booking)/i.test(h)||(/r[ée]serv/i.test(t)&&t.length<60)
 var ci=null;try{ci=h.length>1?document.getElementById(decodeURIComponent(h.slice(1))):null}catch(x){}var fo=ci?(ci.tagName==='FORM'?ci:ci.querySelector('form')):null;if(!fo)fo=[].slice.call(document.forms).filter(estResa)[0];
 e.preventDefault();if(fo){parent.postMessage({trbPont:ID,action:'defiler',y:Math.round(fo.getBoundingClientRect().top+scrollY)},'*');var x=champs(fo).nom||fo.querySelector('input');if(x)setTimeout(function(){try{x.focus({preventScroll:true})}catch(_){}},600)}else parent.postMessage({trbPont:ID,action:'reserver'},'*')});
 tous();addEventListener('load',tous);setTimeout(tous,1200)})();`;
+  /* « Couche vivante » des blocs isolés (thèmes Teranga et suivants) : relie le modèle aux VRAIES données du restaurant.
+     Exécutée avant le JavaScript du thème : identité et coordonnées réelles, plats et catégories réels (choix du
+     restaurateur : vedettes, ordre et catégories de la carte), « Ajouter au panier » relié au panier TerangaResto,
+     liens « #/page » transmis à la page (le cadre ne navigue jamais lui-même), pages masquées ou réservations
+     désactivées retirées des menus, formulaire de contact envoyé par WhatsApp/SMS, sections vides masquées sur le
+     site public mais signalées dans l'éditeur, priorité de chargement à la photo de couverture. */
+  const TR_CODE_VIVANT = String.raw`(function(){'use strict';
+var ID=__ID__,PARTIEL=__PARTIEL__,D=window.TR_DONNEES||{},R=D.restaurant||{},V=D.vivant||{},ED=!!D.edition,cats=[],prods=[],panierN=0;
+function $(s,r){return (r||document).querySelector(s)}
+function $$(s,r){return [].slice.call((r||document).querySelectorAll(s))}
+function post(o){o.trbPont=ID;try{parent.postMessage(o,'*')}catch(e){}}
+function inspecte(){return !!window.__trInspActif}
+function txt(e,t){if(e)e.textContent=t}
+function prix(n){return Math.round(Number(n)||0).toLocaleString('fr-FR').replace(/[\u202f\u00a0\s]/g,'\u00a0')}
+function initiales(n){var m=String(n||'').trim().split(/\s+/).filter(function(x){return /^[A-Za-zÀ-ÿ0-9]/.test(x)});return (m.length>1?m[0][0]+m[1][0]:(m[0]||'?').slice(0,2)).toUpperCase()}
+var st=document.createElement('style');st.textContent='.tr-sans-photo{display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-height:170px;aspect-ratio:4/3;background:linear-gradient(135deg,rgba(127,127,127,.22),rgba(127,127,127,.07));font:600 40px/1 Georgia,serif;letter-spacing:.04em;color:inherit;opacity:.9}'+
+'.tr-ajouter{cursor:pointer;font:inherit}.tr-ajouter[aria-disabled=true]{opacity:.55;cursor:not-allowed}.tr-indispo{opacity:.72}[data-tr-produit]{cursor:pointer}'+
+'.tr-panier-btn{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font:inherit}.tr-panier-btn b{display:inline-flex;min-width:20px;height:20px;padding:0 6px;border-radius:99px;align-items:center;justify-content:center;font-size:11px;background:currentColor}.tr-panier-btn b span{filter:invert(1)}'+
+'.tr-vide-edition{outline:2px dashed rgba(127,127,127,.6);outline-offset:-8px;position:relative}.tr-vide-edition:before{content:attr(data-tr-vide);position:absolute;z-index:5;left:16px;top:16px;max-width:calc(100% - 32px);padding:8px 12px;border-radius:8px;background:#1f2937;color:#fff;font:500 13px/1.4 system-ui,sans-serif}'+
+'.lightbox{position:absolute!important;top:var(--tr-vue-haut,0px)!important;bottom:auto!important;height:var(--tr-vue-h,100vh)!important}'+
+'.tr-masque{display:none!important}';
+document.head.appendChild(st);
+
+/* ---------- identité du restaurant (à la place du nom de démonstration du thème) ---------- */
+function identite(){
+  // Nom de démonstration du modèle lu dans son propre logo (pied de page « TERANGA SOLEIL », mot-symbole…).
+  var nom=String(R.nom||'').trim(),lg=$('.footer-brand b')||$('.brand-word')||$('.brand b'),th=String(D.theme||(lg&&lg.textContent)||'').replace(/\s+/g,' ').trim();if(!nom)return;if(th.length<4)th='';
+  $$('.brand-word').forEach(function(e){txt(e,nom)});
+  $$('.brand').forEach(function(b){var t=$('b',b);if(t)txt(t,nom);var s=$('small',b);if(s&&th&&new RegExp(th.split(/\s+/).pop(),'i').test(s.textContent))txt(s,(R.type||'Restaurant').toUpperCase());
+    var m=$('.brand-mark',b);if(m&&/^[A-Za-zÀ-ÿ]{1,3}$/.test((m.textContent||'').trim()))txt(m,initiales(nom))});
+  if(th){var src=th.replace(/[.*+?^$\{\}()|[\]\\]/g,'\\$&'),re=new RegExp(src,'gi'),re1=new RegExp(src,'i'),w=document.createTreeWalker(document.body,4),n,l=[];while((n=w.nextNode()))if(re1.test(n.nodeValue))l.push(n);
+    l.forEach(function(n){n.nodeValue=n.nodeValue.replace(re,function(m){return m===m.toUpperCase()?nom.toUpperCase():nom})})}
+  // Mentions de démonstration du modèle : jamais visibles sur un vrai site.
+  var REMP=[[/champs d.exemple|à remplacer avant publication/i,'Nos coordonnées et nos horaires, pour préparer votre venue.'],[/une fois le formulaire connect|pr[êe]t à être reli/i,'Indiquez vos préférences : l’équipe vous recontacte pour confirmer votre table.'],
+    [/à adapter à votre établissement/i,'Nos plats, nos prix et nos catégories, mis à jour par le restaurant.']];
+  var nomBas=nom.toLowerCase();
+  $$('body *').forEach(function(e){if(e.children.length||/^(SCRIPT|STYLE|OPTION|TITLE|TEXTAREA|INPUT|SELECT)$/.test(e.tagName)||e.closest('form .tr-resa-etat'))return;var t=e.textContent||'';if(!t.trim()||t.toLowerCase().indexOf(nomBas)>=0)return;
+    for(var i=0;i<REMP.length;i++)if(REMP[i][0].test(t)){e.textContent=REMP[i][1];return}
+    if(/d[ée]monstration|\bd[ée]mo\b|à personnaliser|à renseigner|à remplacer|à modifier avant|prix d.exemple|prix indicatifs|connexion requise/i.test(t))e.classList.add('tr-masque')});
+  $$('img[alt]').forEach(function(i){if(/d[ée]monstration|\bd[ée]mo\b/i.test(i.alt))i.alt='Photo d’ambiance — '+nom});
+}
+/* ---------- coordonnées réelles ---------- */
+var JOURS=['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
+function horairesTexte(){var h=R.horaires;if(!Array.isArray(h)||h.length!==7)return '';var g=[];h.forEach(function(x,i){var v=x&&x.open?(x.from+'–'+x.to):'Fermé',d=g[g.length-1];if(d&&d.v===v)d.f=i;else g.push({d:i,f:i,v:v})});
+  return g.map(function(x){return (x.d===x.f?JOURS[x.d]:JOURS[x.d]+'–'+JOURS[x.f])+' : '+x.v.replace(/:/g,'h')}).join(' · ')}
+function coordonnees(){
+  var adr=[R.adresse,R.ville].filter(Boolean).join(', '),tel=String(R.telephone||'').trim(),hor=horairesTexte();
+  // Téléphone absent du modèle : une ligne est ajoutée sur le modèle des autres coordonnées.
+  var cds=$$('.contact-detail');if(tel&&cds.length&&!cds.some(function(c){return /t[ée]l[ée]phone|appel/i.test((($('b',c)||{}).textContent)||'')})){var nv=cds[0].cloneNode(true);txt($('b',nv),'Téléphone');cds[0].parentNode.insertBefore(nv,cds[0].nextSibling)}
+  $$('.contact-detail').forEach(function(c){var b=$('b',c),s=$('span',c)||c.lastElementChild,k=(b&&b.textContent||'').toLowerCase();if(!s||s===b)return;
+    if(/adresse/.test(k)){if(adr)txt(s,adr);else c.classList.add('tr-masque')}
+    else if(/t[ée]l[ée]phone|appel/.test(k)){if(tel){s.innerHTML='';var a=document.createElement('a');a.href='tel:'+tel.replace(/[^+0-9]/g,'');a.textContent=tel;s.appendChild(a)}else c.classList.add('tr-masque')}
+    else if(/horaire/.test(k)){if(hor){txt(b,'Horaires');txt(s,hor)}}});
+  $$('.footer-main p').forEach(function(p){if(/adresse|Dakar, Sénégal/i.test(p.textContent||'')&&/<br/i.test(p.innerHTML)){p.textContent='';var l=[R.adresse,R.ville].filter(Boolean);if(tel)l.push(tel);if(!l.length){p.classList.add('tr-masque');return}l.forEach(function(x,i){if(i)p.appendChild(document.createElement('br'));p.appendChild(document.createTextNode(x))})}});
+}
+/* ---------- produits réels ---------- */
+function prepDonnees(){
+  var dispo={};(D.categories||[]).forEach(function(c){dispo[c.cle]=c});
+  var ordre=Array.isArray(V.categories)&&V.categories.length?V.categories.filter(function(k){return dispo[k]}):(D.categories||[]).map(function(c){return c.cle});
+  var masq=V.categoriesMasquees||[];cats=ordre.filter(function(k){return masq.indexOf(k)<0}).map(function(k){return dispo[k]});
+  var rang={};cats.forEach(function(c,i){rang[c.cle]=i});
+  prods=(D.produits||[]).filter(function(p){return p&&p.nom&&(p.categorie==null||p.categorie===''||rang[p.categorie]!=null)}).map(function(p,i){return {p:p,i:i}})
+    .sort(function(a,b){var x=rang[a.p.categorie],y=rang[b.p.categorie];x=x==null?999:x;y=y==null?999:y;return x-y||a.i-b.i}).map(function(x){return x.p});
+}
+function catDe(p){for(var i=0;i<cats.length;i++)if(cats[i].cle===p.categorie)return cats[i];return null}
+var SEL_CARTE='.dish-card,.menu-item,.product-card,.plat-card,[data-tr-produit-modele]';
+function groupes(){var g=[],vus=[];$$(SEL_CARTE).forEach(function(c){var p=c.parentElement;if(!p||vus.indexOf(p)>=0)return;if(c.parentElement.closest(SEL_CARTE))return;vus.push(p);
+  var l=[].slice.call(p.children).filter(function(x){return x.matches(SEL_CARTE)});if(!p.__trModele)p.__trModele={el:l[0].cloneNode(true),n:l.length};g.push(p)});return g}
+function estCarte(cont){var s=cont.closest('section')||cont.parentElement;return !!(cont.matches('.menu-grid,.menu-list,[data-tr-carte]')||(s&&s.parentElement&&$('[data-filter]',s.parentElement)))}
+function remplirCarte(c,p){var cat=catDe(p),indispo=p.disponible===false;
+  c.setAttribute('data-category',cat?cat.libelle:'');c.setAttribute('data-tr-produit',p.id);c.removeAttribute('hidden');c.classList.toggle('tr-indispo',indispo);
+  var img=$('img',c);if(img){if(p.photo){img.onerror=null;if(p.vignette){img.onerror=function(){this.onerror=null;this.src=p.photo};img.src=p.vignette}else img.src=p.photo;img.alt=p.nom;img.removeAttribute('srcset');img.setAttribute('loading','lazy');img.setAttribute('decoding','async')}else{var ph=document.createElement('span');ph.className='tr-sans-photo';ph.setAttribute('aria-hidden','true');ph.textContent=initiales(p.nom);img.parentNode.replaceChild(ph,img)}}
+  $$('[class*=category],[class*=categorie],.menu-item-image>span,.dish-image>span',c).forEach(function(e){if(e.closest(SEL_CARTE)!==c)return;if(cat)txt(e,cat.libelle);else e.classList.add('tr-masque')});
+  var t=$('h2,h3,h4',c);txt(t,p.nom);
+  var d=null;$$('p',c).some(function(x){if(!x.querySelector('a,button,strong,[class*=price]')&&!/price|prix/.test(x.className)){d=x;return true}});if(d){if(p.description){txt(d,p.description);d.classList.remove('tr-masque')}else d.classList.add('tr-masque')}
+  var pr=$('[class*=price],[class*=prix]',c)||$('[class*=bottom] strong,[class*=meta] strong,strong',c);if(pr){if($('small',pr))pr.innerHTML=prix(p.prix)+' <small>FCFA</small>';else txt(pr,prix(p.prix)+'\u00a0FCFA')}
+  // Les liens du modèle gardent leur balise (donc le style du thème) et deviennent « Ajouter au panier ».
+  var aj=null;$$('a,button',c).forEach(function(a){if(a.closest(SEL_CARTE)!==c)return;
+    if($('img,.tr-sans-photo',a)){a.setAttribute('href','#');a.setAttribute('data-tr-ouvrir',p.id);a.setAttribute('aria-label','Voir '+p.nom);return}
+    if(aj){a.classList.add('tr-masque');return}aj=a});
+  if(!aj){var z=pr&&pr.parentElement||c;aj=document.createElement('a');aj.className='text-link';z.appendChild(aj)}
+  aj.classList.add('tr-ajouter');aj.setAttribute('href','#');aj.setAttribute('role','button');aj.setAttribute('data-tr-ajouter',p.id);
+  if(indispo)aj.setAttribute('aria-disabled','true');else aj.removeAttribute('aria-disabled');
+  aj.textContent=indispo?'Indisponible':(p.variantes?'Choisir ↗':'Ajouter +');aj.setAttribute('aria-label',(indispo?'Indisponible : ':'Ajouter au panier : ')+p.nom);
+}
+function vedettes(n){var l=[];if(Array.isArray(V.vedettes)&&V.vedettes.length){V.vedettes.forEach(function(id){for(var i=0;i<prods.length;i++)if(String(prods[i].id)===String(id)&&l.indexOf(prods[i])<0)l.push(prods[i])})}
+  // Sans choix (ou si les plats choisis ont tous été retirés du menu) : sélection automatique, plats avec photo d'abord.
+  if(!l.length){l=prods.filter(function(p){return p.photo&&p.disponible!==false}).concat(prods.filter(function(p){return !(p.photo&&p.disponible!==false)}))}
+  return l.slice(0,n)}
+// Thème qui affiche déjà lui-même les vrais plats (TR_DONNEES / TR.ajouterAuPanier, ex. NAYA) : ses cartes ne sont pas touchées.
+function produits(){prepDonnees();if(PARTIEL)return;
+  groupes().forEach(function(cont){var m=cont.__trModele,carte=estCarte(cont),accueil=!D.page,l;
+    if(carte)l=prods;else l=vedettes(accueil?Math.max(1,Math.min(12,Number(V.nbAccueil)||m.n)):Math.max(m.n,Math.min(24,(V.vedettes||[]).length||m.n)));
+    [].slice.call(cont.children).forEach(function(x){if(x.matches(SEL_CARTE))cont.removeChild(x)});
+    var ref=cont.firstChild;l.forEach(function(p){var c=m.el.cloneNode(true);remplirCarte(c,p);cont.insertBefore(c,ref)});
+    var sec=cont.closest('section')||cont;sec.classList.remove('tr-masque','tr-vide-edition');
+    if(!l.length){if(ED){sec.classList.add('tr-vide-edition');sec.setAttribute('data-tr-vide',carte?'Aucun plat à afficher : ajoutez vos plats dans « Menu » (section masquée sur votre site tant qu’elle est vide).':'Aucun plat mis en avant : choisissez-les dans « Contenu du site » (section masquée sur votre site tant qu’elle est vide).')}else sec.classList.add('tr-masque')}
+    if(carte)filtres(cont)});
+}
+function filtres(cont){var zone=(cont.closest('section')||cont).parentElement,row=zone&&$('[data-filter]',zone);if(!row)return;row=row.parentElement;
+  var mod=row.__trMod||(row.__trMod=$('[data-filter]',row).cloneNode(true)),pres={};prods.forEach(function(p){var c=catDe(p);if(c)pres[c.cle]=c});
+  var l=[{f:'Tous',t:'Tout voir'}].concat(cats.filter(function(c){return pres[c.cle]}).map(function(c){return {f:c.libelle,t:c.libelle}}));
+  $$('[data-filter]',row).forEach(function(b){row.removeChild(b)});
+  l.forEach(function(x,i){var b=mod.cloneNode(true);b.setAttribute('data-filter',x.f);b.textContent=x.t;b.classList.toggle('is-active',!i);row.appendChild(b)});
+  row.classList.toggle('tr-masque',l.length<3);var e=$('.empty-state',zone);if(e)e.hidden=true}
+function filtrer(b){var row=b.parentElement,zone=row.closest('section')&&row.closest('section').parentElement||document,f=b.getAttribute('data-filter'),n=0;
+  $$('[data-filter]',row).forEach(function(x){x.classList.toggle('is-active',x===b)});
+  $$('[data-tr-produit]',zone).forEach(function(c){var ok=f==='Tous'||c.getAttribute('data-category')===f;c.hidden=!ok;if(ok)n++});var e=$('.empty-state',zone);if(e)e.hidden=n!==0}
+/* ---------- galerie : photos du restaurant quand il en a ---------- */
+function galerie(){var g=(R.galerie||[]).filter(Boolean);if(!g.length)return;
+  $$('.mini-gallery').forEach(function(m){var im=$$('img',m);im.forEach(function(i,k){if(k<g.length){i.src=g[k];i.alt='Photo de '+(R.nom||'notre restaurant')}else i.classList.add('tr-masque')})});
+  var bt=$$('[data-gallery]');bt.forEach(function(b,k){if(k<g.length){b.setAttribute('data-gallery',g[k]);var i=$('img',b);if(i){i.src=g[k];i.alt='Photo de '+(R.nom||'notre restaurant')}}else b.classList.add('tr-masque')})}
+/* ---------- navigation, réservation, panier ---------- */
+function cheminDe(h){var m=/^#\/([a-z0-9-]{0,40})$/.exec(h||'');return m?m[1]:null}
+function pageOk(ch){if(ch==null)return false;if(ED)return !D.pages||D.pages.indexOf(ch)>=0;if((V.pagesMasquees||[]).indexOf(ch)>=0)return false;if(/^r[ée]serv/.test(ch)&&!(D.resa&&D.resa.actif))return false;return !D.pages||D.pages.indexOf(ch)>=0}
+function liens(){
+  $$('a[href^="#/"]').forEach(function(a){var ch=cheminDe(a.getAttribute('href'));if(ch==null)return;var ok=pageOk(ch);
+    if(a.classList.contains('header-cta')||a.matches('.button,.button-light,.button-primary')){if(!ok&&/^r[ée]serv/.test(ch)){a.setAttribute('href','#/menu');var s=$('span',a);a.textContent=a.classList.contains('header-cta')?'Commander ':'Découvrir la carte ';if(s)a.appendChild(s);else a.appendChild(document.createTextNode('↗'));a.setAttribute('data-tr-commander','')}else a.classList.toggle('tr-masque',!ok);return}
+    a.classList.toggle('tr-masque',!ok)});
+  // Sections qui n'ont de sens qu'avec les réservations (bandeau « Réserver une table » sans autre lien).
+  var h=$('.site-header');if(h&&!$('.tr-panier-btn',h)){var c=$('.header-cta',h),b=document.createElement('button');b.type='button';b.className=(c?c.className.replace('header-cta',''):'')+' header-cta tr-panier-btn';b.setAttribute('data-tr-panier','');b.setAttribute('aria-label','Ouvrir le panier');b.innerHTML='Panier <b><span>0</span></b>';if(c)c.parentNode.insertBefore(b,c.nextSibling);else h.appendChild(b)}
+  majPanier();
+}
+function majPanier(){$$('.tr-panier-btn b span').forEach(function(s){s.textContent=String(panierN)});$$('.tr-panier-btn').forEach(function(b){b.classList.toggle('tr-masque',!panierN)})}
+/* ---------- formulaire de réservation du thème : créneaux et limites réels du restaurant ---------- */
+function resaForm(){var c=D.resa;if(!c)return;$$('form').forEach(function(f){if(!/reserv|booking|resa/i.test(f.className+' '+f.id))return;
+  var t=$('select[name=time],select[name=heure]',f);if(t&&c.creneaux&&c.creneaux.length){var v=t.value;t.innerHTML='';var o=document.createElement('option');o.value='';o.textContent='Choisir une heure';t.appendChild(o);
+    c.creneaux.forEach(function(h){var x=document.createElement('option');x.value=h;x.textContent=h.replace(':','h');t.appendChild(x)});t.value=v}
+  var g=$('select[name=guests],select[name=personnes]',f),pm=Math.max(1,Math.min(30,Number(c.personnes_max)||12));if(g){var w=g.value;g.innerHTML='';var o0=document.createElement('option');o0.value='';o0.textContent='Sélectionner';g.appendChild(o0);
+    for(var i=1;i<=pm;i++){var y=document.createElement('option');y.value=String(i);y.textContent=i+(i>1?' personnes':' personne');g.appendChild(y)}g.value=w}
+  var d=$('input[type=date]',f);if(d&&c.jours_max){var m=new Date(Date.now()+Number(c.jours_max)*864e5);d.max=m.toISOString().slice(0,10)}})}
+function pageInterdite(){if(ED||!D.page)return false;if((V.pagesMasquees||[]).indexOf(D.page)>=0)return true;return /^r[ée]serv/.test(D.page)&&D.resa&&!D.resa.actif}
+/* ---------- formulaire de contact : message envoyé par WhatsApp ou SMS au restaurant (aucun faux envoi) ---------- */
+function contact(){$$('form').forEach(function(f){if(/reserv|booking|resa/i.test(f.className+' '+f.id))return;if(!/contact/i.test(f.className+' '+f.id)&&!$('textarea',f))return;
+  f.classList.remove('demo-form');f.setAttribute('data-tr-contact','');var wa=String(R.whatsapp||'').replace(/\D/g,''),tel=String(R.telephone||'').replace(/[^+0-9]/g,'');
+  if(!wa&&!tel){(f.closest('section')&&$$('form',f.closest('section')).length===1?f:f).classList.add('tr-masque');return}
+  var n=$('.form-note',f);if(n){n.classList.remove('tr-masque');n.textContent=wa?'Votre message s’ouvrira dans WhatsApp, adressé directement au restaurant.':'Votre message s’ouvrira dans votre application SMS, adressé directement au restaurant.'}
+  var b=$('button[type=submit],button:not([type])',f);if(b&&/envoyer/i.test(b.textContent))b.firstChild&&b.firstChild.nodeType===3&&(b.firstChild.nodeValue=wa?'Envoyer par WhatsApp ':'Envoyer par SMS ')})}
+function envoyerContact(f){if(f.checkValidity&&!f.checkValidity()){f.reportValidity&&f.reportValidity();return}
+  var v=function(n){var e=f.elements[n];return e?String(e.value||'').trim():''},nom=v('name')||v('nom'),mail=v('email'),msg=v('message');
+  var t='Bonjour '+(R.nom||'')+', '+msg+(nom?'\n— '+nom:'')+(mail?' ('+mail+')':''),wa=String(R.whatsapp||'').replace(/\D/g,''),tel=String(R.telephone||'').replace(/[^+0-9]/g,'');
+  var url=wa?'https://wa.me/'+wa+'?text='+encodeURIComponent(t):'sms:'+tel+'?body='+encodeURIComponent(t);
+  if(ED){var fb0=$('.form-feedback',f);if(fb0)fb0.textContent='Aperçu : sur votre site, ce bouton ouvre '+(wa?'WhatsApp':'les SMS')+' avec le message.';return}
+  post({action:'ouvrir',url:url});var fb=$('.form-feedback',f);if(fb)fb.textContent=wa?'WhatsApp s’ouvre avec votre message : appuyez sur « Envoyer » pour le transmettre.':'Votre application SMS s’ouvre avec votre message.'}
+/* ---------- clics ---------- */
+document.addEventListener('click',function(e){if(inspecte())return;var t=e.target;if(!t||!t.closest)return;
+  // Cadre isolé sans « allow-forms » : le navigateur bloque l'envoi AVANT l'événement submit -> le bouton est intercepté ici.
+  var x=t.closest('button,input[type=submit]');if(x&&x.form&&x.form.hasAttribute('data-tr-contact')&&(x.type==='submit'||x.tagName==='BUTTON'&&!x.getAttribute('type'))){e.preventDefault();e.stopImmediatePropagation();envoyerContact(x.form);return}
+  x=t.closest('[data-tr-ajouter]');if(x){e.preventDefault();e.stopImmediatePropagation();if(x.getAttribute('aria-disabled')!=='true')post({action:'ajouter',id:x.getAttribute('data-tr-ajouter')});return}
+  x=t.closest('[data-tr-panier]');if(x){e.preventDefault();post({action:'panier'});return}
+  x=t.closest('[data-filter]');if(x&&$('[data-tr-produit]')){e.preventDefault();e.stopImmediatePropagation();filtrer(x);return}
+  x=t.closest('[data-tr-ouvrir]');if(x){e.preventDefault();e.stopImmediatePropagation();post({action:'produit',id:x.getAttribute('data-tr-ouvrir')});return}
+  var a=t.closest('a[href]');
+  if(!a){x=t.closest('[data-tr-produit]');if(x&&!t.closest('button,input,select,textarea,label')){post({action:'produit',id:x.getAttribute('data-tr-produit')})}return}
+  var h=a.getAttribute('href')||'',ch=cheminDe(h);
+  if(ch!=null){e.preventDefault();e.stopImmediatePropagation();var nav=a.closest('.site-nav');if(nav)nav.classList.remove('is-open');post({action:'aller',chemin:pageOk(ch)?ch:'menu'});return}
+  if(/^#[A-Za-z][\w-]*$/.test(h)){var c=document.getElementById(h.slice(1));if(c){e.preventDefault();post({action:'defiler',y:Math.round(c.getBoundingClientRect().top+scrollY)})}return}
+  if(/^(https:|tel:|mailto:|sms:)/i.test(h)){e.preventDefault();post({action:'ouvrir',url:h});return}
+  if(h==='#'||h===''){e.preventDefault()}},true);
+document.addEventListener('keydown',function(e){if(e.key!=='Enter'||!e.target||e.target.tagName==='TEXTAREA'||inspecte())return;var f=e.target.form;if(f&&f.hasAttribute('data-tr-contact')){e.preventDefault();envoyerContact(f)}},true);
+document.addEventListener('submit',function(e){var f=e.target;if(!f||!f.hasAttribute||!f.hasAttribute('data-tr-contact'))return;e.preventDefault();e.stopImmediatePropagation();envoyerContact(f)},true);
+/* ---------- mises à jour envoyées par la page (produits, panier, fenêtre visible) ---------- */
+addEventListener('message',function(e){if(e.source!==parent||!e.data)return;var d=e.data;
+  if(d.trbDonnees===ID&&d.d){D=d.d;R=D.restaurant||{};V=D.vivant||{};produits();liens();galerie();resaForm();if(pageInterdite())post({action:'aller',chemin:'menu'})}
+  if(d.trbPanier===ID){panierN=Number(d.n)||0;majPanier()}
+  if(d.trbVue===ID){var r=document.documentElement.style;r.setProperty('--tr-vue-haut',Math.max(0,Number(d.haut)||0)+'px');r.setProperty('--tr-vue-h',Math.max(200,Number(d.h)||600)+'px')}});
+try{if(pageInterdite())post({action:'aller',chemin:'menu'});coordonnees();identite();produits();galerie();liens();contact();resaForm();panierN=Number(D.panier)||0;majPanier()}catch(err){try{console.error('TerangaResto (contenu du site) :',err)}catch(_){}}
+// Première image visible chargée en priorité (couverture) ; les suivantes restent différées.
+var h0=$('.hero img,.hero-slide img,.editorial-hero-photo img,.mast-image img,main img');if(h0){h0.setAttribute('fetchpriority','high');h0.removeAttribute('loading')}
+// Autres photos de couverture (diaporama) : chargées tout de suite mais après la première, pour un défilement sans blanc.
+$$('img').forEach(function(i){if(i===h0)return;if(i.closest('.hero,[data-slider]')){i.removeAttribute('loading');i.setAttribute('fetchpriority','low')}else if(!i.hasAttribute('loading'))i.setAttribute('loading','lazy');if(!i.hasAttribute('decoding'))i.setAttribute('decoding','async')});
+})();`;
   function trbCssVhCadre(css) {
     return String(css || '').replace(/(^|[^\w.#-])(-?\d*\.?\d+)(?:d|s|l)?vh\b/gi, (m, avant, n) => `${avant}calc(${n} * var(--tr-vh, 1vh))`);
   }
@@ -643,7 +827,7 @@ if(x.href&&e.tagName==='A')e.setAttribute('href',x.href);if(x.image&&e.tagName!=
 window.__trRetoucher=function(r){R=r||{};appliquer()};
 addEventListener('message',function(e){if(e.source===parent&&e.data&&e.data.trbRetouches===ID){window.__trRetoucher(e.data.r)}});
 appliquer();addEventListener('load',appliquer);setTimeout(appliquer,400);setTimeout(appliquer,1600)})();`;
-  const TR_CODE_INSPECTEUR = `(function(){var ID=__ID__,actif=true,sel=null;
+  const TR_CODE_INSPECTEUR = `(function(){var ID=__ID__,actif=true,sel=null;window.__trInspActif=true;
 var st=document.createElement('style');st.textContent='.trp-s{outline:1px dashed #2563eb!important;outline-offset:2px;cursor:pointer}.trp-x{outline:2px solid #2563eb!important;outline-offset:2px}';document.head.appendChild(st);
 function chemin(e){for(var a=e;a&&a.nodeType===1;a=a.parentElement)if(a.__trclone)return '';if(e.__trc)return e.__trc;var p=[];while(e&&e.nodeType===1&&e!==document.body){var i=1,s=e;while((s=s.previousElementSibling))if(s.tagName===e.tagName)i++;p.unshift(e.tagName.toLowerCase()+':nth-of-type('+i+')');e=e.parentElement}return p.length?'body>'+p.join('>'):''}
 function diaporama(e){var D=window.__trDiapos||[];for(var i=0;i<D.length;i++)if(D[i].el.contains(e))return{c:D[i].c,diapos:D[i].info};return null}
@@ -655,7 +839,7 @@ document.addEventListener('mouseover',function(e){if(!actif)return;var t=cible(e
 document.addEventListener('mouseout',function(e){if(sv&&!sv.contains(e.relatedTarget)){sv.classList.remove('trp-s');sv=null}},true);
 document.addEventListener('click',function(e){if(!actif)return;var t=cible(e.target);if(!t)return;e.preventDefault();e.stopPropagation();choisir(t)},true);
 function choisir(t){if(sel)sel.classList.remove('trp-x');sel=t;if(t){t.classList.add('trp-x');parent.postMessage({trbInsp:ID,action:'selection',info:info(t)},'*')}}
-addEventListener('message',function(e){if(e.source!==parent||!e.data||e.data.trbInspCode!==ID)return;var d=e.data;if(d.actif!=null){actif=!!d.actif;if(!actif&&sv){sv.classList.remove('trp-s')}}
+addEventListener('message',function(e){if(e.source!==parent||!e.data||e.data.trbInspCode!==ID)return;var d=e.data;if(d.actif!=null){actif=!!d.actif;window.__trInspActif=actif;if(!actif&&sv){sv.classList.remove('trp-s')}}
 if(d.selection!==undefined){if(sel)sel.classList.remove('trp-x');sel=null;if(d.selection){var x=(window.__trIdx&&window.__trIdx[d.selection])||document.querySelector(d.selection);if(x){sel=x;x.classList.add('trp-x');if(d.defiler)x.scrollIntoView({block:'center'})}}}
 if(d.parent&&sel&&sel.parentElement&&sel.parentElement!==document.body)choisir(sel.parentElement);
 if(d.arbre){var l=[],w=document.createTreeWalker(document.body,1);var n;while((n=w.nextNode())&&l.length<400){if(/^(SCRIPT|STYLE|LINK|META|NOSCRIPT|BR)$/.test(n.tagName))continue;var r=n.getBoundingClientRect();if(r.width<4||r.height<4)continue;if(!/^(IMG|A|BUTTON|H[1-6]|P|LI|SECTION|HEADER|FOOTER|NAV)$/.test(n.tagName)&&n.children.length)continue;l.push({chemin:chemin(n),balise:n.tagName.toLowerCase(),texte:(n.getAttribute('alt')||n.textContent||'').trim().slice(0,60)})}parent.postMessage({trbInsp:ID,action:'arbre',liste:l},'*')}});
@@ -698,7 +882,8 @@ parent.postMessage({trbInsp:ID,action:'pret'},'*')})();`;
     const html = remplacerVariables(p.html || '');
     if (String(p.js || '').trim() || p.rendu === 'isole') {
       // JavaScript : uniquement dans un cadre isolé (pas de même origine, aucun accès réseau, aucun accès à la page).
-      const donnees = JSON.stringify(donneesPubliques()).replace(/</g, '\\u003c');
+      const dd = donneesPubliques(ctx && ctx.vivantCtx), donnees = JSON.stringify(dd).replace(/</g, '\\u003c');
+      TRB_INSCRIT[n.id] = {j: JSON.stringify(Object.assign({}, dd, {panier: 0})), n: dd.panier};
       // Unités vh : dans un cadre, 100vh = hauteur du cadre lui-même (qui suit le contenu) -> croissance sans fin.
       // Elles sont rapportées à la hauteur de la fenêtre de la page, transmise par la page (--tr-vh).
       const css = trbCssVhCadre(String(p.css || '').replace(/<\/style/gi, ''));
@@ -706,8 +891,9 @@ parent.postMessage({trbInsp:ID,action:'pret'},'*')})();`;
       const tete = Array.isArray(p.liens) ? p.liens.filter(u => /^https:\/\/[^\s"'<>]{3,500}$/.test(u)).slice(0, 10).map(u => `<link rel="stylesheet" href="${E(u)}">`).join('') : '';
       const corps = p.rendu === 'isole' ? String(html).replace(/<\s*base\b[^>]*>/gi, '').replace(/<\s*meta\b[^>]*http-equiv[^>]*>/gi, '') : assainir(html).html;
       // Pont contrôlé : le code isolé peut demander d'ajouter un produit (identifiant vérifié par la page) ou d'ouvrir le panier.
+      const vivant = p.rendu === 'isole' && p.vivant !== false ? `<script>${TR_CODE_VIVANT.replace('__ID__', () => JSON.stringify(n.id)).replace('__PARTIEL__', /TR_DONNEES|TR\.(ajouterAuPanier|ouvrirProduit|commander)/.test(String(p.js || '')) ? 'true' : 'false')}<\/script>` : '';
       const pont = `window.TR={ajouterAuPanier:function(id){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'ajouter',id:String(id)},'*')},ouvrirProduit:function(id){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'produit',id:String(id)},'*')},ouvrirPanier:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'panier'},'*')},commander:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'commander'},'*')},allerAuMenu:function(){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'menu'},'*')},defiler:function(y){parent.postMessage({trbPont:${JSON.stringify(n.id)},action:'defiler',y:Number(y)||0},'*')}};`;
-      const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; media-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com"><meta name="viewport" content="width=device-width,initial-scale=1">${tete}<style>html,body{margin:0}${p.rendu === 'isole' ? '' : 'body{font-family:system-ui,sans-serif}'}${css}</style></head><body>${corps}${ctx && (ctx.retouches || ctx.inspecteurCode) ? `<script>${TR_CODE_DIAPOS.replace('__R__', () => JSON.stringify(retouchesPropres(ctx.retouches && ctx.retouches[n.id])).replace(/</g, '\\u003c'))}<\/script>` : ''}<script>window.TR_DONNEES=${donnees};${pont}<\/script><script>${js}<\/script><script>${TR_CODE_MESURE.replace('__ID__', JSON.stringify(n.id))}<\/script><script>${TR_CODE_RESA.replace('__ID__', JSON.stringify(n.id))}<\/script>${ctx && (ctx.retouches || ctx.inspecteurCode || ctx.typoCode) ? retouchesCode(n.id, ctx) : ''}</body></html>`;
+      const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: blob:; media-src https: data:; style-src 'unsafe-inline' https:; font-src https: data:; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com"><meta name="viewport" content="width=device-width,initial-scale=1">${tete}<style>html,body{margin:0}${p.rendu === 'isole' ? '' : 'body{font-family:system-ui,sans-serif}'}${css}</style></head><body>${corps}${ctx && (ctx.retouches || ctx.inspecteurCode) ? `<script>${TR_CODE_DIAPOS.replace('__R__', () => JSON.stringify(retouchesPropres(ctx.retouches && ctx.retouches[n.id])).replace(/</g, '\\u003c'))}<\/script>` : ''}<script>window.TR_DONNEES=${donnees};${pont}<\/script>${vivant}<script>${js}<\/script><script>${TR_CODE_MESURE.replace('__ID__', JSON.stringify(n.id))}<\/script><script>${TR_CODE_RESA.replace('__ID__', JSON.stringify(n.id))}<\/script>${ctx && (ctx.retouches || ctx.inspecteurCode || ctx.typoCode) ? retouchesCode(n.id, ctx) : ''}</body></html>`;
       return `<iframe class="trb-code-cadre" data-trb-code="${E(n.id)}" sandbox="allow-scripts" title="${E(p.nom || 'Bloc de code')}" style="height:${nombre(p.hauteur, 40, 3000, 300)}px" srcdoc="${E(doc)}"></iframe>`;
     }
     const a = assainir(html, {prefixeId: 'c' + String(n.id).slice(0, 8) + '-'});
@@ -957,11 +1143,16 @@ parent.postMessage({trbInsp:ID,action:'pret'},'*')})();`;
     RESEAUX_SITE = Array.isArray(o.reseaux) ? o.reseaux : null; LOGO_SITE = o.logo && typeof o.logo === 'object' ? o.logo : null;
     const ctx = {css: [], editeur: !!o.editeur, etat: (id, k) => (etatLocal[id] || {})[k], signalerCode: o.surCode || null, clic: {},
       retouches: o.retouches && typeof o.retouches === 'object' ? o.retouches : null, inspecteurCode: !!o.inspecteurCode, typoCode: cssTypo(o.typo, '')};
+    ctx.vivantCtx = {vivant: o.vivant && typeof o.vivant === 'object' ? o.vivant : null, nomTheme: o.nomTheme || '', page: page.chemin || '', pages: pagesDe(defn).map(x => x.chemin || ''), edition: !!(o.editeur || o.inspecteurCode)};
+    if (!SRC && typeof window.trResaConfigCharger === 'function' && typeof RESTAURANT !== 'undefined' && RESTAURANT && RESTAURANT.id) window.trResaConfigCharger(RESTAURANT.id);
     const compte = {infinies: 0};
     const html = (Array.isArray(page.sections) ? page.sections : []).map(s => rendreNoeud(s, ctx, compte)).join('');
     cible.dataset.trbPageCourante = page.chemin || ''; cible.__trbClic = ctx.clic;
     restaurerNatifs(cible);   // remet les sections natives à leur place avant de reconstruire (jamais détruites)
     cible.innerHTML = html || (o.editeur ? `<div class="trb-page-vide" data-trb-vide-page="1"><div class="trb-page-vide-in"><i class="fa-solid fa-plus"></i><strong>Page « ${E(page.nom || 'Accueil')} » vide</strong><p>Glissez ici un modèle ou un élément depuis le panneau de gauche, ou cliquez sur « + » pour ajouter une première section.</p></div></div>` : '');
+    // Contexte des blocs isolés conservé pour leurs mises à jour (produits, panier, réservations) sans reconstruire le cadre.
+    cible.querySelectorAll('iframe.trb-code-cadre').forEach(f => { const i = TRB_INSCRIT[f.dataset.trbCode]; f.__trbCtx = {src: SRC, v: ctx.vivantCtx}; if (i) { f.__trbDer = i.j; f.__trbPanier = i.n; } });
+    trbSuivreCadres();
     const racineDoc = cible.getRootNode && cible.getRootNode() instanceof ShadowRoot ? cible.getRootNode() : document;
     let st = racineDoc === document ? document.getElementById('trbStyle') : racineDoc.querySelector('#trbStyle');
     if (!st) { st = document.createElement('style'); st.id = 'trbStyle'; (racineDoc === document ? document.head : racineDoc).appendChild(st); }
@@ -1096,6 +1287,44 @@ parent.postMessage({trbInsp:ID,action:'pret'},'*')})();`;
     (racine || document).querySelectorAll('[data-trb-natif] > *').forEach(el => { if (el.__trbOrigine && el.__trbOrigine.parentNode) el.__trbOrigine.parentNode.insertBefore(el, el.__trbOrigine); });
   }
 
+  function trbEditeurPerso() { try { return /[?&]tr_editeur=perso\b/.test(location.search); } catch (e) { return false; } }
+  function trbAllerPage(ch, page) {
+    // Éditeur « Mon thème » : c'est l'éditeur qui choisit la page affichée (liste des pages synchronisée).
+    if (trbEditeurPerso() || (page && page.classList.contains('trb-mode-edition'))) { try { window.parent.postMessage({type: 'trp-aller-page', chemin: ch}, location.origin); } catch (e) {} return; }
+    const defn = page && page.__trbDef, l = pagesDe(defn);
+    const cible = l.find(x => (x.chemin || '') === ch) ? ch : (l.find(x => (x.chemin || '') === 'menu') ? 'menu' : '');
+    const h = '#/' + cible;
+    if (location.hash === h || (!cible && (location.hash === '' || location.hash === '#/'))) { window.scrollTo({top: 0, behavior: 'smooth'}); if (!cible && location.hash !== h) history.replaceState(null, '', h); return; }
+    location.hash = h; // déclenche le rendu de la page demandée (écouteur hashchange), avec historique du navigateur
+  }
+  function trbOuvrirLien(u) {
+    u = String(u || '').trim();
+    if (/^https:\/\/[^\s"'<>]{3,2000}$/i.test(u)) { const w = window.open(u, '_blank', 'noopener'); if (!w) location.href = u; return; }
+    if (/^(tel:|sms:)[+0-9 ().-]{3,30}(\?body=[^\s"'<>]{0,3000})?$/i.test(u) || /^mailto:[^\s"'<>@]+@[^\s"'<>]+$/i.test(u)) location.href = u;
+  }
+  /* Suivi des blocs isolés : données (produits, disponibilités, réservations), nombre d'articles du panier et partie
+     visible du cadre (fenêtres « plein écran » du thème : galerie…) envoyées seulement quand elles changent. */
+  let trbSuiviT = 0, trbVueAtt = 0; const TRB_INSCRIT = {};
+  function trbEnvoyerVue() {
+    if (trbVueAtt) return;
+    trbVueAtt = requestAnimationFrame(() => { trbVueAtt = 0; document.querySelectorAll('iframe.trb-code-cadre').forEach(f => { const r = f.getBoundingClientRect(); try { f.contentWindow.postMessage({trbVue: f.dataset.trbCode, haut: Math.max(0, -r.top), h: window.innerHeight}, '*'); } catch (e) {} }); });
+  }
+  function trbSuivreCadres() {
+    if (trbSuiviT) return;
+    window.addEventListener('scroll', trbEnvoyerVue, {passive: true}); window.addEventListener('resize', trbEnvoyerVue);
+    const tour = () => {
+      const l = [...document.querySelectorAll('iframe.trb-code-cadre')];
+      l.forEach(f => {
+        const c = f.__trbCtx; if (!c || !f.contentWindow) return;
+        SRC = c.src || null; let d; try { d = donneesPubliques(c.v); } finally { SRC = null; }
+        const n = d.panier; d.panier = 0; const j = JSON.stringify(d);
+        if (j !== f.__trbDer) { f.__trbDer = j; try { f.contentWindow.postMessage({trbDonnees: f.dataset.trbCode, d: JSON.parse(j)}, '*'); } catch (e) {} }
+        if (n !== f.__trbPanier) { f.__trbPanier = n; try { f.contentWindow.postMessage({trbPanier: f.dataset.trbCode, n}, '*'); } catch (e) {} }
+      });
+      trbSuiviT = setTimeout(tour, l.length ? 1500 : 4000);
+    };
+    trbSuiviT = setTimeout(tour, 300);
+  }
   // Hauteur de fenêtre de la page transmise aux blocs isolés (unités vh converties en var(--tr-vh)).
   function trbEnvoyerVh(f) { try { f.contentWindow.postMessage({trbVh: window.innerHeight / 100}, '*'); } catch (e) {} }
   window.addEventListener('resize', () => { document.querySelectorAll('iframe.trb-code-cadre').forEach(trbEnvoyerVh); });
@@ -1114,6 +1343,7 @@ parent.postMessage({trbInsp:ID,action:'pret'},'*')})();`;
         else { try { f.contentWindow.postMessage({trbResa: f.dataset.trbCode, req: d.req, ok: false, message: 'Réservation indisponible pour le moment. Appelez le restaurant.'}, '*'); } catch (e) {} }
         return;
       }
+      if (d.action === 'aller' && typeof d.chemin === 'string' && /^[a-z0-9-]{0,40}$/.test(d.chemin) && (edition || trbEditeurPerso())) { trbAllerPage(d.chemin, page); return; }
       if (edition) return;
       const p = (typeof PRODUCTS !== 'undefined' ? PRODUCTS : []).find(x => x && x.active && String(x.id) === String(d.id));
       if (d.action === 'ajouter' && p && typeof quickAddToCart === 'function') quickAddToCart(p.id);
@@ -1122,6 +1352,11 @@ parent.postMessage({trbInsp:ID,action:'pret'},'*')})();`;
       else if (d.action === 'commander') { if (typeof cartCount === 'function' && cartCount() > 0 && typeof openCheckout === 'function') openCheckout(); else if (page) allerAuMenu(page); }
       else if (d.action === 'menu' && page) allerAuMenu(page);
       else if (d.action === 'reserver' && typeof trOuvrirReservation === 'function') trOuvrirReservation();
+      // Lien « #/page » d'un bloc isolé : c'est la PAGE qui change de page (jamais le cadre lui-même, qui chargeait
+      // sinon le site complet à l'intérieur du cadre : retour à l'accueil, cadre blanc).
+      else if (d.action === 'aller' && typeof d.chemin === 'string' && /^[a-z0-9-]{0,40}$/.test(d.chemin)) trbAllerPage(d.chemin, page);
+      // Liens externes, téléphone, SMS, e-mail, WhatsApp : ouverts par la page (le cadre isolé ne peut pas ouvrir de fenêtre).
+      else if (d.action === 'ouvrir' && typeof d.url === 'string') trbOuvrirLien(d.url);
       // Défilement demandé par un lien interne du bloc (#menu…) : seule une position numérique est acceptée.
       else if (d.action === 'defiler' && Number.isFinite(Number(d.y))) { const y = Math.max(0, Math.min(20000, Number(d.y))); window.scrollTo({top: Math.max(0, window.scrollY + f.getBoundingClientRect().top + y - 8), behavior: 'smooth'}); }
     }

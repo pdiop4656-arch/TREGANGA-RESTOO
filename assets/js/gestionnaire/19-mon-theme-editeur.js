@@ -37,6 +37,7 @@ async function trpOuvrir() {
   try {
     await trThemeChargerRendu();
     const L = await trpRpc('tr_theme_perso_lire', {p_restaurant: RESTAURANT.id});
+    if (typeof window.trResaConfigCharger === 'function') window.trResaConfigCharger(RESTAURANT.id).then(() => { if (trp.ouvert && trp.onglet === 'contenu') trpMajPanneau(); });
     if (!L.theme_id) throw new Error('Votre site utilise l’apparence classique : appliquez d’abord un thème pour le personnaliser.');
     let ap = null;
     try { ap = await trpRpc('tr_theme_apercu', {p_theme: L.theme_id, p_version: L.version_id, p_restaurant: RESTAURANT.id}); }
@@ -110,6 +111,7 @@ window.addEventListener('message', ev => {
   const f = document.getElementById('trpIframe'); if (!f || ev.source !== f.contentWindow) return;
   const d = ev.data || {};
   if (d.type === 'trp-pret') { trpEnvoyer(true); trpPoster({type: 'trp-actif', actif: trp.inspecteur}); }
+  if (d.type === 'trp-aller-page' && typeof d.chemin === 'string' && /^[a-z0-9-]{0,40}$/.test(d.chemin)) { if (!trp.pages.length || trp.pages.some(p => (p.chemin || '') === d.chemin)) { trpAllerPage(d.chemin); trpMajBarre(); } }
   if (d.type === 'trp-rendu') {
     trp.arbre = d.arbre || []; trp.codes = d.codes || []; if (Array.isArray(d.pages) && d.pages.length) trp.pages = d.pages;
     trpMajBarre(); if (!trp.sel) trpMajPanneau(); // élément sélectionné : on ne reconstruit pas le panneau (le sélecteur de couleur et les curseurs restent ouverts)
@@ -199,14 +201,15 @@ function trpMajPanneau() {
   if (trp.sel && trp.sel.kind === 'noeud') corps = trpPanneauNoeud(trp.sel.id);
   else if (trp.sel && trp.sel.kind === 'code') corps = trpPanneauCode(trp.sel);
   else if (trp.sel && trp.sel.kind === 'logo') corps = trpPanneauLogo(trp.sel.id);
+  else if (trp.onglet === 'contenu') corps = trpPanneauContenu();
   else if (trp.onglet === 'site') corps = trpPanneauSite();
   else if (trp.onglet === 'versions') corps = trpPanneauVersions();
   else corps = trpPanneauArbre();
-  p.innerHTML = `<div class="trp-onglets" role="tablist">${onglet('elements', 'Éléments')}${onglet('site', 'Styles du site')}${onglet('versions', 'Versions')}</div><div class="trp-p-corps">${corps}</div>`;
+  p.innerHTML = `<div class="trp-onglets" role="tablist">${onglet('elements', 'Éléments')}${onglet('contenu', 'Contenu')}${onglet('site', 'Styles du site')}${onglet('versions', 'Versions')}</div><div class="trp-p-corps">${corps}</div>`;
 }
 function trpSection(cle, titre, html) {
   if (!html) return '';
-  const o = trp.ouvertes[cle] !== false && (trp.ouvertes[cle] || ['contenu', 'images', 'diapos', 'reseaux', 'liens', 'logo'].includes(cle));
+  const o = trp.ouvertes[cle] !== false && (trp.ouvertes[cle] || ['contenu', 'images', 'diapos', 'reseaux', 'liens', 'logo', 'vedettes', 'cats', 'pages', 'resa'].includes(cle));
   return `<details class="trp-acc" ${o ? 'open' : ''} ontoggle="trp.ouvertes['${cle}']=this.open"><summary>${titre}</summary><div class="trp-acc-c">${html}</div></details>`;
 }
 const trpChamp = (lib, html, aide) => `<label class="trp-champ"><span>${lib}</span>${html}${aide ? `<small>${aide}</small>` : ''}</label>`;
@@ -377,8 +380,10 @@ function trpImporterImage() {
   if (typeof triggerImagePicker !== 'function' || typeof trStoreUploadedImage !== 'function') { toast('Importation indisponible.'); return; }
   triggerImagePicker(async dataUrl => {
     const et = document.getElementById('trpImportEtat'); if (et) et.textContent = 'Optimisation et envoi…';
-    const u = await trStoreUploadedImage(dataUrl, 1920);
-    if (!/^https:\/\//.test(String(u || ''))) { if (et) et.textContent = 'Envoi impossible (connexion ou droits). Réessayez.'; return; }
+    // Le sélecteur a déjà optimisé et envoyé la photo (adresse https) ; sinon nouvel essai, puis message précis.
+    const u = /^https:\/\//.test(String(dataUrl || '')) ? dataUrl : await trStoreUploadedImage(dataUrl, 1920);
+    if (!/^https:\/\//.test(String(u || ''))) { const m = typeof trMessageEchecImage === 'function' ? trMessageEchecImage() : 'Envoi impossible. Réessayez.'; if (et) et.textContent = m; toast(m); return; }
+    if (et) et.textContent = 'Photo importée.';
     trpChoisirImage(u);
   }, 1920);
 }
@@ -521,6 +526,44 @@ function trpPanneauDiaporama(cid, dp) {
 function trpCodeLien(cid, ch, el) { const v = el.value.trim(); if (v && !TRB.valeurs.urlLien(v)) { el.classList.add('trp-invalide'); toast('Lien invalide.'); return; } el.classList.remove('trp-invalide'); trpSetCode(cid, ch, 'href', v); }
 
 /* ---------- styles du site : couleurs, typographie par rôle, réseaux ---------- */
+/* ---------- Contenu dynamique du site (clé « vivant ») : les VRAIS plats et catégories du restaurant ----------
+   Plats mis en avant (accueil, spécialités), catégories de la carte (ordre, masquage), pages affichées, réservations.
+   Les plats eux-mêmes (nom, prix, photo, disponibilité) se modifient dans « Menu » : ils ne sont jamais copiés ici. */
+function trpViv() { return (trp.S && trp.S.vivant) || {}; }
+function trpSetViv(fn, cle) { trpModifier(S => { const v = S.vivant = Object.assign({}, S.vivant || {}); fn(v); Object.keys(v).forEach(k => { if (v[k] == null || (Array.isArray(v[k]) && !v[k].length)) delete v[k]; }); if (!Object.keys(v).length) delete S.vivant; }, cle); trpMajPanneau(); }
+function trpVivProduits() { return (typeof PRODUCTS !== 'undefined' ? PRODUCTS : []).filter(p => p && p.active); }
+function trpVivCats() { const cs = typeof catsState !== 'undefined' ? catsState : {}; return Object.keys(cs).map(k => ({cle: k, libelle: cs[k]})); }
+function trpVivOrdreCats() { const tous = trpVivCats().map(c => c.cle), o = (trpViv().categories || []).filter(k => tous.includes(k)); return o.concat(tous.filter(k => !o.includes(k))); }
+function trpVivVedette(id, on) { trpSetViv(v => { const l = (v.vedettes || []).filter(x => x !== id); if (on) l.push(id); v.vedettes = l.slice(0, 24); }, 'viv:ved'); }
+function trpVivDeplacerVedette(id, d) { trpSetViv(v => { const l = (v.vedettes || []).slice(), i = l.indexOf(id), j = i + d; if (i < 0 || j < 0 || j >= l.length) return; l.splice(i, 1); l.splice(j, 0, id); v.vedettes = l; }, 'viv:ordre'); }
+function trpVivDeplacerCat(k, d) { trpSetViv(v => { const l = trpVivOrdreCats(), i = l.indexOf(k), j = i + d; if (i < 0 || j < 0 || j >= l.length) return; l.splice(i, 1); l.splice(j, 0, k); v.categories = l; }, 'viv:cats'); }
+function trpVivMasquerCat(k, on) { trpSetViv(v => { const l = (v.categoriesMasquees || []).filter(x => x !== k); if (on) l.push(k); v.categoriesMasquees = l; }, 'viv:catm'); }
+function trpVivPage(ch, visible) { trpSetViv(v => { const l = (v.pagesMasquees || []).filter(x => x !== ch); if (!visible) l.push(ch); v.pagesMasquees = l; }, 'viv:pages'); }
+function trpPanneauContenu() {
+  const v = trpViv(), prods = trpVivProduits(), ved = (v.vedettes || []).filter(id => prods.some(p => String(p.id) === String(id))), nomCat = {};
+  trpVivCats().forEach(c => { nomCat[c.cle] = c.libelle; });
+  const fcfa = n => (Number(n) || 0).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g, ' ') + ' FCFA';
+  const vign = p => p.photo ? `<span class="trp-viv-ph" style="background-image:url('${trpE(String(p.photo).replace(/'/g, '%27'))}')"></span>` : `<span class="trp-viv-ph vide">${trpE(String(p.name || '?').slice(0, 1))}</span>`;
+  const choisis = ved.map((id, i) => { const p = prods.find(x => String(x.id) === String(id)); return `<li class="trp-viv-l">${vign(p)}<span class="trp-viv-n"><b>${trpE(p.name)}</b><small>${trpE(nomCat[p.cat] || '')} · ${fcfa(p.price)}${p.available === false ? ' · indisponible' : ''}</small></span>
+      <span class="trp-viv-a"><button type="button" class="trp-ico" title="Monter" aria-label="Monter ${trpE(p.name)}" ${i ? '' : 'disabled'} onclick='trpVivDeplacerVedette(${trpJ(String(id))},-1)'>↑</button><button type="button" class="trp-ico" title="Descendre" aria-label="Descendre ${trpE(p.name)}" ${i < ved.length - 1 ? '' : 'disabled'} onclick='trpVivDeplacerVedette(${trpJ(String(id))},1)'>↓</button><button type="button" class="trp-ico" title="Retirer" aria-label="Retirer ${trpE(p.name)}" onclick='trpVivVedette(${trpJ(String(id))},false)'>✕</button></span></li>`; }).join('');
+  const q = String(trp.vivRecherche || '').toLowerCase();
+  const autres = prods.filter(p => !ved.includes(String(p.id)) && !ved.includes(p.id) && (!q || String(p.name).toLowerCase().includes(q))).slice(0, 60)
+    .map(p => `<li class="trp-viv-l">${vign(p)}<span class="trp-viv-n"><b>${trpE(p.name)}</b><small>${trpE(nomCat[p.cat] || '')} · ${fcfa(p.price)}</small></span><span class="trp-viv-a"><button type="button" class="trp-btn" onclick='trpVivVedette(${trpJ(String(p.id))},true)'>Ajouter</button></span></li>`).join('');
+  const ved_html = prods.length ? `<p class="trp-aide">Plats affichés sur l’accueil et la page « Spécialités », dans cet ordre. Sans choix, le site montre automatiquement vos plats avec photo.</p>
+    <ol class="trp-viv">${choisis || '<li class="trp-aide">Aucun plat choisi : sélection automatique.</li>'}</ol>
+    ${trpChamp('Nombre de plats sur l’accueil', `<select onchange="trpSetViv(v=>{v.nbAccueil=this.value?Number(this.value):null},'viv:nb')"><option value="">Comme le thème</option>${[2, 3, 4, 6, 8].map(n => `<option value="${n}" ${Number(v.nbAccueil) === n ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
+    <details class="trp-acc" data-viv-ajout ${trp.ouvertes.vivAjout ? 'open' : ''} ontoggle="trp.ouvertes.vivAjout=this.open"><summary>Ajouter des plats (${prods.length - ved.length})</summary><div class="trp-acc-c"><input class="trp-viv-q" type="search" placeholder="Rechercher un plat…" value="${trpE(trp.vivRecherche || '')}" oninput="trp.vivRecherche=this.value;clearTimeout(trp.vivT);trp.vivT=setTimeout(()=>{trpMajPanneau();const x=document.querySelector('.trp-viv-q');if(x){x.focus();x.setSelectionRange(x.value.length,x.value.length)}},250)"><ul class="trp-viv">${autres || '<li class="trp-aide">Aucun autre plat.</li>'}</ul></div></details>`
+    : '<p class="trp-aide">Votre menu est vide : ajoutez vos plats dans « Menu ». Les sections de plats restent masquées sur votre site tant qu’il n’y a rien à montrer.</p>';
+  const ordre = trpVivOrdreCats(), masq = v.categoriesMasquees || [];
+  const cats_html = ordre.length ? `<p class="trp-aide">Ordre des catégories sur la page « La carte » et dans ses filtres. Une catégorie masquée disparaît du site (ses plats aussi).</p><ul class="trp-viv">${ordre.map((k, i) => `<li class="trp-viv-l ${masq.includes(k) ? 'masque' : ''}"><span class="trp-viv-n"><b>${trpE(nomCat[k] || k)}</b><small>${prods.filter(p => p.cat === k).length} plat(s)</small></span>
+      <span class="trp-viv-a"><button type="button" class="trp-ico" aria-label="Monter" ${i ? '' : 'disabled'} onclick='trpVivDeplacerCat(${trpJ(k)},-1)'>↑</button><button type="button" class="trp-ico" aria-label="Descendre" ${i < ordre.length - 1 ? '' : 'disabled'} onclick='trpVivDeplacerCat(${trpJ(k)},1)'>↓</button>
+      <label class="trp-viv-sw"><input type="checkbox" ${masq.includes(k) ? '' : 'checked'} onchange='trpVivMasquerCat(${trpJ(k)},!this.checked)'> Visible</label></span></li>`).join('')}</ul>` : '<p class="trp-aide">Aucune catégorie.</p>';
+  const pm = v.pagesMasquees || [], resa = window.__trResaConfig;
+  const pages_html = trp.pages.length > 1 ? `<p class="trp-aide">Une page masquée disparaît du menu et de tous les boutons qui y mènent.</p><ul class="trp-viv">${trp.pages.filter(p => p.chemin).map(p => { const r = /^r[ée]serv/.test(p.chemin);
+      return `<li class="trp-viv-l ${pm.includes(p.chemin) ? 'masque' : ''}"><span class="trp-viv-n"><b>${trpE(p.nom)}</b>${r ? `<small>${resa && resa.actif ? 'Réservations en ligne activées' : 'Masquée tant que les réservations en ligne sont désactivées'}</small>` : ''}</span><span class="trp-viv-a"><label class="trp-viv-sw"><input type="checkbox" ${pm.includes(p.chemin) ? '' : 'checked'} onchange='trpVivPage(${trpJ(p.chemin)},this.checked)'> Visible</label></span></li>`; }).join('')}</ul>` : '';
+  const resa_html = `<p class="trp-aide">${resa && resa.actif ? '✓ Vos clients peuvent réserver une table depuis votre site.' : 'Les réservations en ligne sont désactivées : le bouton « Réserver » et la page Réservation sont masqués sur votre site.'}</p><button type="button" class="trp-btn" onclick="trResaOuvrirReglages && trResaOuvrirReglages()">Régler les réservations</button>`;
+  return trpSection('vedettes', 'Plats mis en avant', ved_html) + trpSection('cats', 'Catégories de la carte', cats_html) + trpSection('pages', 'Pages du site', pages_html) + trpSection('resa', 'Réservations de table', resa_html);
+}
 function trpPanneauSite() {
   const tok = (trp.def.tokens) || {}, S = trp.S, ini = (trp.L && trp.L.personnalisation_initiale) || {};
   const vTok = k => ((S.tokens || {})[k] != null ? S.tokens[k] : (ini[k] != null ? ini[k] : tok[k]));
@@ -624,7 +667,8 @@ function trpFermerModale() { const m = document.getElementById('trpModale'); if 
 function trpStyles() {
   if (document.getElementById('trpStyles')) return;
   const s = document.createElement('style'); s.id = 'trpStyles';
-  s.textContent = `
+  s.textContent = `.trp-viv{list-style:none;margin:6px 0 10px;padding:0;display:grid;gap:6px}.trp-viv-l{display:flex;align-items:center;gap:8px;padding:6px;border:1px solid rgba(127,127,127,.22);border-radius:10px;background:rgba(127,127,127,.04)}.trp-viv-l.masque{opacity:.55}.trp-viv-ph{flex:0 0 34px;height:34px;border-radius:8px;background:#ddd center/cover;display:flex;align-items:center;justify-content:center;font-weight:700;color:#666}.trp-viv-n{flex:1;min-width:0;display:flex;flex-direction:column}.trp-viv-n b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.trp-viv-n small{font-size:11px;opacity:.7}.trp-viv-a{display:flex;gap:2px;align-items:center}.trp-viv-a .trp-ico{width:28px;height:28px}.trp-viv-sw{font-size:12px;display:flex;gap:4px;align-items:center;white-space:nowrap}.trp-viv-q{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid rgba(127,127,127,.35);border-radius:8px;margin-bottom:6px}
+
   body.trp-ouvert{overflow:hidden}
   #trpEditeur{position:fixed;inset:0;z-index:9000;background:#eef0f3;display:flex;flex-direction:column;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2230}
   #trpEditeur *{box-sizing:border-box}

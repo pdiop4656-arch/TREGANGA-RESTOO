@@ -145,10 +145,76 @@ function trResaVue() {
   <h1 class="font-display" style="font-size:24px;margin-bottom:4px;">Réservations</h1>
   <p style="font-size:13px;color:var(--ink-soft);margin-bottom:14px;">Demandes de table reçues sur le site de ${trResaE(typeof RESTO_NAME !== 'undefined' ? RESTO_NAME : '')} — séparées des commandes.</p>
   ${trResaOngletsHtml()}
+  ${trResaReglagesCarteHtml()}
   <div class="flex gap-2 overflow-x-auto" style="margin-bottom:14px;">
     ${TR_RESA_FILTRES.map(([k, l]) => `<button class="pill ${trResaFiltre === k ? 'pill-ink' : 'pill-neutral'}" style="cursor:pointer;flex-shrink:0;" onclick="trResaFiltre='${k}';renderDashSection('orders');">${l}${nb(k) ? ` (${nb(k)})` : ''}</button>`).join('')}
   </div>
   ${corps}`;
+}
+/* ---------- Réglages des réservations en ligne (activation, créneaux, groupes, capacité, délais) ----------
+   Enregistrés côté serveur (tr_reservation_reglages_maj) ; le site public les applique immédiatement :
+   désactivé = aucun bouton « Réserver » ni page Réservation sur le site, et toute demande est refusée par le serveur. */
+let trResaReglages = null, trResaReglagesEtat = 'inconnu';
+async function trResaReglagesCharger(force) {
+  if (typeof RESTAURANT === 'undefined' || !RESTAURANT.id || (trResaReglagesEtat === 'attente' && !force)) return;
+  trResaReglagesEtat = 'attente';
+  try {
+    const c = await window.trResaConfigCharger(RESTAURANT.id, true);
+    const {data, error} = await supabaseClient.from('tr_reservation_reglages').select('*').eq('restaurant_id', RESTAURANT.id).maybeSingle();
+    if (error) throw error;
+    trResaReglages = data || {actif: false, creneaux: (c && c.creneaux) || ['12:00', '12:30', '13:00', '13:30', '19:00', '19:30', '20:00', '20:30', '21:00'], personnes_max: 12, capacite_creneau: null, delai_minutes: 60, jours_max: 60, respecter_horaires: true};
+    trResaReglagesEtat = 'pret';
+  } catch (e) { trResaReglagesEtat = /relation|does not exist|schema cache/i.test(String(e && e.message)) ? 'absent' : 'erreur'; }
+  if (typeof state !== 'undefined' && state.dashSection === 'orders' && trResaOnglet === 'reservations' && typeof renderDashSection === 'function') renderDashSection('orders');
+}
+function trResaReglagesCarteHtml() {
+  if (trResaReglagesEtat === 'inconnu') { setTimeout(() => trResaReglagesCharger(), 0); return ''; }
+  if (trResaReglagesEtat === 'absent' || trResaReglagesEtat === 'attente' || !trResaReglages) return '';
+  const g = trResaReglages, on = !!g.actif;
+  return `<div class="card trr-regl ${on ? 'on' : ''}"><div class="trr-regl-t"><div><b>Réservations en ligne : ${on ? 'activées' : 'désactivées'}</b><span>${on ? `${(g.creneaux || []).length} créneau(x) · jusqu’à ${g.personnes_max} personnes${g.capacite_creneau ? ` · ${g.capacite_creneau} couverts par créneau` : ''}` : 'Le bouton « Réserver » et la page Réservation sont masqués sur votre site.'}</span></div>
+    <div class="trr-regl-b"><button type="button" class="pill pill-neutral" style="cursor:pointer" onclick="trResaOuvrirReglages()">Régler</button><div class="toggle ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="Activer les réservations en ligne" tabindex="0" onclick="trResaEnregistrerReglages({actif:${!on}})"><div class="dot"></div></div></div></div></div>`;
+}
+async function trResaEnregistrerReglages(r, apres) {
+  try {
+    const {data, error} = await supabaseClient.rpc('tr_reservation_reglages_maj', {p_restaurant_id: RESTAURANT.id, p_reglages: r});
+    if (error) throw error;
+    trResaReglages = data; await window.trResaConfigCharger(RESTAURANT.id, true);
+    if (typeof toast === 'function') toast(r.actif === true ? 'Réservations en ligne activées.' : r.actif === false ? 'Réservations en ligne désactivées.' : 'Réglages des réservations enregistrés.');
+    if (apres) apres();
+    if (typeof renderDashSection === 'function' && typeof state !== 'undefined' && state.dashSection === 'orders') renderDashSection('orders');
+    if (typeof trpMajPanneau === 'function' && typeof trp !== 'undefined' && trp.ouvert) { trpMajPanneau(); if (typeof trpEnvoyer === 'function') trpEnvoyer(true); }
+  } catch (e) { if (typeof toast === 'function') toast(String((e && e.message) || 'Enregistrement impossible.').replace(/^.*?:\s*/, ''), true); }
+}
+async function trResaOuvrirReglages() {
+  if (!trResaReglages) await trResaReglagesCharger(true);
+  if (!trResaReglages) { if (typeof toast === 'function') toast('Réglages des réservations indisponibles pour le moment.', true); return; }
+  trResaStyle();
+  const g = trResaReglages, tous = []; for (let h = 7; h <= 23; h++) for (const m of ['00', '30']) tous.push(String(h).padStart(2, '0') + ':' + m);
+  const el = document.createElement('div'); el.className = 'trr-modale'; el.id = 'trrReglages'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Réglages des réservations');
+  el.innerHTML = `<div class="trr-modale-c"><h2>Réservations en ligne</h2>
+    <label class="trr-l-sw"><input type="checkbox" name="actif" ${g.actif ? 'checked' : ''}> Accepter les réservations depuis mon site</label>
+    <p class="trr-l-aide">Créneaux proposés aux clients :</p>
+    <div class="trr-creneaux">${tous.map(h => `<label><input type="checkbox" name="cr" value="${h}" ${(g.creneaux || []).includes(h) ? 'checked' : ''}><span>${h.replace(':', 'h')}</span></label>`).join('')}</div>
+    <div class="trr-l-grille">
+      <label>Personnes maximum par réservation<input type="number" name="personnes_max" min="1" max="500" value="${g.personnes_max}"></label>
+      <label>Couverts maximum par créneau <small>(vide = sans limite)</small><input type="number" name="capacite_creneau" min="0" max="2000" value="${g.capacite_creneau || ''}"></label>
+      <label>Délai minimal avant l’arrivée<select name="delai_minutes">${[[0, 'Aucun'], [30, '30 min'], [60, '1 heure'], [120, '2 heures'], [240, '4 heures'], [1440, '1 jour']].map(([v, l]) => `<option value="${v}" ${Number(g.delai_minutes) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>Réservable jusqu’à<select name="jours_max">${[[7, '1 semaine'], [14, '2 semaines'], [30, '1 mois'], [60, '2 mois'], [90, '3 mois'], [180, '6 mois']].map(([v, l]) => `<option value="${v}" ${Number(g.jours_max) === v ? 'selected' : ''}>${l} à l’avance</option>`).join('')}</select></label>
+    </div>
+    <label class="trr-l-sw"><input type="checkbox" name="respecter_horaires" ${g.respecter_horaires !== false ? 'checked' : ''}> Refuser les jours où le restaurant est fermé (selon vos horaires)</label>
+    <p class="trr-l-etat" role="alert"></p>
+    <div class="trr-l-actions"><button type="button" class="pill pill-neutral" data-fermer style="cursor:pointer">Annuler</button><button type="button" class="pill pill-ink" data-ok style="cursor:pointer">Enregistrer</button></div></div>`;
+  document.body.appendChild(el);
+  const fermer = () => el.remove();
+  el.addEventListener('click', e => { if (e.target === el || e.target.closest('[data-fermer]')) fermer(); });
+  el.querySelector('[data-ok]').addEventListener('click', () => {
+    const f = n => el.querySelector(`[name="${n}"]`), cr = [...el.querySelectorAll('[name="cr"]:checked')].map(x => x.value);
+    const etat = el.querySelector('.trr-l-etat');
+    if (f('actif').checked && !cr.length) { etat.textContent = 'Choisissez au moins un créneau.'; return; }
+    const pm = parseInt(f('personnes_max').value, 10); if (!(pm >= 1 && pm <= 500)) { etat.textContent = 'Nombre de personnes maximum : entre 1 et 500.'; return; }
+    const cap = f('capacite_creneau').value === '' ? 0 : parseInt(f('capacite_creneau').value, 10); if (!(cap >= 0 && cap <= 2000)) { etat.textContent = 'Capacité par créneau invalide.'; return; }
+    trResaEnregistrerReglages({actif: f('actif').checked, creneaux: cr, personnes_max: pm, capacite_creneau: cap, delai_minutes: Number(f('delai_minutes').value), jours_max: Number(f('jours_max').value), respecter_horaires: f('respecter_horaires').checked}, fermer);
+  });
 }
 /* Entrées « Nouvelle réservation » dans le panneau de notifications (au-dessus des commandes). */
 function trResaNotifHtml() {
@@ -185,6 +251,17 @@ function trResaStyle() {
 .trr-action{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 12px;border-radius:10px;font-size:12.5px;font-weight:600;cursor:pointer;border:1px solid rgba(127,127,127,.25);color:var(--ink);background:transparent}
 .trr-action.trr-oui{background:#16a34a;border-color:#16a34a;color:#fff}.trr-action.trr-non{color:#dc2626;border-color:rgba(220,38,38,.35)}
 .trr-action.trr-discret{font-size:11.5px;color:var(--ink-soft)}
+.trr-regl{padding:12px 16px;margin-bottom:14px;border-left:4px solid #9ca3af!important}.trr-regl.on{border-left-color:#16a34a!important}
+.trr-regl-t{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.trr-regl-t b{display:block;font-size:13.5px}.trr-regl-t span{font-size:12px;color:var(--ink-soft)}.trr-regl-b{display:flex;gap:10px;align-items:center}
+.trr-modale{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.trr-modale-c{background:var(--surface,#fff);color:var(--ink);border-radius:18px;padding:20px;width:min(560px,100%);max-height:calc(100vh - 32px);overflow:auto;display:grid;gap:12px}
+.trr-modale-c h2{font-size:18px;font-weight:700;margin:0}.trr-l-sw{display:flex;gap:8px;align-items:center;font-size:13.5px;font-weight:600}.trr-l-aide{font-size:12.5px;color:var(--ink-soft);margin:0}
+.trr-creneaux{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}.trr-creneaux label{position:relative}.trr-creneaux input{position:absolute;opacity:0}
+.trr-creneaux span{display:block;text-align:center;padding:7px 0;border-radius:9px;border:1px solid rgba(127,127,127,.3);font-size:12.5px;cursor:pointer}.trr-creneaux input:checked+span{background:#16a34a;border-color:#16a34a;color:#fff;font-weight:600}.trr-creneaux input:focus-visible+span{outline:2px solid #2563eb}
+.trr-l-grille{display:grid;grid-template-columns:1fr 1fr;gap:10px}.trr-l-grille label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;font-weight:600}.trr-l-grille small{font-weight:400;color:var(--ink-soft)}
+.trr-l-grille input,.trr-l-grille select{padding:8px 10px;border:1px solid rgba(127,127,127,.35);border-radius:9px;font-size:13.5px;background:var(--surface,#fff);color:var(--ink)}
+.trr-l-etat{color:#dc2626;font-size:12.5px;margin:0}.trr-l-etat:empty{display:none}.trr-l-actions{display:flex;justify-content:flex-end;gap:8px}
+@media(max-width:520px){.trr-l-grille{grid-template-columns:1fr}}
 @media(max-width:640px){.trr-resa{grid-template-columns:auto 1fr;gap:12px}.trr-actions{grid-column:1/-1;flex-direction:row}.trr-action{flex:1}.trr-cal{width:60px}}`;
   document.head.appendChild(s);
 }

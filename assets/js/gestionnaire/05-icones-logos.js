@@ -18,7 +18,8 @@ function trCompressImage(dataUrl,maxSide){
   const side=Number(maxSide)>0?Number(maxSide):TR_MEDIA_MAX_SIDE;
   return new Promise(resolve=>{
     try{
-      if(!/^data:image\/(png|jpe?g|webp)/i.test(String(dataUrl||''))){ resolve({dataUrl,blob:null}); return; }
+      // Formats lisibles par le navigateur (JPEG, PNG, WebP, et selon l'appareil GIF, AVIF, HEIC…) : tous recompressés en WebP.
+      if(!/^data:image\/(png|jpe?g|webp|gif|avif|bmp|heic|heif)/i.test(String(dataUrl||''))){ resolve({dataUrl,blob:null}); return; }
       const img=new Image();
       img.onload=()=>{
         try{
@@ -31,33 +32,64 @@ function trCompressImage(dataUrl,maxSide){
           c.toBlob(b=>resolve({dataUrl:out,blob:b}),'image/webp',0.85);
         }catch(e){ resolve({dataUrl,blob:null}); }
       };
-      img.onerror=()=>resolve({dataUrl,blob:null});
+      img.onerror=()=>resolve({dataUrl,blob:null,illisible:true});
       img.src=dataUrl;
     }catch(e){ resolve({dataUrl,blob:null}); }
   });
 }
+/* Conversion d'une data URL d'image en fichier (envoi de l'original quand la recompression ne l'allège pas). */
+function trDataUrlVersBlob(d){
+  const m=/^data:(image\/(?:png|jpe?g|webp));base64,([a-z0-9+/=\s]+)$/i.exec(String(d||'')); if(!m) return null;
+  try{ const bin=atob(m[2].replace(/\s+/g,'')), a=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) a[i]=bin.charCodeAt(i); return new Blob([a],{type:m[1].toLowerCase().replace('jpg','jpeg')}); }catch(e){ return null; }
+}
+/* Raison du dernier échec d'envoi (message clair dans l'éditeur) : format, session, envoi. */
+let trDernierEchecImage=null;
+function trMessageEchecImage(){
+  const e=trDernierEchecImage||{};
+  if(e.raison==='format') return 'Ce format de photo n’est pas lisible par votre navigateur (HEIC, RAW…). Enregistrez-la en JPEG, PNG ou WebP puis réessayez.';
+  if(e.raison==='session') return 'Votre session a expiré : reconnectez-vous puis réessayez.';
+  if(e.raison==='demo') return 'Mode démonstration : les photos ne sont pas envoyées.';
+  return 'Envoi impossible'+(e.detail?` (${String(e.detail).slice(0,120)})`:'')+'. Vérifiez votre connexion puis réessayez.';
+}
 async function trStoreUploadedImage(dataUrl,kind){
+  trDernierEchecImage=null;
+  if(/^https:\/\//.test(String(dataUrl||''))) return dataUrl;   // déjà envoyée (image de la médiathèque)
   const maxSide=typeof kind==='number'?kind:(TR_MEDIA_SIDES[kind]||TR_MEDIA_MAX_SIDE);
-  const {dataUrl:small,blob}=await trCompressImage(dataUrl,maxSide);
+  const c=await trCompressImage(dataUrl,maxSide), small=c.dataUrl;
+  // Recompression sans gain (photo déjà légère) : l'ORIGINAL est envoyé tel quel. Auparavant, l'image restait alors
+  // en data URL : l'éditeur affichait « Envoi impossible » une fois sur deux selon la photo choisie.
+  let blob=c.blob||trDataUrlVersBlob(small);
+  // Limite du stockage : 2 Mo par image. Au-delà, nouvelle optimisation à une taille légèrement plus petite (jamais floue).
+  if(blob && blob.size>1.9*1024*1024){ const c2=await trCompressImage(dataUrl,Math.min(maxSide,1400)); if(c2.blob && c2.blob.size<blob.size) blob=c2.blob; }
+  if(blob && blob.size>2*1024*1024){ trDernierEchecImage={raison:'envoi',detail:'photo trop lourde, même optimisée (2 Mo au plus)'}; return small; }
   try{
     const rid=String((typeof RESTAURANT!=='undefined'&&RESTAURANT&&RESTAURANT.id)||'');
-    if(!blob || window.__TR_DEMO || !/^[0-9a-f-]{36}$/i.test(rid) || typeof supabaseClient==='undefined') return small;
-    const {data:sess}=await supabaseClient.auth.getSession(); if(!sess||!sess.session) return small;
+    if(c.illisible && !blob){ trDernierEchecImage={raison:'format'}; return small; }
+    if(window.__TR_DEMO){ trDernierEchecImage={raison:'demo'}; return small; }
+    if(!blob || !/^[0-9a-f-]{36}$/i.test(rid) || typeof supabaseClient==='undefined'){ trDernierEchecImage={raison:blob?'envoi':'format'}; return small; }
+    const {data:sess}=await supabaseClient.auth.getSession(); if(!sess||!sess.session){ trDernierEchecImage={raison:'session'}; return small; }
     const digest=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
     const hex=Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,24);
-    const key=rid+'/'+hex+'.webp';
+    const ext=blob.type==='image/png'?'png':blob.type==='image/jpeg'?'jpg':'webp';
+    const key=rid+'/'+hex+'.'+ext;
     const bucket=supabaseClient.storage.from(TR_MEDIA_BUCKET);
-    const {error}=await bucket.upload(key,blob,{contentType:'image/webp',cacheControl:'31536000',upsert:false});
-    if(error && !/exist|duplicate/i.test(String(error.message||''))){ console.warn('Téléversement Storage impossible, image conservée en local :',error.message||error); return small; }
+    let {error}=await bucket.upload(key,blob,{contentType:blob.type||'image/webp',cacheControl:'31536000',upsert:false});
+    if(error && !/exist|duplicate/i.test(String(error.message||''))){
+      // Un second essai (réseau mobile instable) avant d'abandonner.
+      await new Promise(r=>setTimeout(r,1200));
+      ({error}=await bucket.upload(key,blob,{contentType:blob.type||'image/webp',cacheControl:'31536000',upsert:false}));
+    }
+    if(error && !/exist|duplicate/i.test(String(error.message||''))){ trDernierEchecImage={raison:'envoi',detail:error.message||String(error)}; console.warn('Téléversement Storage impossible, image conservée en local :',error.message||error); return small; }
     const url=bucket.getPublicUrl(key)?.data?.publicUrl;
-    if(kind==='produit' && /^https:\/\//.test(String(url||''))){
+    if(kind==='produit' && ext==='webp' && /^https:\/\//.test(String(url||''))){
       // Vignette best effort : si elle échoue, la vitrine affiche l'image complète (repli onerror).
       try{ const v=await trCompressImage(dataUrl,TR_MEDIA_VIGNETTE);
         if(v.blob) await bucket.upload(key.replace(/\.webp$/,'-v640.webp'),v.blob,{contentType:'image/webp',cacheControl:'31536000',upsert:false});
       }catch(e){ console.warn('Vignette non créée :',e); }
     }
+    if(!/^https:\/\//.test(String(url||''))) trDernierEchecImage={raison:'envoi'};
     return /^https:\/\//.test(String(url||''))?url:small;
-  }catch(e){ console.warn('Téléversement Storage impossible, image conservée en local :',e); return small; }
+  }catch(e){ trDernierEchecImage={raison:'envoi',detail:e&&e.message}; console.warn('Téléversement Storage impossible, image conservée en local :',e); return small; }
 }
 
 /* Sélecteur de fichier RÉEL — ouvre la galerie du téléphone ou le

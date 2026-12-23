@@ -37,24 +37,51 @@ async function trThRpc(nom, args) {
 function trThemesModuleVisible() {
   // La lecture n'a lieu que pour un compte connecté au tableau de bord (la fonction serveur exige une session).
   const connecte = typeof viewerIsStaff !== 'undefined' && !!viewerIsStaff;
-  if (trThemesG.module === null && !trThemesG.requete && connecte && typeof supabaseClient !== 'undefined') {
-    try { trThemesG.demandeUrl = new URLSearchParams(location.search).get('page') === 'themes'; } catch (e) {}
-    trThemesG.requete = trThRpc('tr_theme_module_etat').then(r => { trThemesG.module = !!(r && r.actif); trThemesG.nom = (r && typeof r.nom === 'string' && r.nom.trim()) || 'Thèmes et personnalisation'; })
-      .catch(() => { trThemesG.module = false; })
-      .then(() => {
-        trThemesG.requete = null;
-        // L'entrée de menu n'existe QUE si le serveur confirme l'ouverture (jamais en phase « administration uniquement »).
-        // Elle est retirée aussitôt si le module a été désactivé depuis l'administration.
-        trThemesSynchroniserMenu();
-        if (typeof renderDashNav === 'function' && document.getElementById('dashNav')) renderDashNav();
-        trThemesMajBoutonMobile();
-        if (!trThemesG.module) return;
-        // Images de la boutique lues dès l'ouverture du module : elles sont prêtes quand la rubrique s'affiche.
-        try { if (typeof trThemeImagesCharger === 'function') trThemeImagesCharger(); } catch (e) {}
-        if (trThemesG.demandeUrl && typeof setDashSection === 'function' && document.getElementById('dashContent')) { trThemesG.demandeUrl = false; setDashSection('themes'); }
-      });
-  }
+  if (trThemesG.module === null) trThemesLireEtat(connecte);
   return trThemesG.module === true;
+}
+/* État du module lu sur le serveur. Seule une RÉPONSE du serveur peut fermer la rubrique ({actif:false}) :
+   une erreur réseau, une session en cours de renouvellement (retour sur l'onglet, réveil du téléphone) ou un délai
+   dépassé conservent le dernier état connu et relancent la lecture plus tard (2 s, 5 s, 15 s, 30 s).
+   Auparavant, chaque retour sur l'onglet remettait l'état à « inconnu » (rubrique invisible pendant la lecture)
+   et toute erreur le passait à « désactivé » jusqu'au retour suivant : la rubrique disparaissait du menu. */
+function trThemesLireEtat(connecte) {
+  if (trThemesG.requete || !connecte || typeof supabaseClient === 'undefined') return;
+  if (trThemesG.module === null) { try { trThemesG.demandeUrl = new URLSearchParams(location.search).get('page') === 'themes'; } catch (e) {} }
+  clearTimeout(trThemesG.relance);
+  const avant = trThemesG.module;
+  let delai;
+  trThemesG.requete = Promise.race([trThRpc('tr_theme_module_etat'), new Promise((_, rej) => { delai = setTimeout(() => rej(new Error('délai')), 15000); })])
+    .then(r => {
+      if (!r || typeof r !== 'object') throw new Error('réponse vide');
+      trThemesG.module = !!r.actif; trThemesG.echecs = 0;
+      trThemesG.nom = (typeof r.nom === 'string' && r.nom.trim()) || 'Thèmes et personnalisation';
+    })
+    .catch(() => {
+      // Pas de réponse exploitable : on garde l'état connu et on réessaie (sans jamais boucler en continu).
+      const n = trThemesG.echecs = (trThemesG.echecs || 0) + 1;
+      trThemesG.relance = setTimeout(() => trThemesLireEtat(typeof viewerIsStaff !== 'undefined' && !!viewerIsStaff), [2000, 5000, 15000][n - 1] || 30000);
+    })
+    .then(() => {
+      clearTimeout(delai);
+      trThemesG.requete = null;
+      if (trThemesG.module === null) return; // encore inconnu : rien à redessiner, une relance est programmée
+      // L'entrée de menu n'existe QUE si le serveur confirme l'ouverture (jamais en phase « administration uniquement »).
+      // Elle est retirée aussitôt si le serveur répond que le module a été désactivé depuis l'administration.
+      trThemesSynchroniserMenu();
+      if (avant !== trThemesG.module || !document.querySelector('#dashNav [data-key="themes"]') === trThemesG.module) {
+        if (typeof renderDashNav === 'function' && document.getElementById('dashNav')) renderDashNav();
+      }
+      trThemesMajBoutonMobile();
+      if (!trThemesG.module) {
+        // Rubrique fermée par l'administration alors qu'elle était affichée : retour à une rubrique autorisée.
+        if (typeof state !== 'undefined' && state.dashSection === 'themes' && typeof setDashSection === 'function') setDashSection(typeof firstAllowedSection === 'function' ? firstAllowedSection() : 'overview');
+        return;
+      }
+      // Images de la boutique lues dès l'ouverture du module : elles sont prêtes quand la rubrique s'affiche.
+      try { if (typeof trThemeImagesCharger === 'function') trThemeImagesCharger(); } catch (e) {}
+      if (trThemesG.demandeUrl && typeof setDashSection === 'function' && document.getElementById('dashContent')) { trThemesG.demandeUrl = false; setDashSection('themes'); }
+    });
 }
 // Ordinateur : entrée du menu latéral placée exactement entre « Personnel » et « Paramètres ».
 function trThemesSynchroniserMenu() {
@@ -83,7 +110,8 @@ if (typeof renderDashNav === 'function') {
   const trThemesRenderDashNavOrigine = renderDashNav;
   renderDashNav = function () { const r = trThemesRenderDashNavOrigine.apply(this, arguments); try { trThemesModuleVisible(); } catch (e) {} return r; };
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && trThemesG.module !== null) { trThemesG.module = null; trThemesModuleVisible(); } });
+// Retour sur l'onglet : relecture en arrière-plan, l'état connu reste affiché pendant la lecture (aucun clignotement du menu).
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && trThemesG.module !== null) trThemesLireEtat(typeof viewerIsStaff !== 'undefined' && !!viewerIsStaff); });
 
 // Nom de la rubrique choisi dans le Laboratoire (Paramètres avancés), utilisé partout côté gestionnaire.
 function trThemesNom() { return (trThemesG.donnees && trThemesG.donnees.nom_rubrique) || trThemesG.nom || 'Thèmes et personnalisation'; }

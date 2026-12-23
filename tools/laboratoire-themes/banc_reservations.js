@@ -35,6 +35,9 @@ function preparer() {
   if (!c.ok) throw new Error('création thème : ' + c.message);
   TH = psql(`select id from public.tr_themes where slug='resa-banc'`); publier(TH);
   const u = sql(PROPRIO, 'tr_theme_utiliser', { p_restaurant: RESTO, p_theme: TH }); if (!u.ok) throw new Error('application : ' + u.message);
+  // Réservations en ligne activées par le restaurant (désactivées par défaut depuis 20261223_themes_vivants).
+  psql(`set session_replication_role = replica; delete from public.tr_reservation_reglages`);
+  const g = sql(PROPRIO, 'tr_reservation_reglages_maj', { p_restaurant_id: RESTO, p_reglages: { actif: true, creneaux: ['12:30', '19:30', '20:00'], personnes_max: 20 } }); if (!g.ok) throw new Error('réglages : ' + g.message);
 }
 const lignes = () => JSON.parse(psql(`select coalesce(json_agg(r order by created_at),'[]') from public.tr_reservations r`));
 (async () => {
@@ -207,10 +210,11 @@ const lignes = () => JSON.parse(psql(`select coalesce(json_agg(r order by create
   await etape(page, 'P8 Site public après rechargement : la réservation fonctionne toujours avec la couverture personnalisée', async () => {
     const f = cadre();
     await f.fill('input[name=name]', 'Ibrahima Fall'); await f.fill('input[name=phone]', '76 555 44 33'); await f.fill('input[name=date]', J3);
-    await f.selectOption('select[name=time]', '12:30'); await f.selectOption('select[name=guests]', '6 personnes et plus'); await f.click('button[type=submit]');
+    await f.selectOption('select[name=time]', '12:30'); await f.selectOption('select[name=guests]', '6'); await f.click('button[type=submit]');
     await f.waitForFunction(() => /référence R-/.test((document.querySelector('.tr-resa-etat') || {}).textContent || ''), null, { timeout: 10000 });
     const r = lignes().find(x => x.nom === 'Ibrahima Fall');
-    if (!r || r.personnes !== 6 || !/Nombre indiqué : 6 personnes et plus/.test(r.message || '')) throw new Error(JSON.stringify(r)); return `${r.numero} : ${r.message}`;
+    // Depuis les réglages du restaurant, la liste propose 1 à N personnes (N = maximum choisi par le restaurant).
+    if (!r || r.personnes !== 6) throw new Error(JSON.stringify(r)); return `${r.numero} : 6 personnes`;
   });
   await etape(SANS_PAGE, 'S Serveur : anonyme sans accès à la liste ni au traitement ; doublon (même envoi) non dupliqué', async () => {
     const a = sql(null, 'tr_reservations_liste', { p_restaurant_id: RESTO }), b = sql(null, 'tr_reservation_statut', { p_id: lignes()[0].id, p_statut: 'annulee' });

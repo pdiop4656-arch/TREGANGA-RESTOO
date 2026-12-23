@@ -40,6 +40,24 @@
   }
   function dateLongue(d) { try { return new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'}); } catch (e) { return d; } }
 
+  /* ---------- Réglages publics du restaurant (activation, créneaux, taille des groupes) ----------
+     Lus une fois par restaurant ; tant qu'ils ne sont pas connus, les boutons « Réserver » des thèmes restent masqués. */
+  const configs = {};
+  window.trResaConfigCharger = function (id, forcer) {
+    if (!id || typeof supabaseClient === 'undefined') return Promise.resolve(null);
+    if (configs[id] && !forcer) return configs[id];
+    configs[id] = Promise.resolve(supabaseClient.rpc('tr_reservation_config', {p_restaurant_id: id}))
+      .then(r => { if (r && r.error) throw r.error; const c = (r && r.data) || {actif: false}; if (restoId() === id) window.__trResaConfig = c; return c; })
+      .catch(() => { delete configs[id]; if (restoId() === id && !window.__trResaConfig) window.__trResaConfig = {actif: false, indisponible: true}; return null; });
+    return configs[id];
+  };
+  const cfg = () => window.__trResaConfig || null;
+  function dateOk(d) {
+    const c = cfg(); if (!c || !Array.isArray(c.horaires) || c.horaires.length !== 7) return true;
+    const j = new Date(d + 'T12:00:00').getDay(), h = c.horaires[j === 0 ? 6 : j - 1];
+    return !(h && h.open === false);
+  }
+
   /* ---------- Formulaire intégré à un thème « bloc de code » : réponse au cadre isolé ---------- */
   window.trReservationDepuisCadre = async function (cadre, d, edition) {
     const repondre = o => { try { cadre.contentWindow.postMessage(Object.assign({trbResa: cadre.dataset.trbCode, req: d.req}, o), '*'); } catch (e) {} };
@@ -80,11 +98,14 @@
 .trr-recap{text-align:left;background:#f8f2ea;border-radius:16px;padding:14px 16px;margin-bottom:18px;display:grid;gap:8px;font-size:14px}
 .trr-recap div{display:flex;justify-content:space-between;gap:12px}.trr-recap span{color:#7a6a5e}.trr-recap b{text-align:right}
 @media(max-width:520px){.trr-form{grid-template-columns:1fr;padding:18px 18px 22px}.trr-tete{padding:22px 20px 16px}.trr-ok{padding:24px 18px}}`;
-  function heures() { const l = []; for (let h = 11; h <= 23; h++) for (const m of ['00', '30']) l.push(String(h).padStart(2, '0') + ':' + m); return l; }
+  function heures() { const c = cfg(); if (c && Array.isArray(c.creneaux) && c.creneaux.length) return c.creneaux.slice(); const l = []; for (let h = 11; h <= 23; h++) for (const m of ['00', '30']) l.push(String(h).padStart(2, '0') + ':' + m); return l; }
   let cleFenetre = null;
   function fermer() { const f = document.getElementById('trrFenetre'); if (f) f.remove(); document.removeEventListener('keydown', echap); }
   function echap(e) { if (e.key === 'Escape') fermer(); }
   window.trOuvrirReservation = function () {
+    const c = cfg();
+    if (!apercu() && c && !c.actif) { if (typeof toast === 'function') toast(c.indisponible ? 'Réservation momentanément indisponible : appelez le restaurant.' : 'Ce restaurant ne prend pas de réservation en ligne : appelez-le directement.'); return; }
+    const pmax = (c && Number(c.personnes_max)) || 200, jmax = (c && Number(c.jours_max)) || 365;
     if (!document.getElementById('trrStyle')) { const s = document.createElement('style'); s.id = 'trrStyle'; s.textContent = CSS; document.head.appendChild(s); }
     fermer(); cleFenetre = cleNeuve();
     const nom = restoNom(), d0 = aujourdhui();
@@ -94,9 +115,9 @@
       <button type="button" class="trr-fermer" aria-label="Fermer" data-trr-fermer>×</button>
       <div class="trr-tete">${nom ? `<p class="trr-sur">${E(nom)}</p>` : ''}<h2 id="trrTitre">Réserver une table</h2><p>Votre demande est transmise directement au restaurant, qui vous confirmera la disponibilité.</p></div>
       <form class="trr-form" novalidate>
-        <div class="trr-champ"><label for="trrDate">Date</label><input id="trrDate" name="date" type="date" min="${d0}" value="${d0}" required></div>
+        <div class="trr-champ"><label for="trrDate">Date</label><input id="trrDate" name="date" type="date" min="${d0}" max="${new Date(Date.now() + jmax * 864e5).toISOString().slice(0, 10)}" value="${d0}" required></div>
         <div class="trr-champ"><label for="trrHeure">Heure</label><select id="trrHeure" name="heure" required><option value="">Choisir</option>${heures().map(h => `<option>${h}</option>`).join('')}</select></div>
-        <div class="trr-champ"><label for="trrPers">Personnes</label><div class="trr-pers"><button type="button" data-trr-pers="-1" aria-label="Une personne de moins">−</button><input id="trrPers" name="personnes" type="number" min="1" max="200" value="2" inputmode="numeric"><button type="button" data-trr-pers="1" aria-label="Une personne de plus">+</button></div></div>
+        <div class="trr-champ"><label for="trrPers">Personnes</label><div class="trr-pers"><button type="button" data-trr-pers="-1" aria-label="Une personne de moins">−</button><input id="trrPers" name="personnes" type="number" min="1" max="${pmax}" value="2" inputmode="numeric"><button type="button" data-trr-pers="1" aria-label="Une personne de plus">+</button></div></div>
         <div class="trr-champ"><label for="trrOcc">Occasion <span style="font-weight:400;color:#9a8a7e">(facultatif)</span></label><select id="trrOcc" name="occasion"><option value="">—</option><option>Repas</option><option>Anniversaire</option><option>Rendez-vous professionnel</option><option>Célébration</option><option>Rendez-vous en amoureux</option></select></div>
         <div class="trr-champ trr-large"><label for="trrNom">Nom et prénom</label><input id="trrNom" name="nom" autocomplete="name" maxlength="80" placeholder="Votre nom" required></div>
         <div class="trr-champ trr-large"><label for="trrTel">Téléphone</label><input id="trrTel" name="telephone" type="tel" autocomplete="tel" maxlength="25" placeholder="+221 77 000 00 00" required></div>
@@ -107,7 +128,7 @@
       </form></div>`;
     document.body.appendChild(el);
     document.addEventListener('keydown', echap);
-    el.addEventListener('click', e => { if (e.target === el || e.target.closest('[data-trr-fermer]')) fermer(); const b = e.target.closest('[data-trr-pers]'); if (b) { const i = el.querySelector('#trrPers'); i.value = Math.max(1, Math.min(200, (parseInt(i.value, 10) || 1) + Number(b.dataset.trrPers))); } });
+    el.addEventListener('click', e => { if (e.target === el || e.target.closest('[data-trr-fermer]')) fermer(); const b = e.target.closest('[data-trr-pers]'); if (b) { const i = el.querySelector('#trrPers'); i.value = Math.max(1, Math.min(pmax, (parseInt(i.value, 10) || 1) + Number(b.dataset.trrPers))); } });
     const form = el.querySelector('form');
     form.addEventListener('submit', async e => {
       e.preventDefault();
@@ -116,6 +137,8 @@
       const v = n => String(form.elements[n].value || '').trim();
       const faux = (n, m) => { const x = form.elements[n]; x.classList.add('trr-faux'); x.focus(); etat.textContent = m; return false; };
       const ok = (v('date') && v('date') >= aujourdhui() || faux('date', 'Choisissez une date à partir d’aujourd’hui.'))
+        && (dateOk(v('date')) || faux('date', 'Le restaurant est fermé ce jour-là : choisissez une autre date.'))
+        && ((parseInt(v('personnes'), 10) || 0) <= pmax || faux('personnes', `Pour plus de ${pmax} personnes, appelez directement le restaurant.`))
         && (v('heure') || faux('heure', 'Choisissez une heure.'))
         && ((parseInt(v('personnes'), 10) || 0) >= 1 || faux('personnes', 'Indiquez le nombre de personnes.'))
         && (v('nom').length >= 2 || faux('nom', 'Indiquez votre nom.'))
