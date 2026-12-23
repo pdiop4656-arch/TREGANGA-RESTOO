@@ -75,6 +75,13 @@ const lignes = () => JSON.parse(psql(`select coalesce(json_agg(r order by create
       return `« ${nom} » ; ${r.plats.length} plats réels : ${r.plats.join(', ')}`;
     }, `vv_${suf}_01_accueil`);
 
+    await etape(page, `${T} V1b Réglages des réservations lus APRÈS le premier affichage : bouton « Réserver » rétabli (jamais bloqué sur « Commander »)`, async () => {
+      await page.route(/banc-themes\.invalid\/rpc\/tr_reservation_config/, async r => { await new Promise(x => setTimeout(x, 1500)); return r.fallback(); });
+      const f = await site('#/'); await page.waitForTimeout(3500);
+      const r = await cadre().evaluate(() => ({ cta: (document.querySelector('.header-cta') || {}).textContent, href: (document.querySelector('.header-cta') || {}).getAttribute('href'), resa: [...document.querySelectorAll('.site-nav a[href="#/reservation"]')].filter(a => !a.classList.contains('tr-masque')).length }));
+      await page.unroute(/banc-themes\.invalid\/rpc\/tr_reservation_config/);
+      if (r.href !== '#/reservation' || /Commander/.test(r.cta) || r.resa !== 1) throw new Error(JSON.stringify(r)); return `en-tête « ${r.cta.trim()} » → ${r.href}`;
+    });
     await etape(page, `${T} V2 Bouton « La carte » / « Découvrir la carte » : page Carte (adresse #/menu), jamais l'accueil ni un cadre blanc`, async () => {
       if (mobile) { await cliquer('.nav-toggle'); await page.waitForTimeout(300); }
       const avant = await page.evaluate(() => location.hash);

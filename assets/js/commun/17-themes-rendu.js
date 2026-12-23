@@ -715,7 +715,11 @@ function galerie(){var g=(R.galerie||[]).filter(Boolean);if(!g.length)return;
 function cheminDe(h){var m=/^#\/([a-z0-9-]{0,40})$/.exec(h||'');return m?m[1]:null}
 function pageOk(ch){if(ch==null)return false;if(ED)return !D.pages||D.pages.indexOf(ch)>=0;if((V.pagesMasquees||[]).indexOf(ch)>=0)return false;if(/^r[ée]serv/.test(ch)&&!(D.resa&&D.resa.actif))return false;return !D.pages||D.pages.indexOf(ch)>=0}
 function liens(){
+  // Boutons « Réserver » remplacés par « Commander » tant que les réservations sont fermées ; l'original est conservé
+  // et rétabli dès que le restaurant les ouvre (réglages lus après le premier affichage).
+  $$('[data-tr-commander]').forEach(function(a){var o=a.__trOrig;if(o&&pageOk(o.ch)){a.setAttribute('href',o.h);a.innerHTML=o.x;a.removeAttribute('data-tr-commander')}});
   $$('a[href^="#/"]').forEach(function(a){var ch=cheminDe(a.getAttribute('href'));if(ch==null)return;var ok=pageOk(ch);
+    if(!ok&&/^r[ée]serv/.test(ch)&&!a.__trOrig)a.__trOrig={ch:ch,h:a.getAttribute('href'),x:a.innerHTML};
     if(a.classList.contains('header-cta')||a.matches('.button,.button-light,.button-primary')){if(!ok&&/^r[ée]serv/.test(ch)){a.setAttribute('href','#/menu');var s=$('span',a);a.textContent=a.classList.contains('header-cta')?'Commander ':'Découvrir la carte ';if(s)a.appendChild(s);else a.appendChild(document.createTextNode('↗'));a.setAttribute('data-tr-commander','')}else a.classList.toggle('tr-masque',!ok);return}
     a.classList.toggle('tr-masque',!ok)});
   // Sections qui n'ont de sens qu'avec les réservations (bandeau « Réserver une table » sans autre lien).
