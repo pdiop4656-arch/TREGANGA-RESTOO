@@ -966,7 +966,7 @@ const TR_ADMIN_SECTIONS = [
   {id:'orders', label:'Commandes', icon:'receipt', title:'Commandes', subtitle:'Consultation des commandes réellement disponibles dans les données administratives.'},
   {id:'domains', label:'Domaines personnalisés', icon:'globe', title:'Domaines personnalisés', subtitle:'Domaines enregistrés et états réellement consignés.'},
   {id:'channels', label:'Canaux de réception', icon:'inbox', title:'Canaux de réception', subtitle:'Canal choisi et coordonnées disponibles pour chaque restaurant.'},
-  {id:'notifications', label:'Notifications', icon:'bell', title:'Notifications', subtitle:'Consultation des résultats effectivement consignés, lorsqu’une source est disponible.'},
+  {id:'notifications', label:'Notifications', icon:'mail-check', title:'Notifications', subtitle:'Suivi des e-mails réellement envoyés par Resend (rappels, OTP, vérifications, notifications) et modèle graphique commun des e-mails automatiques.'},
   {id:'reminders', label:'Rappels d’abonnement', icon:'calendar-clock', title:'Rappels d’abonnement', subtitle:'Historique des rappels consignés, en lecture seule.'},
   {id:'campaigns', label:'Mail collectif', icon:'send', title:'Mail collectif', subtitle:'Préparation, sélection, contrôle de quota et suivi des campagnes Gmail.'},
   {id:'reports', label:'Rapports et statistiques', icon:'chart', title:'Rapports et statistiques', subtitle:'Synthèse structurée des indicateurs réellement disponibles.'},
@@ -1007,7 +1007,9 @@ function trAdminIcon(name){
     'shield-cog':'<path d="M12 3 20 6v5c0 5-3.2 8.2-8 10-4.8-1.8-8-5-8-10V6z"/><path d="m9.5 12 1.7 1.7 3.5-3.8"/>',
     sliders:'<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
     'heart-pulse':'<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/><path d="M3.5 12h4l2-3.5 3.1 7 2.2-4h5.7"/>',
-    palette:'<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.8 1.7-1.6 0-.9-.7-1.3-.7-2.2 0-.9.7-1.6 1.6-1.6H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3Z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/>'
+    palette:'<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.8 1.7-1.6 0-.9-.7-1.3-.7-2.2 0-.9.7-1.6 1.6-1.6H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3Z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/>',
+    star:'<path d="M12 2.8l2.75 5.6 6.15.9-4.45 4.33 1.05 6.12L12 16.86l-5.5 2.9 1.05-6.12L3.1 9.3l6.15-.9z"/>',
+    'mail-check':'<path d="M13 18H4.5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v6.5"/><path d="m3 5.5 9 6.5 9-6.5"/><path d="m15.5 18.5 2.2 2.2 4.3-4.7"/>'
   };
   return `<svg class="tr-admin-svg-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${shapes[name]||shapes.dashboard}</svg>`;
 }

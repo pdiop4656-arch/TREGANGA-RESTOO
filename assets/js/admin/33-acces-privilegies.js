@@ -119,7 +119,7 @@
   function enregistrer() {
     if (typeof TR_ADMIN_SECTIONS === 'undefined' || TR_ADMIN_SECTIONS.some(x => x.id === 'privileges')) return;
     const i = TR_ADMIN_SECTIONS.findIndex(x => x.id === 'subscriptions');
-    TR_ADMIN_SECTIONS.splice(i >= 0 ? i + 1 : TR_ADMIN_SECTIONS.length, 0, {id: 'privileges', label: 'Accès privilégiés', icon: 'badge-check', title: 'Accès privilégiés',
+    TR_ADMIN_SECTIONS.splice(i >= 0 ? i + 1 : TR_ADMIN_SECTIONS.length, 0, {id: 'privileges', label: 'Accès privilégiés', icon: 'star', title: 'Accès privilégiés',
       subtitle: 'Accès gratuits Starter ou Premium, temporaires ou permanents, exemptés des règles commerciales d’abonnement. Exemption appliquée et vérifiée côté serveur.'});
     if (typeof trAdminRenderNav === 'function') trAdminRenderNav();
     if (typeof trAdminLoadSection === 'function') {
