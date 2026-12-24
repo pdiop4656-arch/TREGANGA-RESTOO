@@ -192,6 +192,7 @@ async function loadRestaurantSecondaryData(restaurantId){
   subscribeToReviewsRealtime(restaurantId);
   loadOrderWhatsappRecipients(restaurantId);
   if(typeof trResaCharger==='function') trResaCharger(restaurantId); // réservations de table (liste distincte)
+  if(typeof trCommCharger==='function') trCommCharger(restaurantId); // Communications de l'administration (messages internes)
 
   // Le tableau de bord était déjà affiché (avec des listes vides) avant
   // que ces données n'arrivent — on redessine la section actuellement
