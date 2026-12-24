@@ -77,7 +77,7 @@
      si une nouvelle icône fa-… est ajoutée. -->
 <link rel="stylesheet" href="/assets/css/icones.css?v=d99226efba">
 <link rel="stylesheet" href="/assets/css/commun-entete.css?v=06c3dadf6a">
-<script src="/assets/js/chargeur.js?v=7af7d35309"></script>
+<script src="/assets/js/chargeur.js?v=b0ee30dd24"></script>
 
 </head>
 <body>
@@ -352,6 +352,7 @@
           <li><a href="#tgAccueil" class="nav-link active">Accueil</a></li>
           <li><a href="#tgMenu" class="nav-link">Menu</a></li>
           <li><a href="#tgHoraires" class="nav-link">Horaires & Carte</a></li>
+          <li class="tr-resa-natif"><a href="#reserver" class="nav-link" data-tr-reserver onclick="event.preventDefault();trOuvrirReservation&&trOuvrirReservation()">Réserver une table</a></li>
         </ul>
       </nav>
       <div class="header-actions">
@@ -372,6 +373,7 @@
       <li><a href="#tgAccueil" class="mobile-link" onclick="closeTgMobileMenu()"><i class="fa-solid fa-house" style="margin-right:0.5rem;color:var(--primary);"></i> Accueil</a></li>
       <li><a href="#tgMenu" class="mobile-link" onclick="closeTgMobileMenu()"><i class="fa-solid fa-utensils" style="margin-right:0.5rem;color:var(--primary);"></i> Notre Menu</a></li>
       <li><a href="#tgHoraires" class="mobile-link" onclick="closeTgMobileMenu()"><i class="fa-solid fa-clock" style="margin-right:0.5rem;color:var(--primary);"></i> Horaires & Accès</a></li>
+      <li class="tr-resa-natif"><a href="#reserver" class="mobile-link" data-tr-reserver onclick="event.preventDefault();closeTgMobileMenu();trOuvrirReservation&&trOuvrirReservation()"><i class="fa-solid fa-calendar-check" style="margin-right:0.5rem;color:var(--primary);"></i> Réserver une table</a></li>
     </ul>
   </aside>
   <div class="overlay" id="tgOverlay" onclick="closeTgMobileMenu()"></div>
@@ -386,6 +388,7 @@
           <h2 id="tgHeroTitle"></h2>
           <p id="tgHeroSubtitle"></p>
           <a href="#tgMenu" class="btn btn-primary"><i class="fa-solid fa-utensils"></i> Découvrir le menu</a>
+          <a href="#reserver" class="btn tr-resa-natif tr-resa-hero" data-tr-reserver onclick="event.preventDefault();trOuvrirReservation&&trOuvrirReservation()"><i class="fa-solid fa-calendar-check"></i> Réserver une table</a>
         </div>
       </div>
     </div>

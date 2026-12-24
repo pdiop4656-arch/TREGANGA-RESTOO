@@ -107,7 +107,7 @@
       trThemeAppliquerDom(Object.assign({}, base, {surcharges, page_editee: pageCourante}));
       return;
     }
-    if (d.type === 'trp-retouches') { versCode(d.id, {}); const f = cadreCode(d.id); if (f && f.contentWindow) f.contentWindow.postMessage({trbRetouches: d.id, r: d.r || {}}, '*'); return; }
+    if (d.type === 'trp-retouches') { versCode(d.id, {}); const f = cadreCode(d.id); if (f && f.contentWindow) { let r = d.r || {}; try { if (typeof window.TRB_IMAGES_LEGERES === 'function') r = JSON.parse(window.TRB_IMAGES_LEGERES(JSON.stringify(r))); } catch (e) {} f.contentWindow.postMessage({trbRetouches: d.id, r}, '*'); } return; }
     if (d.type === 'trp-actif') { actif = !!d.actif; document.body.classList.toggle('trp-inactif', !actif); if (!actif) placer(cadreSurvol, null); document.querySelectorAll('iframe[data-trb-code]').forEach(f => versCode(f.dataset.trbCode, {actif})); return; }
     if (d.type === 'trp-selectionner') {
       if (d.code) { selection = null; majSelection(); versCode(d.code, {selection: d.chemin || null, defiler: !!d.defiler}); const f = cadreCode(d.code); if (f && d.defiler && !d.chemin) f.scrollIntoView({behavior: 'smooth', block: 'start'}); return; }

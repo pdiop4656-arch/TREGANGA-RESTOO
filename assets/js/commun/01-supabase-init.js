@@ -76,11 +76,18 @@ function restaurantSlugFromLocation(){
 // Empêche une lecture publique Supabase qui ne répond jamais de laisser
 // l'écran de chargement bloqué. Les délais dépassés restent des erreurs :
 // ils ne sont jamais interprétés comme une boutique chargée ou vide.
-function awaitPublicStorefrontQuery(query, timeoutMs=12000){
+// Connexions lentes (mesuré en production : 2,5 à 5,6 s par requête depuis Dakar) : un délai dépassé ou une
+// coupure réseau déclenche UNE nouvelle tentative automatique, avec un délai plus long, avant toute erreur.
+// Une vraie réponse du serveur (introuvable, refus, erreur SQL) n'est jamais retentée. Lectures uniquement.
+function trLectureRetentable(err){
+  if(!err) return false;
+  if(err.__trDelai) return true;
+  const m = String(err.message || err.details || err || '');
+  return !err.code && /failed to fetch|networkerror|load failed|network request failed|fetch|aborted|timeout|délai/i.test(m);
+}
+function trLecturePublique(query, timeoutMs){
   return new Promise(resolve=>{
-    let settled=false;
-    let timer=null;
-    let controller=null;
+    let settled=false, timer=null, controller=null;
     const finish=result=>{
       if(settled)return;
       settled=true;
@@ -94,13 +101,20 @@ function awaitPublicStorefrontQuery(query, timeoutMs=12000){
         : query;
       timer=setTimeout(()=>{
         try{controller?.abort();}catch(e){}
-        finish({data:null,error:new Error('Le chargement de la boutique a dépassé le délai prévu. Vérifiez la connexion puis rechargez la page.')});
+        const e=new Error('Le chargement de la boutique a dépassé le délai prévu. Vérifiez la connexion puis rechargez la page.'); e.__trDelai=true;
+        finish({data:null,error:e});
       },timeoutMs);
       Promise.resolve(request).then(finish,error=>finish({data:null,error:error instanceof Error?error:new Error('La lecture de la boutique a échoué.')}));
     }catch(error){
       finish({data:null,error:error instanceof Error?error:new Error('La lecture de la boutique a échoué.')});
     }
   });
+}
+async function awaitPublicStorefrontQuery(query, timeoutMs=15000){
+  const r1 = await trLecturePublique(query, timeoutMs);
+  if(!trLectureRetentable(r1 && r1.error) || !query || typeof query.then!=='function') return r1;
+  try{ console.warn('Lecture lente ou coupée, nouvelle tentative :', r1.error && r1.error.message); }catch(e){}
+  return trLecturePublique(query, Math.max(timeoutMs, 25000)); // le constructeur Supabase relance la requête à chaque exécution
 }
 
 /* Résolution publique d'un domaine personnalisé.

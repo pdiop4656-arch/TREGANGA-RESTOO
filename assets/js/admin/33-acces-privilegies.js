@@ -147,7 +147,7 @@
   async function afficher() {
     styles(); arreterMinuteur();
     try {
-      if (S.vue === 'tableau') { chargement(); await vueTableau(); S.minuteur = setInterval(() => { if (trAdminState.section === 'privileges' && S.vue === 'tableau' && !document.querySelector('.trap-modal-fond')) vueTableau(true); else arreterMinuteur(); }, 60000); }
+      if (S.vue === 'tableau') { chargement(); await vueTableau(); S.minuteur = setInterval(() => { if (document.hidden) return; /* onglet en arrière-plan : aucune requête */ if (trAdminState.section === 'privileges' && S.vue === 'tableau' && !document.querySelector('.trap-modal-fond')) vueTableau(true); else arreterMinuteur(); }, 60000); }
       else if (S.vue === 'liste') { chargement(); await vueListe(); }
       else if (S.vue === 'ajout') vueAjout();
       else if (S.vue === 'fiche') { chargement(); await vueFiche(); }

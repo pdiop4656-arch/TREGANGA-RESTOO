@@ -140,7 +140,7 @@
   async function afficher() {
     styles(); arreter();
     try {
-      if (S.vue === 'apercu') { chargement(); await vueApercu(); S.minuteur = setInterval(() => { if (trAdminState.section === 'notifications' && S.vue === 'apercu' && !document.querySelector('.trn-modal-fond')) vueApercu(); else arreter(); }, 60000); }
+      if (S.vue === 'apercu') { chargement(); await vueApercu(); S.minuteur = setInterval(() => { if (document.hidden) return; /* onglet en arrière-plan : aucune requête */ if (trAdminState.section === 'notifications' && S.vue === 'apercu' && !document.querySelector('.trn-modal-fond')) vueApercu(); else arreter(); }, 60000); }
       else if (S.vue === 'messages') { chargement(); await vueMessages(); }
       else if (S.vue === 'fiche') { chargement(); await vueFiche(); }
       else if (S.vue === 'automatismes') { chargement(); await vueAutomatismes(); }

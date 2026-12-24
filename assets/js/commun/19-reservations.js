@@ -43,7 +43,7 @@
   function dateLongue(d) { try { return new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'}); } catch (e) { return d; } }
 
   /* ---------- Réglages publics du restaurant (activation, créneaux, taille des groupes) ----------
-     Lus une fois par restaurant ; tant qu'ils ne sont pas connus, les boutons « Réserver » des thèmes restent masqués. */
+     Lus une fois par restaurant. Réservation ACTIVÉE par défaut : seul un « désactivé » explicite masque les boutons. */
   const configs = {};
   window.trResaConfigCharger = function (id, forcer) {
     if (!id || typeof supabaseClient === 'undefined') return Promise.resolve(null);
@@ -57,8 +57,11 @@
   /* Thèmes construits (hors blocs isolés) : boutons « Réserver » masqués quand le restaurant n'accepte pas les
      réservations en ligne (jamais un bouton qui mène à une fonction indisponible). */
   window.trResaMarquerBoutons = function (racine) {
+    const c = cfg(), ferme = !!c && !c.actif && !c.indisponible;
+    // Vitrine native (sans thème) : boutons « Réserver une table » affichés seulement quand le restaurant les accepte.
+    if (document.body) document.body.classList.toggle('tr-resa-on', !!c && !!c.actif);
+    if (!document.getElementById('trrNatif')) { const st = document.createElement('style'); st.id = 'trrNatif'; st.textContent = 'body:not(.tr-resa-on) .tr-resa-natif{display:none!important}.tr-resa-hero{margin-left:10px;background:rgba(255,255,255,.12);color:#fff;border:1.5px solid rgba(255,255,255,.75);backdrop-filter:blur(4px)}.tr-resa-hero:hover{background:#fff;color:#1c1714}@media(max-width:520px){.tr-resa-hero{margin:10px 0 0}}'; (document.head || document.documentElement).appendChild(st); }
     const page = racine || document.getElementById('trbPage'); if (!page) return;
-    const c = cfg(), ferme = !c || (!c.actif && !c.indisponible);
     if (page.classList.contains('trb-mode-edition') || /[?&]tr_editeur=/.test(location.search)) return;
     page.querySelectorAll('a,button,[data-tr-reserver]').forEach(a => {
       if (a.closest('iframe') || a.closest('form')) return;
@@ -114,7 +117,23 @@
 .trr-recap{text-align:left;background:#f8f2ea;border-radius:16px;padding:14px 16px;margin-bottom:18px;display:grid;gap:8px;font-size:14px}
 .trr-recap div{display:flex;justify-content:space-between;gap:12px}.trr-recap span{color:#7a6a5e}.trr-recap b{text-align:right}
 @media(max-width:520px){.trr-form{grid-template-columns:1fr;padding:18px 18px 22px}.trr-tete{padding:22px 20px 16px}.trr-ok{padding:24px 18px}}`;
-  function heures() { const c = cfg(); if (c && Array.isArray(c.creneaux) && c.creneaux.length) return c.creneaux.slice(); const l = []; for (let h = 11; h <= 23; h++) for (const m of ['00', '30']) l.push(String(h).padStart(2, '0') + ':' + m); return l; }
+  /* Heures proposées : créneaux du restaurant, sinon toutes les 30 min pendant l'ouverture du jour choisi
+     (la dernière une demi-heure avant la fermeture). Même règle que le serveur (tr_reserver). */
+  const mn = t => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '')); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+  const hm = x => { x = ((x % 1440) + 1440) % 1440; return String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0'); };
+  const plage = j => { const de = mn(j && j.from); let a = mn(j && j.to); if (de == null || a == null || de === a) return null; if (a < de) a += 1440; return [de, a]; };
+  const jourDe = d => { const c = cfg(), h = c && Array.isArray(c.horaires) && c.horaires.length === 7 ? c.horaires : null; return h && d ? h[(new Date(d + 'T12:00:00').getDay() + 6) % 7] : undefined; };
+  function heures(d) {
+    const c = cfg(); if (c && Array.isArray(c.creneaux) && c.creneaux.length) return c.creneaux.slice();
+    const j = jourDe(d), p = j === undefined ? [11 * 60, 23 * 60] : (j && j.open !== false ? plage(j) : null), l = [];
+    if (p) for (let x = Math.ceil(p[0] / 30) * 30; x <= p[1] - 30; x += 30) l.push(hm(x));
+    return l;
+  }
+  function heureOk(d, h) {
+    const c = cfg(); if (c && Array.isArray(c.creneaux) && c.creneaux.length) return true;
+    const j = jourDe(d), p = j ? plage(j) : null; if (!p || j.open === false) return true;
+    let x = mn(h); if (x == null) return true; if (x < p[0]) x += 1440; return x >= p[0] && x < p[1];
+  }
   let cleFenetre = null;
   function fermer() { const f = document.getElementById('trrFenetre'); if (f) f.remove(); document.removeEventListener('keydown', echap); }
   function echap(e) { if (e.key === 'Escape') fermer(); }
@@ -132,7 +151,7 @@
       <div class="trr-tete">${nom ? `<p class="trr-sur">${E(nom)}</p>` : ''}<h2 id="trrTitre">Réserver une table</h2><p>Votre demande est transmise directement au restaurant, qui vous confirmera la disponibilité.</p></div>
       <form class="trr-form" novalidate>
         <div class="trr-champ"><label for="trrDate">Date</label><input id="trrDate" name="date" type="date" min="${d0}" max="${new Date(Date.now() + jmax * 864e5).toISOString().slice(0, 10)}" value="${d0}" required></div>
-        <div class="trr-champ"><label for="trrHeure">Heure</label><select id="trrHeure" name="heure" required><option value="">Choisir</option>${heures().map(h => `<option>${h}</option>`).join('')}</select></div>
+        <div class="trr-champ"><label for="trrHeure">Heure</label><select id="trrHeure" name="heure" required><option value="">Choisir</option>${heures(d0).map(h => `<option>${h}</option>`).join('')}</select></div>
         <div class="trr-champ"><label for="trrPers">Personnes</label><div class="trr-pers"><button type="button" data-trr-pers="-1" aria-label="Une personne de moins">−</button><input id="trrPers" name="personnes" type="number" min="1" max="${pmax}" value="2" inputmode="numeric"><button type="button" data-trr-pers="1" aria-label="Une personne de plus">+</button></div></div>
         <div class="trr-champ"><label for="trrOcc">Occasion <span style="font-weight:400;color:#9a8a7e">(facultatif)</span></label><select id="trrOcc" name="occasion"><option value="">—</option><option>Repas</option><option>Anniversaire</option><option>Rendez-vous professionnel</option><option>Célébration</option><option>Rendez-vous en amoureux</option></select></div>
         <div class="trr-champ trr-large"><label for="trrNom">Nom et prénom</label><input id="trrNom" name="nom" autocomplete="name" maxlength="80" placeholder="Votre nom" required></div>
@@ -146,6 +165,8 @@
     document.addEventListener('keydown', echap);
     el.addEventListener('click', e => { if (e.target === el || e.target.closest('[data-trr-fermer]')) fermer(); const b = e.target.closest('[data-trr-pers]'); if (b) { const i = el.querySelector('#trrPers'); i.value = Math.max(1, Math.min(pmax, (parseInt(i.value, 10) || 1) + Number(b.dataset.trrPers))); } });
     const form = el.querySelector('form');
+    form.elements.date.addEventListener('change', () => { const sel = form.elements.heure, v0 = sel.value, l = heures(form.elements.date.value);
+      sel.innerHTML = '<option value="">' + (l.length ? 'Choisir' : 'Fermé ce jour-là') + '</option>' + l.map(h => `<option>${h}</option>`).join(''); if (l.includes(v0)) sel.value = v0; });
     form.addEventListener('submit', async e => {
       e.preventDefault();
       const etat = form.querySelector('.trr-etat'), btn = form.querySelector('.trr-btn');
@@ -156,6 +177,7 @@
         && (dateOk(v('date')) || faux('date', 'Le restaurant est fermé ce jour-là : choisissez une autre date.'))
         && ((parseInt(v('personnes'), 10) || 0) <= pmax || faux('personnes', `Pour plus de ${pmax} personnes, appelez directement le restaurant.`))
         && (v('heure') || faux('heure', 'Choisissez une heure.'))
+        && (heureOk(v('date'), v('heure')) || faux('heure', 'Le restaurant est fermé à cette heure-là : choisissez une heure pendant l’ouverture.'))
         && ((parseInt(v('personnes'), 10) || 0) >= 1 || faux('personnes', 'Indiquez le nombre de personnes.'))
         && (v('nom').length >= 2 || faux('nom', 'Indiquez votre nom.'))
         && (/^[+0-9 ().-]{7,25}$/.test(v('telephone')) && v('telephone').replace(/\D/g, '').length >= 7 || faux('telephone', 'Indiquez un numéro de téléphone valide.'));

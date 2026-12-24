@@ -78,7 +78,35 @@ function trpRendre() {
     <div class="trp-corps ${trp.apercuSeul ? 'apercu-seul' : ''}"><aside class="trp-panneau" id="trpPanneau" aria-label="Réglages"></aside>
       <main class="trp-scene" id="trpScene"><div class="trp-cadre" id="trpCadre"><iframe id="trpIframe" title="Aperçu de votre site" src="${trpE(url)}"></iframe></div></main></div>
     <div id="trpModale"></div>`;
-  trpMajBarre(); trpMajPanneau(); trpDimensionner();
+  trp.apercu = {etat: 'chargement', debut: Date.now(), essais: 0};
+  trpMajBarre(); trpMajPanneau(); trpDimensionner(); trpSurveillerApercu();
+}
+/* Aperçu : jamais d'attente sans fin. Il est prêt quand l'inspecteur répond (trp-pret). S'il signale une erreur de
+   chargement (connexion lente, restaurant illisible) ou ne répond pas en 40 s : un rechargement automatique, puis
+   un message clair avec « Recharger l'aperçu ». Le brouillon n'est jamais touché. */
+function trpApercuEnErreur() {
+  try { const w = document.getElementById('trpIframe').contentWindow; return !!(w && w.RESTAURANT && w.RESTAURANT.subscriptionStatus === 'load_error') || !!(w && w.document && w.document.getElementById('storefrontGateOverlay')); } catch (e) { return false; }
+}
+function trpRechargerApercu(auto) {
+  const f = document.getElementById('trpIframe'); if (!f) return;
+  trp.apercu = {etat: 'chargement', debut: Date.now(), essais: ((trp.apercu || {}).essais || 0) + (auto ? 1 : 0)};
+  trp.arbre = []; trp.codes = []; trpMajPanneau();
+  try { f.contentWindow.location.reload(); } catch (e) { f.src = f.src; }
+  trpSurveillerApercu();
+}
+function trpSurveillerApercu() {
+  clearTimeout(trp.apercuT);
+  const tour = () => {
+    if (!trp.ouvert || !trp.apercu || trp.apercu.etat !== 'chargement') return;
+    const err = trpApercuEnErreur(), long = Date.now() - trp.apercu.debut > 40000;
+    if (err || long) {
+      if (trp.apercu.essais < 1) { trpRechargerApercu(true); return; }
+      trp.apercu.etat = 'erreur'; trp.apercu.raison = err ? 'erreur' : 'lent'; trpMajPanneau(); return;
+    }
+    if (!trp.apercu.lent && Date.now() - trp.apercu.debut > 8000 && !trp.sel && !trp.arbre.length) { trp.apercu.lent = true; trpMajPanneau(); }
+    trp.apercuT = setTimeout(tour, 1500);
+  };
+  trp.apercuT = setTimeout(tour, 1500);
 }
 function trpMajBarre() {
   const st = document.getElementById('trpStatut');
@@ -116,7 +144,7 @@ window.addEventListener('message', ev => {
   if (!trp.ouvert || ev.origin !== location.origin) return;
   const f = document.getElementById('trpIframe'); if (!f || ev.source !== f.contentWindow) return;
   const d = ev.data || {};
-  if (d.type === 'trp-pret') { trpEnvoyer(true); trpPoster({type: 'trp-actif', actif: trp.inspecteur}); }
+  if (d.type === 'trp-pret') { if (trp.apercu && trp.apercu.etat !== 'pret') { trp.apercu.etat = 'pret'; clearTimeout(trp.apercuT); } trpEnvoyer(true); trpPoster({type: 'trp-actif', actif: trp.inspecteur}); }
   if (d.type === 'trp-aller-page' && typeof d.chemin === 'string' && /^[a-z0-9-]{0,40}$/.test(d.chemin)) { if (!trp.pages.length || trp.pages.some(p => (p.chemin || '') === d.chemin)) { trpAllerPage(d.chemin); trpMajBarre(); } }
   if (d.type === 'trp-rendu') {
     trp.arbre = d.arbre || []; trp.codes = d.codes || []; if (Array.isArray(d.pages) && d.pages.length) trp.pages = d.pages;
@@ -197,7 +225,7 @@ async function trpSauverMaintenant() {
   })();
   return trp.promesse;
 }
-window.addEventListener('beforeunload', ev => { if (trp.ouvert && (trp.sauverT || trp.enCours)) { ev.preventDefault(); ev.returnValue = ''; } });
+window.addEventListener('beforeunload', ev => { if (trp.ouvert && (trp.sauverT || trp.enCours || trp.erreur)) { /* enregistrement en attente, en cours ou échoué : avertir avant de quitter */ ev.preventDefault(); ev.returnValue = ''; } });
 
 /* ---------- panneau contextuel ---------- */
 function trpMajPanneau() {
@@ -224,7 +252,13 @@ function trpPanneauArbre() {
   const ligne = (n, niv) => `<li><button type="button" class="trp-arbre-l" style="padding-left:${8 + niv * 14}px" onclick="trp.sel={kind:'noeud',id:'${trpE(n.id)}'};trpPoster({type:'trp-selectionner',id:'${trpE(n.id)}',defiler:true});trpMajPanneau()">
       <span>${trpE(n.libelle)}</span><small>${trpE(n.apercu || '')}</small></button>${n.type === 'code' ? trpArbreCodeHtml(n.id, niv + 1) : ''}${(n.enfants || []).length ? `<ul>${n.enfants.map(e => ligne(e, niv + 1)).join('')}</ul>` : ''}</li>`;
   return `<p class="trp-aide">Survolez votre site puis cliquez sur l’élément à modifier. Désactivez la flèche de sélection en haut pour naviguer normalement. Arborescence de la page :</p>
-    <ul class="trp-arbre">${trp.arbre.map(n => ligne(n, 0)).join('') || '<li class="trp-aide">Chargement de l’aperçu…</li>'}</ul>`;
+    <ul class="trp-arbre">${trp.arbre.map(n => ligne(n, 0)).join('') || trpApercuAttenteHtml()}</ul>`;
+}
+function trpApercuAttenteHtml() {
+  const a = trp.apercu || {};
+  if (a.etat === 'erreur') return `<li class="trp-apercu-ko"><strong>L’aperçu n’a pas pu se charger.</strong><span>${a.raison === 'lent' ? 'La connexion est très lente en ce moment.' : 'La lecture de votre site a échoué (connexion coupée ou trop lente).'} Votre brouillon est intact : rien n’est perdu.</span><button type="button" class="trp-btn principal" onclick="trpRechargerApercu()">Recharger l’aperçu</button></li>`;
+  const sec = Math.round((Date.now() - (a.debut || Date.now())) / 1000);
+  return `<li class="trp-aide">Chargement de l’aperçu…${sec > 8 ? ' (connexion lente, merci de patienter)' : ''}</li>`;
 }
 function trpArbreCodeHtml(cid, niv) {
   const l = trp.arbreCode[cid];
@@ -345,7 +379,14 @@ function trpControlesMise(id) {
 }
 
 /* ---------- images (médiathèque existante) ---------- */
-function trpVignette(u) { return u ? `<div class="trp-vign" style="background-image:url('${trpE(String(u).replace(/'/g, '%27'))}')"></div>` : '<div class="trp-vign vide">Aucune image</div>'; }
+/* Vignette d'une image : la MÊME adresse que celle affichée sur le site (une seule source de vérité), avec un état
+   visible — chargement, image affichée, ou « Image indisponible » (adresse cassée, image supprimée chez l'hébergeur). */
+function trpVignette(u) {
+  if (!u) return '<div class="trp-vign vide">Aucune image</div>';
+  // Version légère pour la vignette (même image) : variante 640 px des photos du restaurant, largeur réduite pour les hébergeurs externes.
+  const v = (typeof trVignetteUrl === 'function' && trVignetteUrl(String(u))) || (typeof window.TRB_IMAGES_LEGERES === 'function' ? window.TRB_IMAGES_LEGERES(String(u), 640) : '');
+  return `<div class="trp-vign charge" title="${trpE(u)}"><img src="${trpE(v || u)}" data-pleine="${trpE(u)}" alt="" decoding="async" onload="this.parentNode.classList.remove('charge')" onerror="if(this.dataset.pleine&&this.src!==this.dataset.pleine){this.src=this.dataset.pleine;return}this.parentNode.classList.remove('charge');this.parentNode.classList.add('ko')"><span class="trp-vign-ko">Image indisponible : l’adresse ne répond plus. Cliquez sur « Remplacer » pour choisir une autre image.</span></div>`;
+}
 function trpChampImage(id, c) {
   const v = trpVProp(id, c.cle);
   const src = c.cle === 'src' && trpNoeud(id).type === 'logo' && trpVProp(id, 'source') !== 'image' ? (RESTAURANT.logoDataUrl || '') : v;
@@ -475,10 +516,11 @@ function trpPanneauCode(sel) {
       <button type="button" class="trp-btn" onclick='trpPoster({type:"trp-parent-code",code:${J(cid)}})'>↑ Parent</button></div>
     ${i.plat ? `<div class="trp-info-plat"><strong>Ce plat vient de votre menu.</strong> Son nom, sa photo et son prix se modifient dans « Menu » ; le choix des plats affichés se fait dans l’onglet <a href="#" onclick="trp.onglet='contenu';trp.sel=null;trpMajPanneau();return false">Contenu</a>. Ici, seule la mise en forme peut être changée.</div>` : ''}
     ${i.diaporama ? trpPanneauDiaporama(cid, i.diaporama) : ''}
-    ${i.feuille && tag !== 'img' && !i.plat ? trpSection('contenu', 'Contenu', trpChamp('Texte', `<textarea rows="${texte.length > 80 ? 5 : 2}" maxlength="2000" oninput='trpSetCode(${J(cid)},${J(ch)},"texte",this.value)'>${trpE(texte)}</textarea>`, 'Le texte remplace celui du thème pour votre site uniquement.')) : ''}
+    ${trpPanneauPhotoCalque(cid, ch, i, x)}
+    ${i.feuille && tag !== 'img' && !i.plat && trpATexte(i, x, texte) ? trpSection('contenu', 'Contenu', trpChamp('Texte', `<textarea rows="${texte.length > 80 ? 5 : 2}" maxlength="2000" oninput='trpSetCode(${J(cid)},${J(ch)},"texte",this.value)'>${trpE(texte)}</textarea>`, 'Le texte remplace celui du thème pour votre site uniquement.')) : ''}
     ${tag === 'img' && !i.diaporama && !i.plat ? trpSection('images', 'Image', `<div class="trp-image">${trpVignette(x.src || i.src)}<div class="trp-ligne"><button type="button" class="trp-btn principal" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"src",u);trpMajPanneau()})'>Remplacer</button>${x.src ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"src","");trpMajPanneau()'>Image d’origine</button>` : ''}</div></div>`) : ''}
     ${tag !== 'img' && !i.diaporama && (i.fondImage || st.fondImage) ? trpSection('images', 'Photo de couverture / de fond', `<div class="trp-image">${st.fondImage === 'aucune' ? '<p class="trp-aide">Aucune photo : la couverture affiche simplement le fond du thème.</p>' : trpVignette(st.fondImage || ((/url\(["']?([^"')]+)/.exec(i.fondImage) || [])[1]))}<div class="trp-ligne"><button type="button" class="trp-btn principal" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"style",u,"fondImage");trpMajPanneau()})'>${st.fondImage === 'aucune' ? 'Ajouter une photo' : 'Remplacer la photo'}</button>${st.fondImage !== 'aucune' ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"style","aucune","fondImage");trpMajPanneau()'>Retirer la photo</button>` : ''}${st.fondImage ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"style","","fondImage");trpMajPanneau()'>Photo d’origine</button>` : ''}</div></div>`) : ''}
-    ${tag !== 'img' && i.feuille ? trpSection('logo', 'Remplacer par une image (logo…)', `<div class="trp-image">${x.image ? trpVignette(x.image) : ''}<div class="trp-ligne"><button type="button" class="trp-btn ${x.image ? '' : 'principal'}" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"image",u);trpMajPanneau()})'>${x.image ? 'Changer l’image' : 'Importer une image à la place du texte'}</button>${x.image ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"image","");trpMajPanneau()'>Revenir au texte</button>` : ''}</div><p class="trp-aide">Proportions conservées, hauteur adaptée à l’en-tête.</p></div>`) : ''}
+    ${tag !== 'img' && i.feuille && (x.image ? !i.dessous : trpATexte(i, x, texte)) ? trpSection('logo', 'Remplacer par une image (logo…)', `<div class="trp-image">${x.image ? trpVignette(x.image) : ''}<div class="trp-ligne"><button type="button" class="trp-btn ${x.image ? '' : 'principal'}" onclick='trpMediatheque(u=>{trpSetCode(${J(cid)},${J(ch)},"image",u);trpMajPanneau()})'>${x.image ? 'Changer l’image' : 'Importer une image à la place du texte'}</button>${x.image ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"image","");trpMajPanneau()'>Revenir au texte</button>` : ''}</div><p class="trp-aide">Proportions conservées, hauteur adaptée à l’en-tête.</p></div>`) : ''}
     ${tag === 'a' ? trpSection('liens', i.reseau ? 'Réseau social' : 'Lien et destination', `${trpChamp('Destination', `<select onchange='if(this.value)trpSetCode(${J(cid)},${J(ch)},"href",this.value)'><option value="">Choisir une destination…</option>${trpDestinations().map(([v, l]) => `<option value="${trpE(v)}">${trpE(l)}</option>`).join('')}</select>`)}
       ${trpChamp('Adresse', `<input value="${trpE(x.href || i.href)}" placeholder="https://…" onchange='trpCodeLien(${J(cid)},${J(ch)},this)'>`)}
       ${i.reseau ? `<button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"masque",${!x.masque});trpMajPanneau()'>${x.masque ? 'Rétablir ce réseau' : 'Supprimer ce réseau du site'}</button>` : ''}`) : ''}
@@ -492,6 +534,28 @@ function trpPanneauCode(sel) {
     ${trpSection('avance', 'Visibilité et réinitialisation', `<div class="trp-ligne"><button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"masque",${!x.masque});trpMajPanneau()'>${x.masque ? 'Rétablir l’élément' : 'Masquer cet élément'}</button>
       <button type="button" class="trp-btn" ${Object.keys(x).length ? '' : 'disabled'} onclick='trpModifier(S=>{delete ((S.code||{})[${J(cid)}]||{})[${J(ch)}];trpNettoyer(S.code||{})});trpRelayerCode();trpMajPanneau()'>Revenir au thème d’origine</button></div>
       <p class="trp-aide">Ce thème est un bloc de code : les réglages s’appliquent à tous les écrans.</p>`)}`;
+}
+/* Un élément « porte du texte » s'il en contient (ou en a reçu), ou si c'est une balise de texte. Une photo de fond
+   ou un voile vides n'affichent ni « Texte » ni « image à la place du texte » (source de la confusion constatée). */
+function trpATexte(i, x, texte) { return !!String(texte || '').trim() || x.texte != null || /^(p|h[1-6]|span|a|li|button|label|em|strong|small|b|i|blockquote|figcaption|td|th|dt|dd)$/.test(i.balise || ''); }
+/* ---------- photo placée sous un calque décoratif (voile, dégradé) ----------
+   Le clic sur une photo couverte par un voile transparent visait le voile : « image à la place du texte » y posait
+   une petite image au lieu de changer la photo. Ici : la vraie photo est proposée, et une image posée par erreur dans
+   le voile peut être transférée sur la photo ou retirée, en un clic, sans rien perdre. */
+function trpPhotoCalqueActuelle(cid, d) { const xd = trpCode(cid, d.chemin), st = xd.style || {}; return d.img ? (xd.src || d.src) : (st.fondImage === 'aucune' ? '' : (st.fondImage || d.src)); }
+function trpPoserPhoto(cid, d, u) { if (d.img) trpSetCode(cid, d.chemin, 'src', u); else trpSetCode(cid, d.chemin, 'style', u, 'fondImage'); }
+function trpTransfererImage(cid, chCalque, dch, img, u) { trpPoserPhoto(cid, {chemin: dch, img}, u); trpSetCode(cid, chCalque, 'image', ''); trpMajPanneau(); }
+function trpPanneauPhotoCalque(cid, ch, i, x) {
+  const J = trpJ; let h = '';
+  if (i.dessous) {
+    const d = i.dessous, cur = trpPhotoCalqueActuelle(cid, d);
+    h += trpSection('images', 'Photo de couverture', `${x.image ? `<div class="trp-info-plat"><strong>Votre image est posée dans le voile transparent au-dessus de la photo</strong> (elle apparaît en petit). Elle n’a pas remplacé la photo de couverture.<div class="trp-ligne" style="margin-top:8px;flex-wrap:wrap"><button type="button" class="trp-btn principal" onclick='trpTransfererImage(${J(cid)},${J(ch)},${J(d.chemin)},${J(!!d.img)},${J(x.image)})'>Utiliser cette image comme photo de couverture</button><button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(ch)},"image","");trpMajPanneau()'>Retirer l’image du voile</button></div></div>` : ''}
+      <div class="trp-image">${trpVignette(cur)}<div class="trp-ligne"><button type="button" class="trp-btn principal" onclick='trpMediatheque(u=>{trpPoserPhoto(${J(cid)},${J(d)},u);trpMajPanneau()})'>Remplacer la photo</button></div>
+      <p class="trp-aide">Vous avez cliqué sur le voile qui assombrit la photo : c’est la photo dessous qui est modifiée.</p></div>`);
+  }
+  (i.dessus || []).forEach(c => { const xc = trpCode(cid, c); if (!xc.image) return;
+    h += `<div class="trp-info-plat"><strong>Une image a été posée par erreur dans le voile au-dessus de cette photo</strong> (elle apparaît en petit).<div class="trp-ligne" style="margin-top:8px;flex-wrap:wrap"><button type="button" class="trp-btn principal" onclick='trpTransfererImage(${J(cid)},${J(c)},${J(i.chemin)},${J(i.balise === 'img')},${J(xc.image)})'>L’utiliser comme photo ici</button><button type="button" class="trp-btn" onclick='trpSetCode(${J(cid)},${J(c)},"image","");trpMajPanneau()'>La retirer</button></div></div>`; });
+  return h;
 }
 /* ---------- couverture à plusieurs photos (diaporama d'un bloc de code) ----------
    Chaque emplacement est indépendant : remplacer, retirer, remettre, réordonner, ajouter. La liste enregistrée est
@@ -756,8 +820,8 @@ function trpStyles() {
   .trp-segment{display:flex;border:1px solid #d5dae3;border-radius:9px;overflow:hidden}.trp-segment button{flex:1;border:0;background:#fff;padding:7px 4px;font:inherit;font-size:12px;cursor:pointer}.trp-segment button.actif{background:#1d2230;color:#fff}
   .trp-case{display:flex;align-items:center;gap:7px;font-size:13px}
   .trp-ligne{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.trp-ligne.fin{justify-content:flex-end;margin-top:6px}
-  .trp-image{display:grid;gap:8px}.trp-lib{font-size:12px;font-weight:600;color:#4a5263}
-  .trp-vign{height:130px;border-radius:10px;background:#f1f3f7 center/cover no-repeat;border:1px solid #e7eaf0}.trp-vign.vide{display:flex;align-items:center;justify-content:center;color:#8a92a3;font-size:12px}
+  .trp-apercu-ko{display:grid;gap:8px;padding:12px;border:1px solid #f2c4bd;background:#fdf0ee;color:#7f1d1d;border-radius:10px;font-size:12.5px;line-height:1.45;list-style:none}.trp-apercu-ko .trp-btn{justify-self:start}.trp-image{display:grid;gap:8px}.trp-lib{font-size:12px;font-weight:600;color:#4a5263}
+  .trp-vign{position:relative;height:130px;border-radius:10px;background:#f1f3f7;border:1px solid #e7eaf0;overflow:hidden}.trp-vign img{width:100%;height:100%;object-fit:cover;display:block}.trp-vign.charge{background:linear-gradient(90deg,#f1f3f7 0,#e6e9ef 50%,#f1f3f7 100%) 0 0/200% 100%;animation:trpVg 1.2s linear infinite}.trp-vign.charge img{opacity:0}@keyframes trpVg{to{background-position:-200% 0}}.trp-vign-ko{display:none}.trp-vign.ko img{display:none}.trp-vign.ko{background:#fdf0ee;border-color:#f2c4bd}.trp-vign.ko .trp-vign-ko{display:flex;position:absolute;inset:0;align-items:center;justify-content:center;text-align:center;padding:10px;color:#8a2a1f;font-size:11.5px;line-height:1.4}.trp-vign.vide{display:flex;align-items:center;justify-content:center;color:#8a92a3;font-size:12px}
   .trp-arbre,.trp-arbre ul{list-style:none;margin:0;padding:0}.trp-arbre-l{width:100%;display:flex;justify-content:space-between;gap:8px;border:0;background:none;text-align:left;padding:7px 8px;border-radius:7px;cursor:pointer;font:inherit;font-size:13px}
   .trp-arbre-l:hover{background:#f1f3f7}.trp-arbre-l small{color:#8a92a3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:55%}
   .trp-lien{border:0;background:none;color:#2563eb;cursor:pointer;font:inherit;font-size:12px;padding:4px 0}

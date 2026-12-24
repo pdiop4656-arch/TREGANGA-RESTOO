@@ -191,7 +191,8 @@ async function trResaReglagesCharger(force) {
     const c = await window.trResaConfigCharger(RESTAURANT.id, true);
     const {data, error} = await supabaseClient.from('tr_reservation_reglages').select('*').eq('restaurant_id', RESTAURANT.id).maybeSingle();
     if (error) throw error;
-    trResaReglages = data || {actif: false, creneaux: (c && c.creneaux) || ['12:00', '12:30', '13:00', '13:30', '19:00', '19:30', '20:00', '20:30', '21:00'], personnes_max: 12, capacite_creneau: null, delai_minutes: 60, jours_max: 60, respecter_horaires: true};
+    // Aucun réglage enregistré = réservation activée par défaut (même règle que le serveur, tr_reservation_config).
+    trResaReglages = data || {actif: true, creneaux: (c && c.creneaux) || [], personnes_max: 12, capacite_creneau: null, delai_minutes: 60, jours_max: 60, respecter_horaires: true};
     trResaReglagesEtat = 'pret';
   } catch (e) { trResaReglagesEtat = /relation|does not exist|schema cache/i.test(String(e && e.message)) ? 'absent' : 'erreur'; }
   if (typeof state !== 'undefined' && state.dashSection === 'orders' && trResaOnglet === 'reservations' && typeof renderDashSection === 'function') renderDashSection('orders');
@@ -200,7 +201,7 @@ function trResaReglagesCarteHtml() {
   if (trResaReglagesEtat === 'inconnu') { setTimeout(() => trResaReglagesCharger(), 0); return ''; }
   if (trResaReglagesEtat === 'absent' || trResaReglagesEtat === 'attente' || !trResaReglages) return '';
   const g = trResaReglages, on = !!g.actif;
-  return `<div class="card trr-regl ${on ? 'on' : ''}"><div class="trr-regl-t"><div><b>Réservations en ligne : ${on ? 'activées' : 'désactivées'}</b><span>${on ? `${(g.creneaux || []).length} créneau(x) · jusqu’à ${g.personnes_max} personnes${g.capacite_creneau ? ` · ${g.capacite_creneau} couverts par créneau` : ''}` : 'Le bouton « Réserver » et la page Réservation sont masqués sur votre site.'}</span></div>
+  return `<div class="card trr-regl ${on ? 'on' : ''}"><div class="trr-regl-t"><div><b>Réservations en ligne : ${on ? 'activées' : 'désactivées'}</b><span>${on ? `${(g.creneaux || []).length ? (g.creneaux || []).length + ' créneau(x)' : 'Toute heure pendant vos horaires d’ouverture'} · jusqu’à ${g.personnes_max} personnes${g.capacite_creneau ? ` · ${g.capacite_creneau} couverts par créneau` : ''}` : 'Le bouton « Réserver » et la page Réservation sont masqués sur votre site.'}</span></div>
     <div class="trr-regl-b"><button type="button" class="pill pill-neutral" style="cursor:pointer" onclick="trResaOuvrirReglages()">Régler</button><div class="toggle ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="Activer les réservations en ligne" tabindex="0" onclick="trResaEnregistrerReglages({actif:${!on}})"><div class="dot"></div></div></div></div></div>`;
 }
 async function trResaEnregistrerReglages(r, apres) {
@@ -222,7 +223,7 @@ async function trResaOuvrirReglages() {
   const el = document.createElement('div'); el.className = 'trr-modale'; el.id = 'trrReglages'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Réglages des réservations');
   el.innerHTML = `<div class="trr-modale-c"><h2>Réservations en ligne</h2>
     <label class="trr-l-sw"><input type="checkbox" name="actif" ${g.actif ? 'checked' : ''}> Accepter les réservations depuis mon site</label>
-    <p class="trr-l-aide">Créneaux proposés aux clients :</p>
+    <p class="trr-l-aide">Créneaux proposés aux clients <small>(aucun coché : toutes les 30 minutes pendant vos horaires d’ouverture)</small> :</p>
     <div class="trr-creneaux">${tous.map(h => `<label><input type="checkbox" name="cr" value="${h}" ${(g.creneaux || []).includes(h) ? 'checked' : ''}><span>${h.replace(':', 'h')}</span></label>`).join('')}</div>
     <div class="trr-l-grille">
       <label>Personnes maximum par réservation<input type="number" name="personnes_max" min="1" max="500" value="${g.personnes_max}"></label>
@@ -230,7 +231,7 @@ async function trResaOuvrirReglages() {
       <label>Délai minimal avant l’arrivée<select name="delai_minutes">${[[0, 'Aucun'], [30, '30 min'], [60, '1 heure'], [120, '2 heures'], [240, '4 heures'], [1440, '1 jour']].map(([v, l]) => `<option value="${v}" ${Number(g.delai_minutes) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Réservable jusqu’à<select name="jours_max">${[[7, '1 semaine'], [14, '2 semaines'], [30, '1 mois'], [60, '2 mois'], [90, '3 mois'], [180, '6 mois']].map(([v, l]) => `<option value="${v}" ${Number(g.jours_max) === v ? 'selected' : ''}>${l} à l’avance</option>`).join('')}</select></label>
     </div>
-    <label class="trr-l-sw"><input type="checkbox" name="respecter_horaires" ${g.respecter_horaires !== false ? 'checked' : ''}> Refuser les jours où le restaurant est fermé (selon vos horaires)</label>
+    <label class="trr-l-sw"><input type="checkbox" name="respecter_horaires" ${g.respecter_horaires !== false ? 'checked' : ''}> Respecter mes horaires (jours de fermeture et heures d’ouverture)</label>
     <p class="trr-l-etat" role="alert"></p>
     <div class="trr-l-actions"><button type="button" class="pill pill-neutral" data-fermer style="cursor:pointer">Annuler</button><button type="button" class="pill pill-ink" data-ok style="cursor:pointer">Enregistrer</button></div></div>`;
   document.body.appendChild(el);
@@ -239,7 +240,6 @@ async function trResaOuvrirReglages() {
   el.querySelector('[data-ok]').addEventListener('click', () => {
     const f = n => el.querySelector(`[name="${n}"]`), cr = [...el.querySelectorAll('[name="cr"]:checked')].map(x => x.value);
     const etat = el.querySelector('.trr-l-etat');
-    if (f('actif').checked && !cr.length) { etat.textContent = 'Choisissez au moins un créneau.'; return; }
     const pm = parseInt(f('personnes_max').value, 10); if (!(pm >= 1 && pm <= 500)) { etat.textContent = 'Nombre de personnes maximum : entre 1 et 500.'; return; }
     const cap = f('capacite_creneau').value === '' ? 0 : parseInt(f('capacite_creneau').value, 10); if (!(cap >= 0 && cap <= 2000)) { etat.textContent = 'Capacité par créneau invalide.'; return; }
     trResaEnregistrerReglages({actif: f('actif').checked, creneaux: cr, personnes_max: pm, capacite_creneau: cap, delai_minutes: Number(f('delai_minutes').value), jours_max: Number(f('jours_max').value), respecter_horaires: f('respecter_horaires').checked}, fermer);

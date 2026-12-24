@@ -217,6 +217,9 @@ function renderStorefrontHero(){
   const ownerBtn = document.getElementById('ownerBackBtn');
   if(ownerBtn) ownerBtn.classList.toggle('hidden', !viewerIsStaff);
   trProprioBarre();
+  // Réservation de table (vitrine native) : réglages publics lus une fois, boutons affichés si le restaurant l'accepte.
+  if(typeof trResaMarquerBoutons==='function') trResaMarquerBoutons();
+  if(typeof trResaConfigCharger==='function' && RESTAURANT && RESTAURANT.id) trResaConfigCharger(RESTAURANT.id);
 
   // Logo (header + menu mobile) — vrai logo du restaurateur, sinon une
   // icône générique. Nom du restaurant à côté, comme le thème d'origine.

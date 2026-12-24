@@ -2,12 +2,14 @@
 // Site public : réservations fermées (aucune fonction inutilisable), ouvertes (créneaux, personnes, dates du
 // restaurant), contrôles avant envoi (jour fermé), capacité, doublon, enregistrement réel, notification e-mail demandée.
 // Espace gestionnaire : réservation affichée, modifiée (date, heure, personnes), confirmée, annulée.
+// + défaut sans réglage (activée), réglages illisibles, vitrine native, horaires d'ouverture côté serveur.
 // Usage : BANC_THEMES=<dossier des exports JSON> node banc_reservation_complete.js <dossier_sortie>
 const { chromium, fs, path, OUT, HOTE, ADMIN, PROPRIO, journal, sql, contexte, etape, attendre, execFileSync } = require('./banc_commun');
 const psql = q => execFileSync('psql', ['-h', '/tmp/pgtl', '-p', '5499', '-U', 'postgres', '-d', 'tl_ui', '-qAt', '-v', 'ON_ERROR_STOP=1', '-c', q], { encoding: 'utf8' }).trim();
 const RESTO = '00000000-0000-4000-8000-0000000000a1';
 const DEFS = process.env.BANC_THEMES || '/home/claude/vivant/defs';
-const THEMES = (process.env.BANC_LISTE || 'soleil,saveurs,braise,marche,patio,naya').split(',');
+const THEMES = (process.env.BANC_LISTE || 'soleil,saveurs,braise,marche,patio,naya,or').split(',');
+const MOBILES = (process.env.BANC_MOBILES || 'soleil,patio,or').split(',');
 const IDS = {};
 const jour = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 // Prochain lundi (jour fermé dans les horaires de test) et prochain mardi (ouvert).
@@ -38,7 +40,7 @@ const lignes = () => JSON.parse(psql(`select coalesce(json_agg(r order by create
   const push0 = journal.erreurs.push.bind(journal.erreurs); journal.erreurs.push = m => /Identifier 'cart' has already been declared/.test(m) ? journal.erreurs.length : push0(m);
   preparer();
   const browser = await chromium.launch();
-  for (const n of THEMES) for (const mobile of (n === 'soleil' ? [false, true] : [false])) {
+  for (const n of THEMES) for (const mobile of (MOBILES.includes(n) ? [false, true] : [false])) {
     const T = `[${n}${mobile ? ' · mobile' : ''}]`;
     psql(`set session_replication_role = replica; delete from public.tr_reservations`); // chaque thème part d'un restaurant sans réservation (capacité)
     const u = sql(PROPRIO, 'tr_theme_utiliser', { p_restaurant: RESTO, p_theme: IDS[n] }); if (!u.ok && !/déjà/.test(u.message || '')) throw new Error(u.message);
@@ -64,6 +66,36 @@ const lignes = () => JSON.parse(psql(`select coalesce(json_agg(r order by create
       const sel = fo && (fo.querySelector('select[name=time],select[name=heure]') || fo.querySelector('select[id*=ime],select[id*=eure]'));
       return { form: vis(fo), carte: vis(k) ? k.textContent.trim().slice(0, 120) : null, liens, heures: sel ? [...sel.options].map(o => o.value).filter(Boolean) : null }; });
 
+    const remplir = async (f, o) => {
+      const fo = f.locator('form').filter({ has: f.locator('input[type=date]') }).first();
+      const champ = async (sels, v, sel) => { for (const s of sels) { const l = fo.locator(s); if (await l.count()) { if (sel) await l.first().selectOption(v); else await l.first().fill(v); return true; } } return false; };
+      await champ(['input[name=name]', 'input[name=nom]', 'input[autocomplete=name]', 'input[id*=ame]'], o.nom);
+      await champ(['input[name=phone]', 'input[type=tel]', 'input[name=telephone]', 'input[id*=hone]'], o.tel);
+      await champ(['input[type=date]'], o.date);
+      if (!(await champ(['select[name=time]', 'select[name=heure]', 'select[id*=ime]', 'select[id*=eure]'], o.heure, true))) await champ(['input[type=time]', 'input[name=time]', 'input[id*=ime]'], o.heure);
+      if (!(await champ(['select[name=guests]', 'select[name=personnes]', 'select[id*=ount]', 'select[id*=ersonn]'], String(o.pers), true))) await champ(['input[name=guests]', 'input[type=number]', 'input[id*=ount]'], String(o.pers));
+      await fo.locator('button[type=submit], button:not([type])').first().click();
+    };
+    const attendreEtat = async (f, re) => { await f.waitForFunction(r => new RegExp(r).test((document.querySelector('.tr-resa-etat') || {}).textContent || ''), re.source, { timeout: 12000 }); return f.evaluate(() => document.querySelector('.tr-resa-etat').textContent); };
+
+    await etape(page, `${T} F0 AUCUN réglage enregistré (cas de tous les restaurants) : réservation disponible, heures = horaires d'ouverture, enregistrement réel`, async () => {
+      psql(`set session_replication_role = replica; delete from public.tr_reservation_reglages`);
+      const f = await site(pageResa); const r = await etatForm(f);
+      if (!r.form || r.carte || (r.heures && (r.heures[0] !== '10:00' || r.heures[r.heures.length - 1] !== '22:30'))) throw new Error(JSON.stringify(r));
+      const nb = lignes().length;
+      await remplir(f, { nom: 'Défaut ' + n, tel: '+221 76 400 00 0' + THEMES.indexOf(n) + (mobile ? 9 : 0), date: MARDI, heure: '21:00', pers: 2 });
+      const t = await attendreEtat(f, /référence R-/);
+      const l = lignes(); if (l.length !== nb + 1 || l[l.length - 1].heure !== '21:00') throw new Error(t);
+      return `formulaire affiché sans aucun réglage ; heures ${r.heures ? r.heures[0] + '→' + r.heures[r.heures.length - 1] : '(champ libre)'} ; ${l[l.length - 1].numero} enregistrée`;
+    }, `rc_${n}${mobile ? '_m' : ''}_0_defaut`);
+
+    await etape(page, `${T} F7 Réglages ILLISIBLES (réseau) : le formulaire reste disponible, le serveur reste juge`, async () => {
+      await ctx.route(/rpc\/tr_reservation_config/, r => r.fulfill({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"message":"indisponible"}' }));
+      const f = await site(pageResa); const r = await etatForm(f);
+      await ctx.unroute(/rpc\/tr_reservation_config/);
+      if (!r.form) throw new Error(JSON.stringify(r)); return `formulaire visible malgré l'échec de lecture des réglages ; boutons « Réserver » : ${r.liens}`;
+    }, `rc_${n}${mobile ? '_m' : ''}_7_illisible`);
+
     await etape(page, `${T} F1 Réservations FERMÉES : aucun formulaire ni bouton « Réserver » inutilisable ; réservation par téléphone proposée`, async () => {
       reglages({ actif: false });
       let f = await site(pageResa); await page.waitForTimeout(800); f = cadre();
@@ -81,18 +113,6 @@ const lignes = () => JSON.parse(psql(`select coalesce(json_agg(r order by create
       if (!r.form || r.carte || (r.heures && r.heures.join() !== '12:30,19:30,20:00')) throw new Error(JSON.stringify(r));
       return `créneaux proposés : ${r.heures ? r.heures.join(' ') : '(champ heure libre)'} ; boutons « Réserver » visibles : ${r.liens}`;
     }, `rc_${n}${mobile ? '_m' : ''}_2_ouvert`);
-
-    const remplir = async (f, o) => {
-      const fo = f.locator('form').filter({ has: f.locator('input[type=date]') }).first();
-      const champ = async (sels, v, sel) => { for (const s of sels) { const l = fo.locator(s); if (await l.count()) { if (sel) await l.first().selectOption(v); else await l.first().fill(v); return true; } } return false; };
-      await champ(['input[name=name]', 'input[name=nom]', 'input[autocomplete=name]', 'input[id*=ame]'], o.nom);
-      await champ(['input[name=phone]', 'input[type=tel]', 'input[name=telephone]', 'input[id*=hone]'], o.tel);
-      await champ(['input[type=date]'], o.date);
-      if (!(await champ(['select[name=time]', 'select[name=heure]', 'select[id*=ime]', 'select[id*=eure]'], o.heure, true))) await champ(['input[type=time]', 'input[name=time]', 'input[id*=ime]'], o.heure);
-      if (!(await champ(['select[name=guests]', 'select[name=personnes]', 'select[id*=ount]', 'select[id*=ersonn]'], String(o.pers), true))) await champ(['input[name=guests]', 'input[type=number]', 'input[id*=ount]'], String(o.pers));
-      await fo.locator('button[type=submit], button:not([type])').first().click();
-    };
-    const attendreEtat = async (f, re) => { await f.waitForFunction(r => new RegExp(r).test((document.querySelector('.tr-resa-etat') || {}).textContent || ''), re.source, { timeout: 12000 }); return f.evaluate(() => document.querySelector('.tr-resa-etat').textContent); };
 
     await etape(page, `${T} F3 Jour de fermeture : refusé AVANT l'envoi, message clair, rien d'enregistré`, async () => {
       const f = cadre(), nb = lignes().length;
@@ -126,6 +146,53 @@ const lignes = () => JSON.parse(psql(`select coalesce(json_agg(r order by create
     await ctx.close();
   }
 
+  // ---------- Vitrine NATIVE (restaurant sans thème) ----------
+  {
+    psql(`set session_replication_role = replica; delete from public.tr_reservations; delete from public.tr_reservation_reglages; delete from public.tr_theme_affectations where restaurant_id='${RESTO}'`);
+    for (const mobile of [false, true]) {
+      const T = `[natif${mobile ? ' · mobile' : ''}]`;
+      let { ctx, page } = await contexte(browser, 'vitrine', mobile);
+      const ouvrir = async () => {
+        await page.goto(`https://${HOTE}/?demo=gestionnaire`, { waitUntil: 'load' });
+        await attendre(page, () => typeof RESTAURANT !== 'undefined' && RESTAURANT && RESTAURANT.id && typeof renderStorefrontHero === 'function', null, 30000);
+        await page.evaluate(() => { trThemeEtat.theme = null; trThemeEtat.pret = true; trThemeAppliquerDom(null); setView('storefront'); renderStorefrontHero(); });
+        await page.waitForTimeout(1500);
+        await page.evaluate(() => { const f = {invoke: () => Promise.resolve({data: {ok: true}})}; Object.defineProperty(supabaseClient, 'functions', {configurable: true, get: () => f}); });
+      };
+      const boutons = () => page.evaluate(() => [...document.querySelectorAll('.tr-resa-natif')].filter(e => e.offsetParent !== null).map(e => e.textContent.trim()));
+      await etape(page, `${T} N1 Sans réglage : bouton « Réserver une table » visible sur la vitrine native`, async () => {
+        await ouvrir(); const b = await boutons(); if (!b.length) throw new Error('aucun bouton'); return `boutons visibles : ${b.join(' | ')}`;
+      }, `rc_natif${mobile ? '_m' : ''}_1`);
+      await etape(page, `${T} N2 Fenêtre de réservation : heures du jour choisi (horaires), envoi réel, référence affichée`, async () => {
+        await page.locator('.tr-resa-hero').click(); await page.waitForSelector('#trrFenetre');
+        await page.fill('#trrDate', LUNDI); await page.dispatchEvent('#trrDate', 'change');
+        const lundi = await page.$$eval('#trrHeure option', o => o.map(x => x.value).filter(Boolean));
+        await page.fill('#trrDate', MARDI); await page.dispatchEvent('#trrDate', 'change');
+        const mardi = await page.$$eval('#trrHeure option', o => o.map(x => x.value).filter(Boolean));
+        if (lundi.length || mardi[0] !== '10:00' || mardi[mardi.length - 1] !== '22:30') throw new Error(JSON.stringify({ lundi, mardi }));
+        await page.selectOption('#trrHeure', '20:00'); await page.fill('#trrNom', 'Natif ' + (mobile ? 'mobile' : 'ordi')); await page.fill('#trrTel', '+221 75 500 00 0' + (mobile ? 1 : 0));
+        await page.click('#trrFenetre .trr-btn'); await page.waitForSelector('.trr-ok', { timeout: 12000 });
+        const t = await page.textContent('.trr-ok'), l = lignes(), r = l[l.length - 1];
+        if (!r || !t.includes(r.numero) || r.heure !== '20:00') throw new Error(t);
+        await page.click('.trr-ok [data-trr-fermer]');
+        return `lundi (fermé) : aucune heure ; mardi : ${mardi[0]}→${mardi[mardi.length - 1]} ; ${r.numero} enregistrée`;
+      }, `rc_natif${mobile ? '_m' : ''}_2`);
+      if (!mobile) await etape(page, `${T} N3 Réservation désactivée par le restaurant : plus aucun bouton sur la vitrine native`, async () => {
+        reglages({ actif: false }); await ouvrir(); const b = await boutons(); reglages({ actif: true });
+        if (b.length) throw new Error(JSON.stringify(b)); return 'aucun bouton « Réserver » visible';
+      }, 'rc_natif_3');
+      if (!mobile) {
+  await etape(page, 'S1 Serveur : sans créneaux propres, une heure hors des horaires d\'ouverture est refusée (même si le formulaire est contourné)', async () => {
+        psql(`set session_replication_role = replica; delete from public.tr_reservation_reglages`);
+        const x = sql(null, 'tr_reserver', { p_restaurant_id: RESTO, p_cle: 'banc-horaire-000000000001', p_donnees: { nom: 'Hors horaire', telephone: '770000123', date: MARDI, heure: '23:30', personnes: 2 } });
+        const y = sql(null, 'tr_reserver', { p_restaurant_id: RESTO, p_cle: 'banc-horaire-000000000002', p_donnees: { nom: 'Dans horaire', telephone: '770000124', date: MARDI, heure: '22:30', personnes: 2 } });
+        if (x.ok || !/ouvert de 10h00 à 23h00/.test(x.message || '') || !y.ok) throw new Error(JSON.stringify({ x, y })); return `23:30 refusé (« ${x.message} ») ; 22:30 accepté (${y.data && y.data.numero})`;
+          });
+
+      }
+      await ctx.close();
+    }
+  }
   // ---------- Espace gestionnaire : affichage, modification, confirmation, annulation ----------
   let { ctx, page } = await contexte(browser, 'gestionnaire', false); page.on('dialog', d => d.accept());
   await page.goto(`https://${HOTE}/?demo=gestionnaire`, { waitUntil: 'load' });
